@@ -2,15 +2,22 @@
 //! Find in the active file (Ctrl+F, ⌘F on macOS): a bar over the editor
 //! counts the matches as you type; Enter or F3 (⌘G) selects the next one,
 //! Shift+Enter or Shift+F3 (⇧⌘G) the previous one. Matching ignores ASCII
-//! case.
+//! case. Replace (Ctrl+R, ⌘R) adds a second row that replaces the selected
+//! match, or every match at once.
+
+use std::sync::Arc;
 
 use iced::Task;
 use iced::widget::Id;
+use iced::widget::text_editor::{Action, Edit};
 
 use super::{App, Message, TabContent, TabId, document};
 
 /// The input of the find bar.
 pub(crate) const FIND_INPUT: Id = Id::new("find-in-file");
+
+/// The input of the replace row.
+pub(crate) const REPLACE_INPUT: Id = Id::new("replace-in-file");
 
 /// A match: line, and the byte range within it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +36,8 @@ pub(crate) struct Find {
     pub tab: Option<TabId>,
     /// The selected match, once one is.
     pub current: Option<usize>,
+    /// The replacement, while the replace row is shown.
+    pub replace: Option<String>,
 }
 
 /// Find events.
@@ -39,6 +48,12 @@ pub(crate) enum FindEvent {
     Input(String),
     Next,
     Previous,
+    /// Open the bar with its replace row.
+    OpenReplace,
+    ReplaceInput(String),
+    /// Replace the selected match and select the next one.
+    Replace,
+    ReplaceAll,
     Close,
 }
 
@@ -60,6 +75,34 @@ pub(crate) fn find_all(text: &str, query: &str) -> Vec<Match> {
         }
     }
     out
+}
+
+/// `text` with every match of `query` replaced by `with`, and how many
+/// there were.
+pub(crate) fn replace_all_in(text: &str, query: &str, with: &str) -> (String, usize) {
+    if query.is_empty() {
+        return (text.to_owned(), 0);
+    }
+    let hay = text.to_ascii_lowercase();
+    let needle = query.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let (mut from, mut count) = (0, 0);
+    while let Some(i) = hay[from..].find(&needle) {
+        out.push_str(&text[from..from + i]);
+        out.push_str(with);
+        from += i + needle.len();
+        count += 1;
+    }
+    out.push_str(&text[from..]);
+    (out, count)
+}
+
+/// Where the cursor ends up after `with` is typed at `line`, `column`.
+fn after(line: usize, column: usize, with: &str) -> (usize, usize) {
+    match with.rsplit_once('\n') {
+        Some((before, last)) => (line + before.matches('\n').count() + 1, last.len()),
+        None => (line, column + with.len()),
+    }
 }
 
 impl App {
@@ -84,6 +127,29 @@ impl App {
             }
             FindEvent::Next => self.step(true),
             FindEvent::Previous => self.step(false),
+            FindEvent::OpenReplace => {
+                if !self.active_is_document() {
+                    return Task::none();
+                }
+                let find = self.find.get_or_insert_with(Find::default);
+                find.tab = None;
+                find.replace.get_or_insert_with(String::new);
+                self.refresh_matches();
+                let field = if self.find.as_ref().is_some_and(|f| f.query.is_empty()) {
+                    FIND_INPUT
+                } else {
+                    REPLACE_INPUT
+                };
+                iced::widget::operation::focus(field)
+            }
+            FindEvent::ReplaceInput(with) => {
+                if let Some(find) = &mut self.find {
+                    find.replace = Some(with);
+                }
+                Task::none()
+            }
+            FindEvent::Replace => self.replace_current(),
+            FindEvent::ReplaceAll => self.replace_all(),
             FindEvent::Close => {
                 self.find = None;
                 match self.active {
@@ -152,6 +218,70 @@ impl App {
         };
         doc.select(m.line, m.start, m.end);
         iced::widget::operation::focus(document::editor_id(tab.id))
+    }
+
+    /// Replaces the selected match, then selects the next one. With none
+    /// selected, selects the first.
+    fn replace_current(&mut self) -> Task<Message> {
+        if self.find.as_ref().is_some_and(|f| f.tab != self.active) {
+            self.refresh_matches();
+        }
+        let Some(find) = &self.find else {
+            return Task::none();
+        };
+        let with = find.replace.clone().unwrap_or_default();
+        let Some(m) = find.current.and_then(|i| find.matches.get(i).copied()) else {
+            return self.step(true);
+        };
+        let Some(doc) = self.active_document() else {
+            return Task::none();
+        };
+        doc.select(m.line, m.start, m.end);
+        doc.perform(Action::Edit(Edit::Paste(Arc::new(with.clone()))));
+        self.refresh_matches();
+        let next = after(m.line, m.start, &with);
+        let Some(find) = &mut self.find else {
+            return Task::none();
+        };
+        let count = find.matches.len();
+        if count == 0 {
+            return Task::none();
+        }
+        let index = find
+            .matches
+            .iter()
+            .position(|x| (x.line, x.start) >= next)
+            .unwrap_or(0);
+        find.current = Some((index + count - 1) % count);
+        self.step(true)
+    }
+
+    /// Replaces every match in the active file.
+    fn replace_all(&mut self) -> Task<Message> {
+        let Some(find) = &self.find else {
+            return Task::none();
+        };
+        let (query, with) = (find.query.clone(), find.replace.clone().unwrap_or_default());
+        let Some(doc) = self.active_document() else {
+            return Task::none();
+        };
+        let (text, count) = replace_all_in(&doc.editor.text(), &query, &with);
+        if count > 0 {
+            let line = doc.editor.cursor().position.line;
+            doc.perform(Action::SelectAll);
+            doc.perform(Action::Edit(Edit::Paste(Arc::new(text))));
+            doc.go_to(line + 1, None);
+        }
+        self.refresh_matches();
+        Task::none()
+    }
+
+    fn active_document(&mut self) -> Option<&mut document::Document> {
+        let tab = self.active.and_then(|id| self.tab_mut(id))?;
+        match &mut tab.content {
+            TabContent::Document(doc) => Some(doc),
+            _ => None,
+        }
     }
 }
 
@@ -223,7 +353,7 @@ mod tests {
         // Edits find again; the selection restarts.
         let _task = a.update(Message::Edit(
             a.active.unwrap(),
-            iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Insert('y')),
+            Action::Edit(Edit::Insert('y')),
         ));
         let find = a.find.as_ref().unwrap();
         assert_eq!(find.matches.len(), 2, "the selected x was replaced");
@@ -236,5 +366,82 @@ mod tests {
         let _task = a.update(Message::Find(FindEvent::Input("x".into())));
         assert!(a.find.is_none(), "input without the bar is ignored");
         let _task = a.update(Message::Find(FindEvent::Close));
+    }
+
+    #[test]
+    fn replaces_text() {
+        assert_eq!(
+            replace_all_in("Fare fare\nFARE", "fare", "tip"),
+            ("tip tip\ntip".to_owned(), 3),
+            "case ignored"
+        );
+        assert_eq!(
+            replace_all_in("abc", "", "x"),
+            ("abc".to_owned(), 0),
+            "empty"
+        );
+        assert_eq!(after(2, 3, "ab"), (2, 5), "same line");
+        assert_eq!(after(2, 3, "a\nb\ncd"), (4, 2), "new lines");
+    }
+
+    #[test]
+    fn replaces_matches() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("a.py");
+        fs::write(&file, "x = 1\ny = x\nprint(x)\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Command(Command::Replace));
+        assert!(a.find.is_none(), "no file open");
+        let _task = a.update(Message::Find(FindEvent::Replace));
+        let _task = a.update(Message::Find(FindEvent::ReplaceAll));
+        open_now(&mut a, file);
+        let text = |a: &App| match &a.active_tab().unwrap().content {
+            TabContent::Document(doc) => doc.text(),
+            _ => unreachable!("a document"),
+        };
+        let _task = a.update(Message::Command(Command::Replace));
+        assert_eq!(
+            a.find.as_ref().unwrap().replace.as_deref(),
+            Some(""),
+            "replace row shown"
+        );
+        let _task = a.update(Message::Find(FindEvent::Input("x".into())));
+        let _task = a.update(Message::Find(FindEvent::ReplaceInput("xx".into())));
+        let _task = a.update(Message::Find(FindEvent::Replace));
+        assert_eq!(a.find.as_ref().unwrap().current, Some(0), "first selected");
+        assert_eq!(text(&a), "x = 1\ny = x\nprint(x)\n", "nothing replaced yet");
+        let _task = a.update(Message::Find(FindEvent::Replace));
+        assert_eq!(text(&a), "xx = 1\ny = x\nprint(x)\n", "first replaced");
+        let find = a.find.as_ref().unwrap();
+        assert_eq!(
+            find.matches[find.current.unwrap()].line,
+            1,
+            "the next match is selected, not the replacement"
+        );
+        let _task = a.update(Message::Command(Command::Replace));
+        let _task = a.update(Message::Find(FindEvent::ReplaceInput("z".into())));
+        let _task = a.update(Message::Find(FindEvent::ReplaceAll));
+        assert_eq!(text(&a), "zz = 1\ny = z\nprint(z)\n", "all replaced");
+        assert!(a.find.as_ref().unwrap().matches.is_empty(), "none left");
+        let _task = a.update(Message::Find(FindEvent::Replace));
+        let _task = a.update(Message::Find(FindEvent::Input("z".into())));
+        let _task = a.update(Message::Find(FindEvent::ReplaceInput(String::new())));
+        let _task = a.update(Message::Find(FindEvent::Next));
+        let _task = a.update(Message::Find(FindEvent::Next));
+        let _task = a.update(Message::Find(FindEvent::Next));
+        let _task = a.update(Message::Find(FindEvent::Next));
+        let _task = a.update(Message::Find(FindEvent::Replace));
+        assert_eq!(text(&a), "zz = 1\ny = z\nprint()\n", "last replaced");
+        assert_eq!(
+            a.find.as_ref().unwrap().current,
+            Some(0),
+            "wrapped to the first"
+        );
+        let _task = a.update(Message::Find(FindEvent::Close));
+        let _task = a.update(Message::Find(FindEvent::ReplaceInput("q".into())));
+        assert!(a.find.is_none(), "ignored without the bar");
     }
 }

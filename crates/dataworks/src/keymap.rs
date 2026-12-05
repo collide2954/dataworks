@@ -23,6 +23,7 @@ pub(crate) enum Command {
     Find,
     FindNext,
     FindPrevious,
+    Replace,
     FindAction,
     NewConsole,
     Tool(Tool),
@@ -40,7 +41,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 29] = [
+    pub(crate) const ALL: [Self; 30] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -48,6 +49,7 @@ impl Command {
         Self::Find,
         Self::FindNext,
         Self::FindPrevious,
+        Self::Replace,
         Self::FindAction,
         Self::NewConsole,
         Self::Tool(Tool::Project),
@@ -82,6 +84,7 @@ impl Command {
             Self::Find => "Find…",
             Self::FindNext => "Find Next",
             Self::FindPrevious => "Find Previous",
+            Self::Replace => "Replace…",
             Self::FindAction => "Find Action…",
             Self::NewConsole => "New SQL Console",
             Self::Tool(tool) => match tool {
@@ -303,6 +306,7 @@ impl Keymap {
                 (c(Char('f')).logo(), Command::Find),
                 (c(Char('g')).logo(), Command::FindNext),
                 (c(Char('g')).shift().logo(), Command::FindPrevious),
+                (c(Char('r')).logo(), Command::Replace),
                 (c(Char('a')).shift().logo(), Command::FindAction),
                 (c(Char('1')).logo(), Command::Tool(Tool::Project)),
                 (c(Char('4')).logo(), Command::Tool(Tool::Console)),
@@ -329,6 +333,7 @@ impl Keymap {
                 (c(Char('f')).ctrl(), Command::Find),
                 (c(F(3)), Command::FindNext),
                 (c(F(3)).shift(), Command::FindPrevious),
+                (c(Char('r')).ctrl(), Command::Replace),
                 (c(Char('a')).ctrl().shift(), Command::FindAction),
                 (c(Char('1')).alt(), Command::Tool(Tool::Project)),
                 (c(Char('4')).alt(), Command::Tool(Tool::Console)),

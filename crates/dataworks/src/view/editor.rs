@@ -15,7 +15,8 @@ use iced::{Alignment, Color, Length, Padding, Theme};
 use super::{El, INSET, TextSize, empty_state, hline, label, thousands, tip};
 use crate::app::{
     App, Completing, Console, Document, FIND_INPUT, FilterEvent, FilterField, Find, FindEvent,
-    Language, Message, SqlEvent, Suggestions, Tab, TabContent, TabId, Table, console_editor_id,
+    Language, Message, REPLACE_INPUT, SqlEvent, Suggestions, Tab, TabContent, TabId, Table,
+    console_editor_id,
 };
 use crate::keymap::Command;
 use crate::python_editor::Python as PythonHighlighter;
@@ -398,7 +399,7 @@ fn find_bar<'a>(app: &'a App, find: &'a Find) -> El<'a> {
             Position::Bottom,
         )
     };
-    row![
+    let search = row![
         Icon::Search.view(13.0).color(t.text_faint),
         text_input("Find", &find.query)
             .id(FIND_INPUT)
@@ -430,6 +431,46 @@ fn find_bar<'a>(app: &'a App, find: &'a Find) -> El<'a> {
             shortcut(Command::FindNext),
         ),
         action(Icon::Close, Message::Find(FindEvent::Close), "Close", None),
+    ]
+    .spacing(GAP_FIND)
+    .align_y(Alignment::Center)
+    .padding([0.0, INSET - 4.0])
+    .height(32);
+    match &find.replace {
+        Some(with) => column![search, replace_row(app, with)].into(),
+        None => search.into(),
+    }
+}
+
+/// The replace row under the find bar.
+fn replace_row<'a>(app: &'a App, with: &'a str) -> El<'a> {
+    let t = app.tokens;
+    let action = |name: &'static str, message: Message| {
+        button(label(name, TextSize::Small, t.text))
+            .padding([3.0, 10.0])
+            .style(style::secondary(t))
+            .on_press(message)
+    };
+    row![
+        Icon::ArrowUpDown.view(13.0).color(t.text_faint),
+        text_input("Replace", with)
+            .id(REPLACE_INPUT)
+            .on_input(|s| Message::Find(FindEvent::ReplaceInput(s)))
+            .on_submit(Message::Find(FindEvent::Replace))
+            .font(fonts::MONO)
+            .size(fonts::BODY)
+            .padding([4.0, 0.0])
+            .width(Length::Fill)
+            .style(move |_: &Theme, _| text_input::Style {
+                background: Color::TRANSPARENT.into(),
+                border: iced::Border::default(),
+                icon: t.text_faint,
+                placeholder: t.text_faint,
+                value: t.text,
+                selection: t.accent_soft,
+            }),
+        action("Replace", Message::Find(FindEvent::Replace)),
+        action("Replace All", Message::Find(FindEvent::ReplaceAll)),
     ]
     .spacing(GAP_FIND)
     .align_y(Alignment::Center)

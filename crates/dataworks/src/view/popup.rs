@@ -312,6 +312,7 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::GoToLine => Icon::Hash,
         Command::FindNext => Icon::ArrowDown,
         Command::FindPrevious => Icon::ArrowUp,
+        Command::Replace => Icon::ArrowUpDown,
         Command::FindAction => Icon::Command,
         Command::NewConsole => Icon::Database,
         Command::Tool(tool) => tool.icon(),

@@ -498,6 +498,9 @@ mod tests {
         let _task = a.update(Message::Find(FindEvent::Input("plain".into())));
         let _task = a.update(Message::Find(FindEvent::Next));
         render(&a); // 1/1
+        let _task = a.update(Message::Find(FindEvent::OpenReplace));
+        let _task = a.update(Message::Find(FindEvent::ReplaceInput("tip".into())));
+        render(&a); // the replace row
         let _task = a.update(Message::Find(FindEvent::Close));
         let _task = a.update(Message::Command(Command::Tool(Tool::Run)));
         render(&a); // nothing run yet
