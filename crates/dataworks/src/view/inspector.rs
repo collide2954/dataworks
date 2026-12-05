@@ -7,7 +7,7 @@ use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Length, Padding};
 
-use super::{El, empty_state, label, thousands};
+use super::{El, INSET, empty_state, label, thousands};
 use crate::app::{App, Table};
 
 pub(super) fn inspector(app: &App) -> El<'_> {
@@ -51,8 +51,8 @@ fn table_inspector<'a>(t: Tokens, table: &'a Table) -> El<'a> {
         (Some(c), Some(p)) => profile_view(t, p, &c.dtype),
     };
     container(scrollable(container(body).padding(Padding {
-        left: 14.0,
-        right: 14.0,
+        left: INSET,
+        right: INSET,
         top: 2.0,
         bottom: 14.0,
     })))

@@ -20,7 +20,14 @@ const TILE_COLORS: [u32; 6] = [
 
 pub(super) fn main_toolbar(app: &App) -> El<'_> {
     let t = app.tokens;
-    let mut leading = row![].spacing(2).align_y(Alignment::Center).padding([0, 6]);
+    // No left padding: the first control is centered over the tool-window stripe.
+    let mut leading = row![]
+        .spacing(2)
+        .align_y(Alignment::Center)
+        .padding(iced::Padding {
+            right: 6.0,
+            ..iced::Padding::ZERO
+        });
     if app.platform() != Platform::MacOs {
         // Windows and Linux: the main menu lives behind a hamburger button.
         leading = leading.push(tip(

@@ -18,6 +18,9 @@ use iced::{Alignment, Color, Element, Length, mouse};
 
 use crate::app::{App, Message, TabContent};
 
+/// Horizontal inset of text inside islands: headers, trees, lists and toolbars
+/// all start on this line.
+const INSET: f32 = 14.0;
 /// Width of the left tool-window island.
 const LEFT_TOOL: f32 = 264.0;
 /// Width of the right tool-window island.

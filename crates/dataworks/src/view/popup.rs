@@ -8,13 +8,18 @@ use iced::widget::{
 };
 use iced::{Alignment, Border, Color, Length, Padding, Shadow, Theme, Vector};
 
-use super::{El, hline, label};
+use super::{El, INSET, hline, label};
 use crate::app::{App, Message, SEARCH_INPUT};
 use crate::keymap::Command;
 use crate::search::{Hit, Scope, Target};
 
 /// Popup width.
 const WIDTH: f32 = 680.0;
+/// Inner padding of a scope tab.
+const TAB_PAD: f32 = 8.0;
+/// Gap between the card edge and a result's highlight; result text still
+/// starts on the shared [`INSET`] line.
+const ROW_MARGIN: f32 = 6.0;
 
 pub(super) fn search_everywhere(app: &App) -> El<'_> {
     let t = app.tokens;
@@ -30,7 +35,12 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
         .push(label("Tab switches scope", 11.5, t.text_faint))
         .spacing(2)
         .align_y(Alignment::Center)
-        .padding([6, 10]);
+        .padding(Padding {
+            top: 6.0,
+            bottom: 6.0,
+            left: INSET - TAB_PAD,
+            right: INSET,
+        });
     let input = search_input(t, &popup.query);
     let body: El<'_> = if hits.is_empty() {
         container(label("Nothing found", 13.0, t.text_faint))
@@ -47,7 +57,7 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
         Space::new().width(Length::Fill),
         label(format!("{} results", hits.len()), 11.5, t.text_faint),
     ]
-    .padding([7, 14]);
+    .padding([7.0, INSET]);
     let card = container(column![
         header,
         hline(t),
@@ -93,7 +103,7 @@ fn search_input(t: Tokens, query: &str) -> El<'_> {
         .on_input(Message::SearchInput)
         .font(fonts::UI)
         .size(14.0)
-        .padding([10, 14])
+        .padding([10.0, INSET])
         .icon(text_input::Icon {
             font: fonts::ICONS,
             code_point: Icon::Search.codepoint(),
@@ -139,7 +149,7 @@ fn scope_tab<'a>(t: Tokens, scope: Scope, active: bool) -> El<'a> {
         .spacing(4)
         .width(Length::Shrink),
     )
-    .padding([4, 8])
+    .padding([4.0, TAB_PAD])
     .style(style::ghost(t, false))
     .on_press(Message::SearchScope(scope))
     .into()
@@ -147,7 +157,7 @@ fn scope_tab<'a>(t: Tokens, scope: Scope, active: bool) -> El<'a> {
 
 fn results<'a>(app: &'a App, hits: &[Hit], selected: usize, scope: Scope) -> El<'a> {
     let t = app.tokens;
-    let mut col = column![].spacing(1).padding([6, 6]);
+    let mut col = column![].spacing(1).padding([6.0, ROW_MARGIN]);
     let mut section = None;
     for (i, hit) in hits.iter().enumerate() {
         if scope == Scope::All && section != Some(hit.section) {
@@ -155,8 +165,8 @@ fn results<'a>(app: &'a App, hits: &[Hit], selected: usize, scope: Scope) -> El<
             col = col.push(
                 container(label(hit.section.label(), 11.0, t.text_faint).font(fonts::UI_SEMIBOLD))
                     .padding(Padding {
-                        left: 8.0,
-                        right: 8.0,
+                        left: INSET - ROW_MARGIN,
+                        right: INSET - ROW_MARGIN,
                         top: if i == 0 { 2.0 } else { 8.0 },
                         bottom: 3.0,
                     }),
@@ -200,7 +210,7 @@ fn result_row<'a>(app: &'a App, hit: &Hit, index: usize, selected: bool) -> El<'
     button(container(content).center_y(Length::Fill))
         .width(Length::Fill)
         .height(30)
-        .padding([0, 10])
+        .padding([0.0, INSET - ROW_MARGIN])
         .style(move |_: &Theme, status| {
             let bg = if selected {
                 Some(t.accent_soft)

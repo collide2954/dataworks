@@ -7,7 +7,11 @@ use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Length, Padding};
 
-use super::{El, hline, label, thousands};
+use super::{El, INSET, hline, label, thousands};
+
+/// Inner horizontal padding of a tab; the strip is inset so the first tab's
+/// icon starts on the shared [`INSET`] line.
+const TAB_PAD: f32 = 8.0;
 use crate::app::{App, Message, Tab, TabContent, Table};
 use crate::keymap::Command;
 use crate::tools::Tool;
@@ -35,7 +39,7 @@ fn tab_strip(app: &App) -> El<'_> {
     let tabs = app.tabs.iter().map(|tab| tab_button(app, tab));
     container(row(tabs).spacing(4).height(34).align_y(Alignment::Center))
         .width(Length::Fill)
-        .padding([2, 6])
+        .padding([2.0, INSET - TAB_PAD])
         .into()
 }
 
@@ -56,7 +60,7 @@ fn tab_button<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
     ]
     .spacing(8)
     .align_y(Alignment::Center)
-    .padding([0, 10]);
+    .padding([0.0, TAB_PAD]);
     button(container(inner).center_y(Length::Fill))
         .height(28)
         .padding(0)
@@ -118,7 +122,7 @@ fn toolbar(t: Tokens, ds: &Dataset) -> El<'_> {
     ]
     .spacing(12)
     .align_y(Alignment::Center)
-    .padding([10, 16])
+    .padding([10.0, INSET])
     .into()
 }
 
@@ -151,7 +155,7 @@ fn text_preview(t: Tokens, s: &str) -> El<'_> {
     ]
     .spacing(6)
     .align_y(Alignment::Center)
-    .padding([8, 16]);
+    .padding([8.0, INSET]);
     column![
         banner,
         hline(t),

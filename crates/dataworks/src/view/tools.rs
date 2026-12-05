@@ -10,7 +10,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
-use super::{El, empty_state, hline, icon_button, inspector, label, tip};
+use super::{El, INSET, empty_state, hline, icon_button, inspector, label, tip};
 use crate::app::{App, Level, Message};
 use crate::explorer::Node;
 use crate::keymap::Command;
@@ -50,7 +50,9 @@ pub(super) fn right_stripe(app: &App) -> El<'_> {
 }
 
 fn stripe(content: iced::widget::Column<'_, Message>) -> El<'_> {
-    container(content.align_x(Alignment::Center).padding([4, 0]))
+    // Buttons are centered in the stripe; the first and last line up with the
+    // top and bottom edges of the islands.
+    container(content.width(Length::Fill).align_x(Alignment::Center))
         .width(STRIPE)
         .height(Length::Fill)
         .into()
@@ -168,7 +170,7 @@ pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
         ));
     column![
         container(header.padding(Padding {
-            left: 14.0,
+            left: INSET,
             right: 6.0,
             top: 0.0,
             bottom: 0.0
@@ -215,25 +217,42 @@ fn pixi_badge(app: &App) -> El<'_> {
     .into()
 }
 
+/// Padding around tree and list rows inside an island; row content starts
+/// at [`INSET`] so it lines up with the tool-window title.
+const LIST_PAD: f32 = 6.0;
+/// Indent per tree level.
+const INDENT: f32 = 16.0;
+/// Width of a tree chevron, and the gap after it.
+const CHEVRON: f32 = 12.0;
+const GAP: f32 = 6.0;
+
+fn indent<'a>(depth: usize) -> El<'a> {
+    #[allow(clippy::cast_precision_loss, reason = "depth is at most 6")]
+    let w = depth as f32 * INDENT;
+    Space::new().width(w).into()
+}
+
+/// A clickable tree row: `depth` levels of indent, then `content`.
 fn tree_button(
     t: Tokens,
+    depth: usize,
     content: iced::widget::Row<'_, Message>,
     active: bool,
     msg: Message,
 ) -> El<'_> {
-    button(content.spacing(6).align_y(Alignment::Center))
-        .width(Length::Fill)
-        .height(26)
-        .padding([0, 4])
-        .style(style::ghost(t, active))
-        .on_press(msg)
-        .into()
-}
-
-fn indent<'a>(depth: usize) -> El<'a> {
-    #[allow(clippy::cast_precision_loss, reason = "depth is at most 6")]
-    let w = 6.0 + depth as f32 * 14.0;
-    Space::new().width(w).into()
+    button(
+        row![
+            indent(depth),
+            content.spacing(GAP).align_y(Alignment::Center)
+        ]
+        .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .height(26)
+    .padding([0.0, INSET - LIST_PAD])
+    .style(style::ghost(t, active))
+    .on_press(msg)
+    .into()
 }
 
 // ---------------------------------------------------------------- project
@@ -245,7 +264,7 @@ fn project(app: &App) -> El<'_> {
         .visible("")
         .into_iter()
         .map(|n| tree_row(app, n, active));
-    scrollable(column(rows).padding([0, 6]).spacing(1))
+    scrollable(column(rows).padding([0.0, LIST_PAD]).spacing(1))
         .height(Length::Fill)
         .into()
 }
@@ -273,8 +292,8 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
         (None, Icon::for_file(n.format), color)
     };
     let chevron: El<'_> = chevron.map_or_else(
-        || Space::new().width(12).into(),
-        |c| c.view(12.0).color(t.text_faint).width(12).into(),
+        || Space::new().width(CHEVRON).into(),
+        |c| c.view(12.0).color(t.text_faint).width(CHEVRON).into(),
     );
     let msg = if n.is_dir {
         Message::ToggleFolder(n.path.clone())
@@ -283,8 +302,8 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
     };
     tree_button(
         t,
+        n.depth,
         row![
-            indent(n.depth),
             chevron,
             icon.view(14.0).color(icon_color),
             label(&n.name, 12.5, if is_active { t.text } else { t.text_dim }),
@@ -313,8 +332,8 @@ fn database(app: &App) -> El<'_> {
     }
     let mut rows = column![tree_button(
         t,
+        0,
         row![
-            indent(0),
             Icon::ChevronDown.view(12.0).color(t.text_faint),
             Icon::Database.view(14.0).color(t.accent),
             label("workspace", 12.5, t.text),
@@ -328,14 +347,14 @@ fn database(app: &App) -> El<'_> {
         rows = table_rows(app, group, rows);
     }
     column![
-        scrollable(rows.padding([0, 6])).height(Length::Fill),
+        scrollable(rows.padding([0.0, LIST_PAD])).height(Length::Fill),
         hline(t),
         container(label(
             "SQL console arrives in milestone 2",
             11.5,
             t.text_faint
         ))
-        .padding([8, 14]),
+        .padding([8.0, INSET]),
     ]
     .into()
 }
@@ -356,8 +375,8 @@ fn table_rows<'a>(
         .map_or_else(|| first.file.clone(), |s| s.to_string_lossy().into_owned());
     rows = rows.push(tree_button(
         t,
+        1,
         row![
-            indent(1),
             (if open {
                 Icon::ChevronDown
             } else {
@@ -379,7 +398,7 @@ fn table_rows<'a>(
             rows = rows.push(
                 row![
                     indent(2),
-                    Space::new().width(12),
+                    Space::new().width(CHEVRON),
                     Icon::for_kind(c.kind)
                         .view(13.0)
                         .color(t.kind_color(c.kind)),
@@ -389,7 +408,7 @@ fn table_rows<'a>(
                 .spacing(6)
                 .align_y(Alignment::Center)
                 .height(24)
-                .padding([0, 4]),
+                .padding([0.0, INSET - LIST_PAD]),
             );
         }
     }
@@ -447,13 +466,13 @@ fn manifest_view(t: Tokens, m: &PixiManifest) -> El<'_> {
         r.push(Space::new().width(Length::Fill))
             .push(label(&p.spec, 11.5, t.text_faint).font(fonts::MONO))
             .height(26)
-            .padding([0, 14])
+            .padding([0.0, INSET])
             .into()
     });
     column![
         container(meta).padding(Padding {
-            left: 14.0,
-            right: 14.0,
+            left: INSET,
+            right: INSET,
             top: 0.0,
             bottom: 8.0
         }),
@@ -509,8 +528,8 @@ fn console(app: &App) -> El<'_> {
     ]
     .spacing(10);
     scrollable(column(lines).push(prompt).spacing(5).padding(Padding {
-        left: 14.0,
-        right: 14.0,
+        left: INSET,
+        right: INSET,
         top: 0.0,
         bottom: 10.0,
     }))
@@ -537,7 +556,7 @@ fn problems(app: &App) -> El<'_> {
             .height(24)
             .into()
     });
-    scrollable(column(rows).padding([0, 14]))
+    scrollable(column(rows).padding([0.0, INSET]))
         .height(Length::Fill)
         .into()
 }
@@ -573,7 +592,7 @@ fn notifications(app: &App) -> El<'_> {
         .style(style::card(t))
         .into()
     });
-    scrollable(column(cards).spacing(8).padding([0, 10]))
+    scrollable(column(cards).spacing(8).padding([0.0, INSET - LIST_PAD]))
         .height(Length::Fill)
         .into()
 }

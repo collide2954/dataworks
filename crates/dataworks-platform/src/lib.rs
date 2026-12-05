@@ -23,6 +23,10 @@ pub use layout::{ButtonLayout, WindowButton};
 use std::fmt;
 use std::str::FromStr;
 
+/// Left inset of custom (Windows/Linux) title bars: a 30 px control placed
+/// here is centered over the app's 40 px tool-window stripe.
+pub const LEADING_INSET: f32 = 5.0;
+
 /// Desktop platform families with distinct window-chrome conventions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Platform {
@@ -123,7 +127,7 @@ impl Chrome {
             Platform::Windows => Self {
                 os,
                 height: 36.0,
-                leading_inset: 8.0,
+                leading_inset: LEADING_INSET,
                 button_width: 46.0,
                 buttons: ButtonLayout::windows(),
                 native_buttons: false,
@@ -131,7 +135,7 @@ impl Chrome {
             Platform::Linux => Self {
                 os,
                 height: 38.0,
-                leading_inset: 8.0,
+                leading_inset: LEADING_INSET,
                 button_width: 30.0,
                 buttons: linux_layout,
                 native_buttons: false,
