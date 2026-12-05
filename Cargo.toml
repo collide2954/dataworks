@@ -167,6 +167,12 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
+# The data engine's loops run over every row of a column: optimize them in
+# debug builds too, so they behave as shipped (and `cargo xtask budgets`
+# measures what users get).
+[profile.dev.package.dataworks-data]
+opt-level = 2
+
 # DuckDB's C++ objects with debug info take ~8 GB per build; we never step
 # into them.
 [profile.dev.package.libduckdb-sys]

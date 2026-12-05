@@ -108,18 +108,47 @@ fn numeric(s: &Series) -> crate::Result<Stats> {
     ) else {
         return Ok(Stats::None);
     };
-    let finite_series = Series::new(PlSmallStr::EMPTY, &finite);
-    let mean = finite_series.mean().unwrap_or(f64::NAN);
-    let std = finite_series.std(1).unwrap_or(0.0);
-    let median = finite_series.median().unwrap_or(f64::NAN);
+    let (mean, std) = mean_std(&finite);
+    let histogram = histogram(&finite, min, max);
+    let median = median(finite);
     Ok(Stats::Numeric {
         min,
         max,
         mean,
         std,
         median,
-        histogram: histogram(&finite, min, max),
+        histogram,
     })
+}
+
+/// Mean and sample standard deviation (0 for a single value), in two
+/// passes for accuracy.
+#[allow(clippy::cast_precision_loss, reason = "a count as a divisor")]
+fn mean_std(values: &[f64]) -> (f64, f64) {
+    let n = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / n;
+    if values.len() < 2 {
+        return (mean, 0.0);
+    }
+    let squares: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum();
+    (mean, (squares / (n - 1.0)).sqrt())
+}
+
+/// The median, by selection rather than a sort: linear time. Even counts
+/// average the two middle values.
+fn median(mut values: Vec<f64>) -> f64 {
+    let len = values.len();
+    let mid = len / 2;
+    if len == 0 {
+        return f64::NAN;
+    }
+    let (lower, upper, _) = values.select_nth_unstable_by(mid, f64::total_cmp);
+    let upper = *upper;
+    if len % 2 == 1 {
+        return upper;
+    }
+    let below = lower.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    f64::midpoint(below, upper)
 }
 
 #[allow(
@@ -174,6 +203,20 @@ mod tests {
         )
         .unwrap();
         Dataset::from_frame("p", df).unwrap()
+    }
+
+    #[test]
+    fn median_and_spread() {
+        assert!(median(Vec::new()).is_nan(), "empty");
+        assert!((median(vec![3.0, 1.0, 2.0]) - 2.0).abs() < 1e-12, "odd");
+        assert!(
+            (median(vec![4.0, 1.0, 3.0, 2.0]) - 2.5).abs() < 1e-12,
+            "even"
+        );
+        let (mean, std) = mean_std(&[2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]);
+        assert!((mean - 5.0).abs() < 1e-12, "mean");
+        assert!((std - (32.0_f64 / 7.0).sqrt()).abs() < 1e-12, "sample std");
+        assert_eq!(mean_std(&[1.5]), (1.5, 0.0), "one value");
     }
 
     #[test]

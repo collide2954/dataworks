@@ -15,7 +15,7 @@ open_first_screen = 50
 # Read one screen from the middle of the table (scrolling).
 page_mid_table = 50
 # Profile a column for the Column Inspector.
-profile_numeric = 4000
+profile_numeric = 2000
 profile_text = 3000
 # SQL over the file: an aggregate, and a WHERE / ORDER BY filter.
 sql_group_by = 300
