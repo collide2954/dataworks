@@ -23,8 +23,9 @@ use crate::args::Args;
 use crate::capture;
 use crate::explorer::Explorer;
 use crate::keymap::{Chord, Command, DoubleShift, KeyCode, Keymap};
+use crate::project::{self, ProjectState};
 use crate::search::{self, Corpus, Hit, IndexedColumn, IndexedFile, Scope, Target};
-use crate::tools::{Tool, ToolWindows};
+use crate::tools::{Side, Tool, ToolWindows};
 use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
 
@@ -192,6 +193,12 @@ pub(crate) enum Message {
     DismissNotification(usize),
     CaptureNow,
     Captured(window::Screenshot),
+    /// A splitter moved this far since the press.
+    Split(Side, f32),
+    /// A splitter was released.
+    SplitDone,
+    /// Project state was written.
+    Saved(Result<(), String>),
 }
 
 /// The whole application state.
@@ -214,6 +221,13 @@ pub(crate) struct App {
     pub focus: Option<TabId>,
     pub sql: SqlState,
     pub tools: ToolWindows,
+    /// Island sizes.
+    pub layout: project::Layout,
+    /// The splitter being dragged, and its island's size at the press.
+    drag: Option<(Side, f32)>,
+    /// Project state as last saved, and where (`.dataworks/`).
+    saved: ProjectState,
+    state_dir: PathBuf,
     pub popup: Option<SearchPopup>,
     pub log: Vec<LogLine>,
     pub notifications: Vec<Notification>,
@@ -267,6 +281,10 @@ impl App {
             focus: None,
             sql: SqlState::default(),
             tools: ToolWindows::default(),
+            layout: project::Layout::default(),
+            drag: None,
+            saved: ProjectState::default(),
+            state_dir: state_dir(root.as_deref()),
             popup: args.search.map(|query| SearchPopup {
                 query,
                 ..SearchPopup::default()
@@ -287,9 +305,10 @@ impl App {
             screenshot: args.screenshot,
         };
         app.welcome();
+        app.restore();
         let mut tasks: Vec<_> = args.open.into_iter().map(|p| app.open(p)).collect();
         tasks.push(app.index_columns());
-        tasks.push(app.start_sql(state_dir(root.as_deref())));
+        tasks.push(app.start_sql(app.state_dir.clone()));
         if let Some(sql) = &args.sql {
             tasks.push(app.console_with(sql));
         }
@@ -499,8 +518,76 @@ impl App {
         search::search(&popup.query, popup.scope, corpus)
     }
 
-    /// Applies one message.
+    /// Applies one message, then saves project state if it changed.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        match self.save_project() {
+            Some(save) => Task::batch([task, save]),
+            None => task,
+        }
+    }
+
+    /// Restores the layout saved for this project (not in screenshot mode,
+    /// which must look the same every time).
+    fn restore(&mut self) {
+        if self.screenshot.is_some() {
+            return;
+        }
+        match ProjectState::load(&self.state_dir) {
+            Ok(state) => {
+                self.layout = state.layout;
+                self.tools = state.tools;
+                self.saved = state;
+            }
+            Err(e) => self.log(Level::Warning, format!("Project state not restored: {e}")),
+        }
+    }
+
+    /// Saves layout and tool windows once they differ from what was saved
+    /// and no splitter is being dragged.
+    fn save_project(&mut self) -> Option<Task<Message>> {
+        let state = ProjectState {
+            layout: self.layout,
+            tools: self.tools,
+        };
+        if self.screenshot.is_some() || self.drag.is_some() || state == self.saved {
+            return None;
+        }
+        self.saved = state;
+        let dir = self.state_dir.clone();
+        Some(Task::perform(
+            blocking(move || state.save(&dir)),
+            Message::Saved,
+        ))
+    }
+
+    fn layout_event(&mut self, message: Message) {
+        match message {
+            Message::Split(side, moved) => self.split(side, moved),
+            Message::SplitDone => self.drag = None,
+            Message::Saved(Err(e)) => {
+                self.log(Level::Warning, format!("Project state not saved: {e}"));
+            }
+            _ => {}
+        }
+    }
+
+    /// Resizes the island on `side` to its size at the press plus `moved`.
+    fn split(&mut self, side: Side, moved: f32) {
+        let base = match self.drag {
+            Some((s, base)) if s == side => base,
+            _ => {
+                let base = self.layout.size(side);
+                self.drag = Some((side, base));
+                base
+            }
+        };
+        // Dragging toward the editor grows an island.
+        let toward = if side == Side::Left { moved } else { -moved };
+        self.layout.resize(side, base + toward);
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::TitleBar(action) => self.window_action(action),
             Message::ResizeFrom(direction) => {
@@ -576,6 +663,10 @@ impl App {
                 .and_then(window::screenshot)
                 .map(Message::Captured),
             Message::Captured(shot) => self.save_screenshot(&shot),
+            Message::Split(..) | Message::SplitDone | Message::Saved(_) => {
+                self.layout_event(message);
+                Task::none()
+            }
         }
     }
 
@@ -1308,6 +1399,49 @@ pub(crate) mod tests {
         );
         let _task = a.update(Message::Command(Command::GoToFile));
         assert!(!a.is_animating(), "switching scope does not re-fade");
+    }
+
+    #[test]
+    #[expect(clippy::float_cmp, reason = "sizes move by whole pixels")]
+    fn splitters_resize_and_remember_islands() {
+        let d = workspace();
+        let ws = || Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        };
+        let mut a = app(ws());
+        let start = a.layout;
+        let _task = a.update(Message::Split(Side::Left, 40.0));
+        let _task = a.update(Message::Split(Side::Left, 60.0));
+        assert_eq!(a.layout.left, start.left + 60.0, "measured from the press");
+        assert_ne!(a.saved.layout, a.layout, "not saved mid-drag");
+        let _task = a.update(Message::SplitDone);
+        assert_eq!(a.saved.layout, a.layout, "saved on release");
+        let _task = a.update(Message::Split(Side::Right, 30.0));
+        let _task = a.update(Message::Split(Side::Bottom, -50.0));
+        let _task = a.update(Message::SplitDone);
+        assert_eq!(a.layout.right, start.right - 30.0, "right grows leftward");
+        assert_eq!(a.layout.bottom, start.bottom + 50.0, "bottom grows upward");
+        let _task = a.update(Message::Command(Command::Tool(Tool::Project)));
+        assert_eq!(a.saved.tools, a.tools, "tool windows saved too");
+        let _task = a.update(Message::Saved(Err("disk full".into())));
+        assert!(a.log.last().unwrap().text.contains("disk full"), "save failures logged");
+
+        // A new session restores what was saved.
+        a.saved.save(&a.state_dir).unwrap();
+        let b = app(ws());
+        assert_eq!((b.layout, b.tools), (a.layout, a.tools), "restored");
+        let shot = app(Args {
+            screenshot: Some(d.path().join("s.png")),
+            ..ws()
+        });
+        assert_eq!(shot.layout, project::Layout::default(), "screenshots ignore saved state");
+        fs::write(a.state_dir.join(project::FILE), "[[").unwrap();
+        let broken = app(ws());
+        assert!(
+            broken.log.iter().any(|l| l.text.contains("not restored")),
+            "broken state reported"
+        );
     }
 
     #[test]

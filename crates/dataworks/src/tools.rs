@@ -30,7 +30,6 @@ pub(crate) enum Tool {
 
 impl Tool {
     /// Every tool window, in stripe order.
-    #[cfg(test)]
     pub(crate) const ALL: [Self; 9] = [
         Self::Project,
         Self::Database,
@@ -50,6 +49,26 @@ impl Tool {
             Self::Console | Self::Results | Self::Problems | Self::Terminal => Side::Bottom,
             Self::Inspector | Self::Notifications => Side::Right,
         }
+    }
+
+    /// A stable name for saved state.
+    pub(crate) const fn id(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::Database => "database",
+            Self::Packages => "packages",
+            Self::Console => "console",
+            Self::Results => "results",
+            Self::Problems => "problems",
+            Self::Terminal => "terminal",
+            Self::Inspector => "inspector",
+            Self::Notifications => "notifications",
+        }
+    }
+
+    /// The tool named `id`.
+    pub(crate) fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.id() == id)
     }
 
     /// Title shown in the tool window header and tooltips.
@@ -102,7 +121,7 @@ impl Default for ToolWindows {
 }
 
 impl ToolWindows {
-    fn slot(&mut self, side: Side) -> &mut Option<Tool> {
+    pub(crate) const fn slot(&mut self, side: Side) -> &mut Option<Tool> {
         match side {
             Side::Left => &mut self.left,
             Side::Bottom => &mut self.bottom,
@@ -159,6 +178,11 @@ mod tests {
         let mut titles = std::collections::HashSet::new();
         for tool in Tool::ALL {
             assert!(titles.insert(tool.title()), "{tool:?} title unique");
+            assert_eq!(
+                Tool::from_id(tool.id()),
+                Some(tool),
+                "{tool:?} id round-trips"
+            );
             let _icon = tool.icon();
         }
         let on = |side| Tool::ALL.iter().filter(|t| t.side() == side).count();

@@ -11,22 +11,18 @@ mod popup;
 mod toolbar;
 mod tools;
 
+use dataworks_ui::splitter::{Axis, Splitter};
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{Space, button, column, container, mouse_area, row, stack, text, tooltip};
 use iced::window::Direction;
 use iced::{Alignment, Color, Element, Length, mouse};
 
 use crate::app::{App, Message, TabContent};
+use crate::tools::Side;
 
 /// Horizontal inset of text inside islands: headers, trees, lists and toolbars
 /// all start on this line.
 const INSET: f32 = 14.0;
-/// Width of the left tool-window island.
-const LEFT_TOOL: f32 = 264.0;
-/// Width of the right tool-window island.
-const RIGHT_TOOL: f32 = 300.0;
-/// Height of the bottom tool-window island.
-const BOTTOM_TOOL: f32 = 214.0;
 
 type El<'a> = Element<'a, Message>;
 
@@ -34,19 +30,38 @@ type El<'a> = Element<'a, Message>;
 pub(crate) fn view(app: &App) -> El<'_> {
     let t = app.tokens;
     let gap = style::ISLAND_GAP;
-    let mut body = row![tools::left_stripe(app)].spacing(gap);
+    // The gaps between islands are splitters: drag them to resize.
+    let split = |side: Side, axis: Axis| {
+        Splitter::new(
+            axis,
+            gap,
+            t,
+            move |moved| Message::Split(side, moved),
+            Message::SplitDone,
+        )
+        .into_element()
+    };
+    let mut body = row![tools::left_stripe(app), Space::new().width(gap)];
     if let Some(tool) = app.tools.left {
-        body = body.push(island(t, tools::tool_window(app, tool)).width(LEFT_TOOL));
+        body = body
+            .push(island(t, tools::tool_window(app, tool)).width(app.layout.left))
+            .push(split(Side::Left, Axis::Horizontal));
     }
-    let mut center = column![island(t, editor::editor(app))].spacing(gap);
+    let mut center = column![island(t, editor::editor(app))];
     if let Some(tool) = app.tools.bottom {
-        center = center.push(island(t, tools::tool_window(app, tool)).height(BOTTOM_TOOL));
+        center = center
+            .push(split(Side::Bottom, Axis::Vertical))
+            .push(island(t, tools::tool_window(app, tool)).height(app.layout.bottom));
     }
     body = body.push(center.width(Length::Fill));
     if let Some(tool) = app.tools.right {
-        body = body.push(island(t, tools::tool_window(app, tool)).width(RIGHT_TOOL));
+        body = body
+            .push(split(Side::Right, Axis::Horizontal))
+            .push(island(t, tools::tool_window(app, tool)).width(app.layout.right));
     }
-    body = body.push(tools::right_stripe(app));
+    body = body
+        .push(Space::new().width(gap))
+        .push(tools::right_stripe(app));
     let content = column![
         toolbar::main_toolbar(app),
         body.height(Length::Fill),

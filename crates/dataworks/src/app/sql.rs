@@ -260,12 +260,7 @@ impl App {
 
 /// Opens the engine under `state` and registers every data file as a view.
 pub(crate) fn start(state: &Path, files: &[PathBuf]) -> Result<Started, String> {
-    std::fs::create_dir_all(state).map_err(|e| format!("{}: {e}", state.display()))?;
-    let ignore = state.join(".gitignore");
-    if !ignore.exists() {
-        // Project state stays out of version control, like `.idea`.
-        std::fs::write(&ignore, "*\n").map_err(|e| format!("{}: {e}", ignore.display()))?;
-    }
+    crate::project::ensure_dir(state)?;
     let engine = Engine::open(state).map_err(|e| e.to_string())?;
     let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
     let mut views = Vec::new();

@@ -20,8 +20,9 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] SQL results as tabs in the bottom island (DataGrip-style), same grid and inspector
 - [ ] Views refreshed when files change; `.duckdb` / `.sqlite` attach; consoles saved in `.dataworks/`
 - [ ] DataGrip-style WHERE / ORDER BY bar above every grid (DuckDB), header clicks cycle sort
-- [ ] Resizable island splitters, remembered per project
-- [ ] Per-project state in `.dataworks/workspace.toml` (auto-gitignored); shared settings in `[tool.dataworks]`
+- [x] Resizable island splitters, remembered per project
+- [x] Per-project state in `.dataworks/workspace.toml` (auto-gitignored): island sizes and open tool windows
+- [ ] Shared project settings in `[tool.dataworks]`; open tabs restored
 - [ ] Welcome window: recent projects, new pixi project, open, clone
 - [ ] `dataworks-env`: pixi workspaces via embedded `rattler` (solve, install, lock) in the Packages tool window
 - [ ] Custom rope-based editor widget, phase 1 (tree-sitter highlighting, selection, undo)

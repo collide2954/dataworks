@@ -9,6 +9,7 @@ mod args;
 mod capture;
 mod explorer;
 mod keymap;
+mod project;
 mod search;
 mod sql_editor;
 mod tools;
