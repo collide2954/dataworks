@@ -51,9 +51,43 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Themes: Islands Dark/Light plus high-contrast variants; user themes as TOML token files, WCAG-checked on load
 - [x] Reduced motion: follow the OS preference, plus a `reduce_motion` setting
 
-## M3: Language agents
+## M3: Clean, explore and share
+Built in this order: cleaning first, then the lexers, then the rest.
+
+- [ ] Point-and-click cleaning: column actions (rename, cast, fill nulls, split, trim, replace, drop duplicates, filter) recorded as steps in a list you can reorder, toggle and delete; the steps compile to one readable DuckDB query, saved as a `.sql` file or a pixi task
+- [ ] Our own incremental lexers for Python and SQL replace tree-sitter for highlighting and folding, within the same editor budgets
+- [ ] Our own SQL parser in Rust: format SQL (Ctrl+Alt+L) and lint it (`SELECT *`, joins that multiply rows, unused CTEs, `= NULL`), with findings in Problems
+- [ ] Hover previews, on by default with a setting to turn them off: data files in the Project tree (rows, columns and types, first rows), editor tabs (path, saved state, filter and sort), tables and columns in SQL (type, stats, histogram), cut-off grid cells (full value, JSON pretty-printed) and column headers (summary)
+- [ ] Data overview page per table: a card per column, a map of missing values, correlations
+- [ ] Sample mode for huge files: open a random or stratified sample at once, switch to the full data on demand; the status bar says it is a sample
+
+### Data quality
+- [ ] Quality rules in `[tool.dataworks]` (not null, unique, ranges, regular expressions), failures in Problems, runnable as a pixi task in CI
+- [ ] Query plan view: DuckDB's `EXPLAIN ANALYZE` as a tree with the time and rows of each step
+
+### SQL and code
+- [ ] Query history (duration, rows) searchable from Search Everywhere, and saved snippets
+- [ ] Query parameters: `{{start_date}}` asks for a value when run; recent values remembered per console
+- [ ] Copy the grid's filter, sort and cleaning steps as SQL, Polars or pandas code
+- [ ] Scratch files outside the project, and side-by-side editors
+
+### Grid and import
+- [ ] CSV import wizard with a live preview (separator, encoding, header row, types)
+- [ ] Freeze, hide and reorder columns; color cells by value
+- [ ] Nested data: expand struct and list cells; a record view for one row
+- [ ] Pivot table builder (rows, columns, values) computed with DuckDB's `PIVOT`, with its SQL
+
+### Share and automate
+- [ ] Export a query, its result, charts and notes as one self-contained HTML file, and as PDF
+- [ ] Copy cells or rows as a Markdown table, SQL `INSERT`s, CSV or JSON
+- [ ] Rerun a pixi task or SQL console when its input files change
+- [ ] Project templates (analysis, ETL pipeline, SQL only): `pixi.toml`, folders, example tasks and quality rules
+- [ ] Git: change marks in the gutter, a diff viewer, a commit dialog
+- [ ] Pipeline map: which SQL files and tasks read and write which datasets; tasks skip a rerun when their inputs are unchanged
+
+## M4: Language agents
 - [ ] Python agent (executes code and reports live objects) installed into the pixi env
-- [ ] Rust-side language intelligence: completion and diagnostics from tree-sitter analysis + live runtime state
+- [ ] Rust-side language intelligence: completion and diagnostics from our own parsers + live runtime state
 - [ ] Console, variable explorer, rich display (PNG/SVG plots)
 - [ ] Terminal tool window (a shell in the project folder with the pixi environment active)
 - [ ] Notebooks as `# %%` / `-- %%` cells in plain `.py` / `.sql` files; outputs cached in `.dataworks/`
@@ -62,9 +96,10 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [ ] Plugin system, with every IDE action exposed as a typed, replayable command
 - [ ] AI assistant plugin (opt-in, not installed by default): drives the whole IDE through the same commands a person uses, live and visible (cursor, typing, opened tabs, queries run), with a step log and stop button
 
-## M4: Visualization and polish
+## M5: Visualization and polish
 - [x] Quick bar chart for small grouped results (one click in the Results window)
 - [ ] Native GPU charts (scatter/line/bar with LTTB downsampling) from any table
+- [ ] Chart builder: drag columns onto X, Y, color and facet; the chart is saved next to its query
 - [ ] Editor phase 2: minimap
 - [ ] Distribution: signed and notarized builds, AppImage, Flatpak, Homebrew, winget, in-app update check
 - [ ] Screen readers via AccessKit
@@ -85,16 +120,19 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 | Agents | Thin per-language agents execute code and report live objects; all intelligence in Rust |
 | Platforms | Windows 10 1809+, macOS 12+, Linux glibc 2.31+ |
 | Telemetry | Opt-in, anonymous |
+| Cleaning | Point-and-click steps compile to one DuckDB query you can read, save and rerun; no hidden state |
+| Hover previews | On by default, with a setting to turn them off |
 | AI | Optional plugin, not installed by default; acts through the public command layer so every step is visible in real time |
-| Remote data | M3, via DuckDB extensions |
+| Remote data | M4, via DuckDB extensions |
 | Settings | Searchable settings dialog over `settings.toml` |
 | Themes | Built-ins plus high-contrast; TOML user themes |
-| Accessibility | Keyboard-first now, AccessKit in M4; reduced motion follows the OS plus a setting |
+| Accessibility | Keyboard-first now, AccessKit in M5; reduced motion follows the OS plus a setting |
 | Motion | Short eased transitions (120–260 ms), frames only while animating |
 | Notebooks | `# %%` cells in plain `.py` / `.sql` files, not `.ipynb` |
-| Code editor | Our own iced widget on a rope (ropey) and tree-sitter, drawing only the rows and columns on screen; documents and consoles share it |
+| Code editor | Our own iced widget on a rope (ropey), drawing only the rows and columns on screen; documents and consoles share it |
+| Parsing | Our own incremental lexers and parsers for Python and SQL, no tree-sitter (phase 1 used tree-sitter grammars; M3 replaces them) |
 | Editor phase 1 | Line numbers and current line, tree-sitter highlighting, real undo, multi-cursor and folding; fast on 100 MB / 1M-line files, enforced by a budget |
-| Python intelligence | Completion and diagnostics wait for the Python agent: tree-sitter analysis plus live runtime state, built once |
+| Python intelligence | Completion and diagnostics wait for the Python agent: our own parsers plus live runtime state, built once |
 | Plots | Agent captures PNG/SVG into a native Plots tool window; no webview |
 | First alpha | v0.1.0-alpha.1 with installers once the custom editor lands; nightly builds in between |
 | CI | Pushes and PRs test in debug on all three OSes; release builds run nightly |
