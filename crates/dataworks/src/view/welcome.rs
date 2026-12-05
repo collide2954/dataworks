@@ -144,6 +144,7 @@ fn projects<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
             false
         ),
         action(t, "Open", Icon::FolderOpen, WelcomeEvent::ShowOpen, true),
+        action(t, "Clone", Icon::GitBranch, WelcomeEvent::ShowClone, false),
     ]
     .spacing(8);
     let mut top = row![].spacing(12).align_y(Alignment::Center);
@@ -161,7 +162,7 @@ fn projects<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
     }
     let mut page = column![top.push(actions)].spacing(16);
     if let Some(form) = &w.form {
-        page = page.push(form_card(t, form, w.error.as_deref()));
+        page = page.push(form_card(t, form, w.error.as_deref(), w.busy.as_deref()));
     }
     page = page.push(if app.recent.projects.is_empty() {
         first_run(t)
@@ -226,8 +227,9 @@ fn field<'a>(
     input.into()
 }
 
-fn form_card<'a>(t: Tokens, form: &'a Form, error: Option<&'a str>) -> El<'a> {
-    let (title, fields, submit): (&str, El<'a>, &str) = match form {
+/// A form's title, fields and submit label.
+fn form_fields(t: Tokens, form: &Form) -> (&'static str, El<'_>, &'static str) {
+    match form {
         Form::Open { path } => (
             "Open a folder",
             row![
@@ -260,7 +262,38 @@ fn form_card<'a>(t: Tokens, form: &'a Form, error: Option<&'a str>) -> El<'a> {
             .into(),
             "Create",
         ),
-    };
+        Form::Clone { url, location } => (
+            "Clone a Git repository",
+            column![
+                labelled(t, "URL", field(t, "https://github.com/you/project.git", url, Icon::GitBranch, |s| {
+                    WelcomeEvent::Edit(FormField::Url, s)
+                }, true)),
+                labelled(t, "Location", row![
+                    field(t, "Folder", location, Icon::Folder, |s| {
+                        WelcomeEvent::Edit(FormField::Location, s)
+                    }, false),
+                    browse(t, FormField::Location),
+                ].spacing(8).into()),
+                label(
+                    "Runs git clone into a folder named after the repository, then opens it.",
+                    TextSize::Small,
+                    t.text_faint,
+                ),
+            ]
+            .spacing(10)
+            .into(),
+            "Clone",
+        ),
+    }
+}
+
+fn form_card<'a>(
+    t: Tokens,
+    form: &'a Form,
+    error: Option<&'a str>,
+    busy: Option<&'a str>,
+) -> El<'a> {
+    let (title, fields, submit) = form_fields(t, form);
     let mut body = column![
         text(title)
             .size(fonts::BODY)
@@ -271,6 +304,9 @@ fn form_card<'a>(t: Tokens, form: &'a Form, error: Option<&'a str>) -> El<'a> {
     .spacing(12);
     if let Some(e) = error {
         body = body.push(label(e, TextSize::Small, t.danger));
+    }
+    if let Some(b) = busy {
+        body = body.push(label(b, TextSize::Small, t.text_dim));
     }
     body = body.push(
         row![

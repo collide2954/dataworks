@@ -28,7 +28,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [ ] Shared project settings in `[tool.dataworks]`
 - [x] Welcome screen: recent projects, new pixi project, open
 - [x] Welcome: native folder picker (XDG desktop portal or zenity on Linux, system panels on macOS and Windows)
-- [ ] Welcome: clone from Git
+- [x] Welcome: clone from Git (the system `git`, no prompts; the error line shown on failure)
 - [x] `dataworks-env`: `pixi.lock` and environment prefixes read with `rattler`; the Packages tool window shows locked versions and what is missing or changed
 - [x] Install an environment exactly as locked, in-process (rattler installer, pixi's package cache), with progress
 - [x] Solve conda dependencies and write `pixi.lock` in-process (rattler solve + repodata gateway), keeping locked versions

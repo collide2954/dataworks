@@ -108,7 +108,8 @@ cargo run --release -- -w target/demo/taxi-insights target/demo/taxi-insights/da
 ```
 
 `dataworks <folder>` opens a project; with no arguments, the Welcome screen lists
-recent projects and can create a new pixi project.
+recent projects, creates a new pixi project, or clones a Git repository (with the
+system's `git`).
 
 Options: `--select N` (profile column N), `--theme ID` / `--light`,
 `--chrome macos|windows|linux` (preview another OS's title bar), `--search QUERY`

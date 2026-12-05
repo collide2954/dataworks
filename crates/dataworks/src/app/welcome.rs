@@ -22,6 +22,8 @@ pub(crate) enum Form {
     Open { path: String },
     /// Create a project called `name` inside `location`.
     New { name: String, location: String },
+    /// Clone the Git repository at `url` into a folder inside `location`.
+    Clone { url: String, location: String },
 }
 
 /// A field of a [`Form`].
@@ -30,6 +32,7 @@ pub(crate) enum FormField {
     Path,
     Name,
     Location,
+    Url,
 }
 
 /// The Welcome screen's state.
@@ -40,6 +43,8 @@ pub(crate) struct Welcome {
     pub form: Option<Form>,
     /// Why the last Open or New failed.
     pub error: Option<String>,
+    /// What is under way, such as a clone.
+    pub busy: Option<String>,
 }
 
 /// Welcome screen events.
@@ -48,6 +53,7 @@ pub(crate) enum WelcomeEvent {
     Search(String),
     ShowOpen,
     ShowNew,
+    ShowClone,
     Edit(FormField, String),
     Submit,
     Dismiss,
@@ -75,28 +81,17 @@ impl App {
         };
         match event {
             WelcomeEvent::Search(q) => w.query = q,
-            WelcomeEvent::ShowOpen => {
-                w.error = None;
-                w.form = Some(Form::Open {
-                    path: home().map_or_default(|h| {
-                        format!("{}{}", h.display(), std::path::MAIN_SEPARATOR)
-                    }),
-                });
-                return iced::widget::operation::focus(WELCOME_INPUT);
-            }
-            WelcomeEvent::ShowNew => {
-                w.error = None;
-                w.form = Some(Form::New {
-                    name: "untitled".to_owned(),
-                    location: home()
-                        .map_or_default(|h| h.join("DataWorksProjects").display().to_string()),
-                });
-                return iced::widget::operation::focus(WELCOME_INPUT);
+            WelcomeEvent::ShowOpen | WelcomeEvent::ShowNew | WelcomeEvent::ShowClone => {
+                return show_form(w, &event);
             }
             WelcomeEvent::Edit(field, value) => match (&mut w.form, field) {
                 (Some(Form::Open { path }), FormField::Path) => *path = value,
                 (Some(Form::New { name, .. }), FormField::Name) => *name = value,
-                (Some(Form::New { location, .. }), FormField::Location) => *location = value,
+                (
+                    Some(Form::New { location, .. } | Form::Clone { location, .. }),
+                    FormField::Location,
+                ) => *location = value,
+                (Some(Form::Clone { url, .. }), FormField::Url) => *url = value,
                 _ => {}
             },
             WelcomeEvent::Submit => match w.form.clone() {
@@ -107,6 +102,14 @@ impl App {
                         blocking(move || create_project(&location, &name)),
                         |r| Message::Welcome(WelcomeEvent::Created(r)),
                     );
+                }
+                Some(Form::Clone { url, location }) => {
+                    let location = PathBuf::from(location.trim());
+                    w.error = None;
+                    w.busy = Some(format!("Cloning {}…", url.trim()));
+                    return Task::perform(blocking(move || clone_project(&location, &url)), |r| {
+                        Message::Welcome(WelcomeEvent::Created(r))
+                    });
                 }
                 None => {}
             },
@@ -121,7 +124,10 @@ impl App {
                 self.recent.forget(&path);
                 return self.save_recent();
             }
-            WelcomeEvent::Created(Err(e)) => w.error = Some(e),
+            WelcomeEvent::Created(Err(e)) => {
+                w.busy = None;
+                w.error = Some(e);
+            }
             WelcomeEvent::Browse(field) => return browse(w, field),
             WelcomeEvent::Browsed(field, folder) => return self.browsed(field, folder),
             WelcomeEvent::Saved(_) => {}
@@ -137,7 +143,10 @@ impl App {
         match (&mut w.form, field) {
             // Choosing a folder to open opens it, as in JetBrains IDEs.
             (Some(Form::Open { .. }), FormField::Path) => self.open_project(folder),
-            (Some(Form::New { location, .. }), FormField::Location) => {
+            (
+                Some(Form::New { location, .. } | Form::Clone { location, .. }),
+                FormField::Location,
+            ) => {
                 *location = folder.display().to_string();
                 Task::none()
             }
@@ -219,11 +228,37 @@ impl App {
     }
 }
 
+/// Shows the form `event` asks for, focusing its first field.
+fn show_form(w: &mut Welcome, event: &WelcomeEvent) -> Task<Message> {
+    w.error = None;
+    w.busy = None;
+    let home = || home().map_or_default(|h| h.join("DataWorksProjects").display().to_string());
+    w.form = Some(match event {
+        WelcomeEvent::ShowOpen => Form::Open {
+            path: home_dir_text(),
+        },
+        WelcomeEvent::ShowNew => Form::New {
+            name: "untitled".to_owned(),
+            location: home(),
+        },
+        _ => Form::Clone {
+            url: String::new(),
+            location: home(),
+        },
+    });
+    iced::widget::operation::focus(WELCOME_INPUT)
+}
+
+/// The home folder with a trailing separator, for typing a path under it.
+fn home_dir_text() -> String {
+    home().map_or_default(|h| format!("{}{}", h.display(), std::path::MAIN_SEPARATOR))
+}
+
 /// Opens the system folder picker for `field` of the open form.
 fn browse(w: &Welcome, field: FormField) -> Task<Message> {
     let (title, typed) = match (&w.form, field) {
         (Some(Form::Open { path }), FormField::Path) => ("Open a folder", path),
-        (Some(Form::New { location, .. }), FormField::Location) => {
+        (Some(Form::New { location, .. } | Form::Clone { location, .. }), FormField::Location) => {
             ("Where to create the project", location)
         }
         _ => return Task::none(),
@@ -282,6 +317,51 @@ pub(crate) fn create_project(location: &Path, name: &str) -> Result<PathBuf, Str
     Ok(dir)
 }
 
+/// The folder a clone of `url` goes in: the repository's name.
+pub(crate) fn repository_name(url: &str) -> Option<&str> {
+    let name = url
+        .trim()
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\', ':'])
+        .next()?;
+    let name = name.strip_suffix(".git").unwrap_or(name);
+    (!name.is_empty() && !name.starts_with('.')).then_some(name)
+}
+
+/// Clones the Git repository at `url` into a folder named after it inside
+/// `location`, with the system's `git`, and returns that folder.
+pub(crate) fn clone_project(location: &Path, url: &str) -> Result<PathBuf, String> {
+    let url = url.trim();
+    let name = repository_name(url).ok_or_else(|| format!("\"{url}\" is not a repository URL"))?;
+    if location.as_os_str().is_empty() {
+        return Err("choose a location".to_owned());
+    }
+    let dir = location.join(name);
+    if dir.exists() {
+        return Err(format!("{} already exists", dir.display()));
+    }
+    fs::create_dir_all(location).map_err(|e| format!("{}: {e}", location.display()))?;
+    let out = std::process::Command::new("git")
+        .args(["clone", "--quiet", "--"])
+        .arg(url)
+        .arg(&dir)
+        .stdin(std::process::Stdio::null())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .map_err(|e| format!("cannot run git: {e}"))?;
+    if out.status.success() {
+        Ok(dir)
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let line = err
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("git clone failed");
+        Err(line.trim().to_owned())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,6 +396,100 @@ mod tests {
         let file = d.path().join("file");
         fs::write(&file, "").unwrap();
         assert!(create_project(&file, "x").is_err(), "location is a file");
+    }
+
+    #[test]
+    fn names_repositories() {
+        for (url, name) in [
+            ("https://github.com/acme/taxi.git", Some("taxi")),
+            ("git@github.com:acme/taxi.git", Some("taxi")),
+            ("https://example.com/acme/taxi/ ", Some("taxi")),
+            ("C:\\repos\\taxi", Some("taxi")),
+            ("git@host:taxi", Some("taxi")),
+            ("", None),
+            ("https://example.com/.git", None),
+        ] {
+            assert_eq!(repository_name(url), name, "{url:?}");
+        }
+    }
+
+    #[test]
+    fn clones_repositories() {
+        let d = tempfile::tempdir().unwrap();
+        let source = d.path().join("taxi.git");
+        let init = std::process::Command::new("git")
+            .args(["init", "--quiet", "--bare"])
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(init.success(), "git init");
+        let into = d.path().join("projects");
+        let url = source.to_string_lossy().into_owned();
+        let dir = clone_project(&into, &url).unwrap();
+        assert_eq!(dir, into.join("taxi"), "named after the repository");
+        assert!(dir.join(".git").is_dir(), "a clone");
+        assert!(
+            clone_project(&into, &url).unwrap_err().contains("exists"),
+            "twice"
+        );
+        assert!(clone_project(&into, "").is_err(), "no URL");
+        assert!(clone_project(Path::new(""), &url).is_err(), "no location");
+        let missing = d.path().join("missing.git").to_string_lossy().into_owned();
+        assert!(
+            !clone_project(&into, &missing).unwrap_err().is_empty(),
+            "git's reason"
+        );
+        let file = d.path().join("file");
+        fs::write(&file, "").unwrap();
+        assert!(clone_project(&file, &url).is_err(), "location is a file");
+    }
+
+    #[test]
+    fn clones_from_the_welcome_screen() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(Args::default());
+        welcome(&mut a, WelcomeEvent::ShowClone);
+        welcome(
+            &mut a,
+            WelcomeEvent::Edit(FormField::Url, "https://example.com/x/taxi.git".into()),
+        );
+        welcome(
+            &mut a,
+            WelcomeEvent::Edit(FormField::Location, d.path().display().to_string()),
+        );
+        welcome(
+            &mut a,
+            WelcomeEvent::Edit(FormField::Name, "ignored".into()),
+        );
+        assert_eq!(
+            a.welcome.as_ref().unwrap().form,
+            Some(Form::Clone {
+                url: "https://example.com/x/taxi.git".into(),
+                location: d.path().display().to_string(),
+            }),
+            "edited"
+        );
+        welcome(
+            &mut a,
+            WelcomeEvent::Browsed(FormField::Location, Some(d.path().join("p"))),
+        );
+        welcome(&mut a, WelcomeEvent::Browse(FormField::Location));
+        welcome(&mut a, WelcomeEvent::Submit);
+        assert!(
+            a.welcome
+                .as_ref()
+                .unwrap()
+                .busy
+                .as_deref()
+                .unwrap()
+                .starts_with("Cloning"),
+            "in progress"
+        );
+        welcome(
+            &mut a,
+            WelcomeEvent::Created(Err("no such repository".into())),
+        );
+        assert!(a.welcome.as_ref().unwrap().busy.is_none(), "done");
     }
 
     #[test]

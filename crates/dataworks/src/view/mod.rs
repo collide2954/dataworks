@@ -554,6 +554,12 @@ mod tests {
             WelcomeEvent::ShowNew,
             WelcomeEvent::Created(Err("exists".into())),
             WelcomeEvent::Search("zzz".into()),
+            WelcomeEvent::ShowClone,
+            WelcomeEvent::Edit(
+                crate::app::FormField::Url,
+                "https://example.com/t.git".into(),
+            ),
+            WelcomeEvent::Submit, // cloning…
         ] {
             let _task = a.update(Message::Welcome(e));
             render(&a);
