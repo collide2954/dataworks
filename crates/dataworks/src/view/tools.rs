@@ -1038,9 +1038,16 @@ fn notifications(app: &App) -> El<'_> {
     }
     let cards = app.notifications.iter().enumerate().map(|(i, n)| {
         let close = icon_button(t, Icon::Close, 20.0, Some(Message::DismissNotification(i)));
+        let (icon, color) = match n.level {
+            Level::Info => (Icon::Info, t.accent),
+            Level::Warning => (Icon::AlertTriangle, t.warning),
+            Level::Error => (Icon::CircleX, t.danger),
+        };
+        // Centered on the title's line.
+        let icon = container(icon.view(16.0).color(color)).center_y(fonts::BODY * 1.3);
         container(
             row![
-                level_icon(t, n.level),
+                icon,
                 column![
                     label(&n.title, TextSize::Body, t.text).font(fonts::UI_SEMIBOLD),
                     label(&n.body, TextSize::Body, t.text_dim),

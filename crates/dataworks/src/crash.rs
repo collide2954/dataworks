@@ -35,6 +35,22 @@ pub(crate) fn build_line() -> String {
     )
 }
 
+/// The version for people, e.g. `Version 0.1.0 (1a2b3c4), Linux x86_64`.
+pub(crate) fn version_line() -> String {
+    let commit = COMMIT.map(|c| format!(" ({})", &c[..c.len().min(7)]));
+    let os = match std::env::consts::OS {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        other => other,
+    };
+    format!(
+        "Version {VERSION}{}, {os} {}",
+        commit.unwrap_or_default(),
+        std::env::consts::ARCH
+    )
+}
+
 /// Makes panics write a report into `dir`, after the default hook prints
 /// the panic as usual.
 pub(crate) fn install(dir: PathBuf) {
@@ -196,6 +212,14 @@ fn encode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_the_version_and_system() {
+        let v = version_line();
+        assert!(v.starts_with(&format!("Version {VERSION}")), "{v}");
+        assert!(v.ends_with(std::env::consts::ARCH), "{v}");
+        assert!(!v.contains("DataWorks"), "the name is shown above it");
+    }
 
     #[test]
     fn writes_a_report_when_a_thread_panics() {

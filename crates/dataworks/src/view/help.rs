@@ -322,7 +322,7 @@ fn about(app: &App) -> El<'_> {
             .size(NAME)
             .font(fonts::UI_SEMIBOLD)
             .color(t.text),
-        label(crash::build_line(), TextSize::Body, t.text_dim),
+        label(crash::version_line(), TextSize::Body, t.text_dim),
         label(
             "An IDE for working with data in SQL and Python.",
             TextSize::Body,
@@ -336,11 +336,12 @@ fn about(app: &App) -> El<'_> {
         ]
         .spacing(18),
         Space::new().height(10),
-        hint(
-            t,
-            "Licensed under the Apache License 2.0. Built with Rust and iced, \
-             on DuckDB, Polars and tree-sitter.",
-        ),
+        label(
+            "Apache License 2.0. Built with Rust, iced, DuckDB, Polars and tree-sitter.",
+            TextSize::Small,
+            t.text_faint
+        )
+        .align_x(Alignment::Center),
     ]
     .spacing(8)
     .align_x(Alignment::Center)
