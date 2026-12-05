@@ -54,6 +54,10 @@ pub(crate) enum WelcomeEvent {
     Open(PathBuf),
     Forget(PathBuf),
     Created(Result<PathBuf, String>),
+    /// Pick the folder for a field with the system picker.
+    Browse(FormField),
+    /// The picker closed, with the folder chosen if any.
+    Browsed(FormField, Option<PathBuf>),
     /// `recent.toml` was written.
     Saved(Result<(), String>),
 }
@@ -119,9 +123,27 @@ impl App {
                 return self.save_recent();
             }
             WelcomeEvent::Created(Err(e)) => w.error = Some(e),
+            WelcomeEvent::Browse(field) => return browse(w, field),
+            WelcomeEvent::Browsed(field, folder) => return self.browsed(field, folder),
             WelcomeEvent::Saved(_) => {}
         }
         Task::none()
+    }
+
+    /// Takes the folder chosen in the picker for `field`.
+    fn browsed(&mut self, field: FormField, folder: Option<PathBuf>) -> Task<Message> {
+        let (Some(w), Some(folder)) = (&mut self.welcome, folder) else {
+            return Task::none();
+        };
+        match (&mut w.form, field) {
+            // Choosing a folder to open opens it, as in JetBrains IDEs.
+            (Some(Form::Open { .. }), FormField::Path) => self.open_project(folder),
+            (Some(Form::New { location, .. }), FormField::Location) => {
+                *location = folder.display().to_string();
+                Task::none()
+            }
+            _ => Task::none(),
+        }
     }
 
     /// Replaces this window's project with the folder at `root`.
@@ -197,6 +219,22 @@ impl App {
             .filter(|p| q.is_empty() || p.to_string_lossy().to_lowercase().contains(&q))
             .collect()
     }
+}
+
+/// Opens the system folder picker for `field` of the open form.
+fn browse(w: &Welcome, field: FormField) -> Task<Message> {
+    let (title, typed) = match (&w.form, field) {
+        (Some(Form::Open { path }), FormField::Path) => ("Open a folder", path),
+        (Some(Form::New { location, .. }), FormField::Location) => {
+            ("Where to create the project", location)
+        }
+        _ => return Task::none(),
+    };
+    let start = dataworks_platform::start_folder(typed);
+    Task::perform(
+        dataworks_platform::pick_folder(title.to_owned(), start),
+        move |picked| Message::Welcome(WelcomeEvent::Browsed(field, picked)),
+    )
 }
 
 /// The user's home folder.
@@ -358,5 +396,49 @@ mod tests {
             "save errors are logged"
         );
         welcome(&mut a, WelcomeEvent::Saved(Ok(())));
+    }
+
+    #[test]
+    fn folders_come_from_the_system_picker() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(Args {
+            config: Some(d.path().join("cfg")),
+            ..Args::default()
+        });
+        welcome(&mut a, WelcomeEvent::Browse(FormField::Path));
+        welcome(&mut a, WelcomeEvent::ShowNew);
+        welcome(&mut a, WelcomeEvent::Browse(FormField::Path));
+        welcome(&mut a, WelcomeEvent::Browse(FormField::Location));
+        welcome(
+            &mut a,
+            WelcomeEvent::Browsed(FormField::Location, Some(d.path().into())),
+        );
+        let w = a.welcome.as_ref().unwrap();
+        assert_eq!(
+            w.form,
+            Some(Form::New {
+                name: "untitled".into(),
+                location: d.path().display().to_string()
+            }),
+            "location chosen"
+        );
+        welcome(
+            &mut a,
+            WelcomeEvent::Browsed(FormField::Path, Some(d.path().into())),
+        );
+        welcome(&mut a, WelcomeEvent::Browsed(FormField::Location, None));
+        assert!(a.welcome.is_some(), "cancelled or not this form: nothing");
+
+        welcome(&mut a, WelcomeEvent::ShowOpen);
+        welcome(&mut a, WelcomeEvent::Browse(FormField::Path));
+        welcome(
+            &mut a,
+            WelcomeEvent::Browsed(FormField::Path, Some(d.path().into())),
+        );
+        assert_eq!(
+            a.explorer.root.as_deref(),
+            Some(d.path()),
+            "a chosen folder opens at once"
+        );
     }
 }

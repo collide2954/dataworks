@@ -17,11 +17,13 @@
 #![forbid(unsafe_code)]
 
 mod desktop;
+mod dialog;
 mod layout;
 
 pub use desktop::{
     config_dir, parse_reduced_motion, reduced_motion, reduced_motion_query, user_config_dir,
 };
+pub use dialog::{pick_folder, start_folder};
 pub use layout::{ButtonLayout, WindowButton};
 
 use std::fmt;

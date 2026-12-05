@@ -230,7 +230,12 @@ fn form_card<'a>(t: Tokens, form: &'a Form, error: Option<&'a str>) -> El<'a> {
     let (title, fields, submit): (&str, El<'a>, &str) = match form {
         Form::Open { path } => (
             "Open a folder",
-            field(t, "Folder", path, Icon::Folder, |s| WelcomeEvent::Edit(FormField::Path, s), true),
+            row![
+                field(t, "Folder", path, Icon::Folder, |s| WelcomeEvent::Edit(FormField::Path, s), true),
+                browse(t, FormField::Path),
+            ]
+            .spacing(8)
+            .into(),
             "Open",
         ),
         Form::New { name, location } => (
@@ -239,9 +244,12 @@ fn form_card<'a>(t: Tokens, form: &'a Form, error: Option<&'a str>) -> El<'a> {
                 labelled(t, "Name", field(t, "untitled", name, Icon::Package, |s| {
                     WelcomeEvent::Edit(FormField::Name, s)
                 }, true)),
-                labelled(t, "Location", field(t, "Folder", location, Icon::Folder, |s| {
-                    WelcomeEvent::Edit(FormField::Location, s)
-                }, false)),
+                labelled(t, "Location", row![
+                    field(t, "Folder", location, Icon::Folder, |s| {
+                        WelcomeEvent::Edit(FormField::Location, s)
+                    }, false),
+                    browse(t, FormField::Location),
+                ].spacing(8).into()),
                 label(
                     "Creates pixi.toml (Python, Polars, DuckDB from conda-forge), data/ and a README.",
                     TextSize::Small,
@@ -279,6 +287,15 @@ fn form_card<'a>(t: Tokens, form: &'a Form, error: Option<&'a str>) -> El<'a> {
         .spacing(8),
     );
     container(body).padding(16).style(style::card(t)).into()
+}
+
+/// Opens the system folder picker for `field`.
+fn browse<'a>(t: Tokens, field: FormField) -> El<'a> {
+    button(label("Browse…", TextSize::Body, t.text))
+        .padding([6.0, 12.0])
+        .style(style::secondary(t))
+        .on_press(Message::Welcome(WelcomeEvent::Browse(field)))
+        .into()
 }
 
 fn labelled<'a>(t: Tokens, name: &'a str, input: El<'a>) -> El<'a> {

@@ -27,7 +27,8 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Per-project state in `.dataworks/workspace.toml` (auto-gitignored): island sizes and open tool windows
 - [ ] Shared project settings in `[tool.dataworks]`
 - [x] Welcome screen: recent projects, new pixi project, open
-- [ ] Welcome: native folder picker, clone from Git
+- [x] Welcome: native folder picker (XDG desktop portal or zenity on Linux, system panels on macOS and Windows)
+- [ ] Welcome: clone from Git
 - [ ] `dataworks-env`: pixi workspaces via embedded `rattler` (solve, install, lock) in the Packages tool window
 - [ ] Custom rope-based editor widget, phase 1 (tree-sitter highlighting, selection, undo)
 - [ ] Performance budgets enforced in CI: cold start < 300 ms, 1 GB Parquet first screen < 1 s, frame < 8 ms, idle RAM < 150 MB

@@ -69,6 +69,10 @@ duckdb = { version = "1", default-features = false, features = ["bundled", "parq
 # Workspace files (pixi manifests)
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 
+# Native dialogs: the XDG desktop portal on Linux (no GTK), the system
+# panels on macOS and Windows.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+
 # Protocol
 serde = { version = "1", features = ["derive"] }
 rmp-serde = "1.3"
