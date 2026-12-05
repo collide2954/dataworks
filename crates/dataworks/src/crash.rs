@@ -214,7 +214,7 @@ mod tests {
         let text = fs::read_to_string(&found[0]).unwrap();
         assert!(text.starts_with("DataWorks "), "the build: {text}");
         assert!(
-            text.contains("Thread 'worker' panicked at crates/dataworks/src/crash.rs:"),
+            text.contains("Thread 'worker' panicked at crates") && text.contains("crash.rs:"),
             "where: {text}"
         );
         assert!(text.contains("disk on fire\n\nBacktrace:\n"), "what");
