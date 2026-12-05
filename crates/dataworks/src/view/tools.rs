@@ -12,7 +12,7 @@ use iced::widget::{
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::{
-    El, INSET, TextSize, editor, empty_state, fitted, hline, icon_button, inspector, label,
+    El, INSET, TextSize, count, editor, empty_state, fitted, hline, icon_button, inspector, label,
     thousands, tip,
 };
 use crate::app::{
@@ -468,13 +468,19 @@ fn env_status(
         (
             Icon::CircleCheck,
             t.success,
-            format!("Up to date, {} packages", env.packages.len()),
+            format!(
+                "Up to date, {}",
+                count(env.packages.len(), "package", "packages")
+            ),
         )
     } else if drift.missing.len() == conda_count(env) {
         (
             Icon::CircleAlert,
             t.warning,
-            format!("Not installed, {} packages", drift.missing.len()),
+            format!(
+                "Not installed, {}",
+                count(drift.missing.len(), "package", "packages")
+            ),
         )
     } else {
         (

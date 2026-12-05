@@ -11,7 +11,7 @@ use iced::keyboard::{Key, key::Named};
 use iced::widget::{Space, button, column, container, row, text, text_input, tooltip::Position};
 use iced::{Alignment, Color, Length, Padding, Theme};
 
-use super::{El, INSET, TextSize, empty_state, hline, label, thousands, tip};
+use super::{El, INSET, TextSize, count, empty_state, hline, label, thousands, tip};
 use crate::app::{
     App, Completing, Console, Document, FIND_INPUT, FilterEvent, FilterField, Find, FindEvent,
     Language, Message, REPLACE_INPUT, SqlEvent, Suggestions, Tab, TabContent, TabId, Table,
@@ -281,16 +281,15 @@ pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
         "Filtering…".to_owned()
     } else if f.is_applied() {
         format!(
-            "{} of {} rows",
+            "{} of {}",
             thousands(ds.row_count()),
-            thousands(f.total)
+            count(f.total, "row", "rows")
         )
     } else {
-        let columns = ds.columns().len();
         format!(
-            "{} rows, {columns} {}",
-            thousands(ds.row_count()),
-            if columns == 1 { "column" } else { "columns" }
+            "{}, {}",
+            count(ds.row_count(), "row", "rows"),
+            count(ds.columns().len(), "column", "columns")
         )
     };
     let count = label(summary, TextSize::Small, t.text_dim).wrapping(text::Wrapping::None);
@@ -358,7 +357,7 @@ fn find_bar<'a>(app: &'a App, find: &'a Find) -> El<'a> {
         _ if find.query.is_empty() => String::new(),
         (0, _) => "0 results".to_owned(),
         (n, Some(i)) => format!("{}/{n}", i + 1),
-        (n, None) => format!("{n} results"),
+        (n, None) => count(n, "result", "results"),
     };
     let missing = find.matches.is_empty() && !find.query.is_empty();
     let shortcut = |c| app.keymap.shortcut(c);

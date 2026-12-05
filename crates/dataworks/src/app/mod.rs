@@ -495,8 +495,8 @@ impl App {
         });
         let env = match &self.pixi {
             Some(Ok(m)) => format!(
-                "pixi: {} packages for {}",
-                m.packages.len(),
+                "pixi: {} for {}",
+                crate::view::count(m.packages.len(), "package", "packages"),
                 m.platforms.join(", ")
             ),
             Some(Err(e)) => {
@@ -1042,8 +1042,9 @@ impl App {
                 self.log(
                     Level::Info,
                     format!(
-                        "Indexed {} columns in {files} datasets",
-                        thousands(columns.len() as u64)
+                        "Indexed {} in {}",
+                        crate::view::count(columns.len(), "column", "columns"),
+                        crate::view::count(files, "dataset", "datasets")
                     ),
                 );
                 self.columns = columns;
@@ -1303,17 +1304,21 @@ impl App {
                 elapsed,
             }) => {
                 let line = format!(
-                    "Opened {} ({} rows, {} columns) in {} ms",
+                    "Opened {} ({}, {}) in {} ms",
                     tab.title,
-                    thousands(dataset.row_count()),
-                    dataset.columns().len(),
+                    crate::view::count(dataset.row_count(), "row", "rows"),
+                    crate::view::count(dataset.columns().len(), "column", "columns"),
                     elapsed.as_millis(),
                 );
                 let table = Table::new(dataset, page, now);
                 (TabContent::Table(Box::new(table)), (Level::Info, line))
             }
             Ok(Opened::Text(text)) => {
-                let line = format!("Opened {} ({} lines)", tab.title, text.lines().count());
+                let line = format!(
+                    "Opened {} ({})",
+                    tab.title,
+                    crate::view::count(text.lines().count(), "line", "lines")
+                );
                 let doc = Document::new(&tab.path, &text);
                 (TabContent::Document(Box::new(doc)), (Level::Info, line))
             }
@@ -2110,7 +2115,7 @@ packages:
             "manifest parsed"
         );
         assert!(
-            a.log[1].text.contains("1 packages"),
+            a.log[1].text.contains("1 package for"),
             "env logged: {:?}",
             a.log
         );

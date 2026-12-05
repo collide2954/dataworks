@@ -96,8 +96,8 @@ impl App {
                     self.log(
                         Level::Info,
                         format!(
-                            "pixi: default environment has {} packages to install, {} to update",
-                            d.missing.len(),
+                            "pixi: default environment has {} to install, {} to update",
+                            crate::view::count(d.missing.len(), "package", "packages"),
                             d.changed.len()
                         ),
                     );
@@ -115,8 +115,8 @@ impl App {
                     Ok(r) => self.log(
                         Level::Info,
                         format!(
-                            "pixi: locked {} packages in {:.1} s",
-                            r.packages,
+                            "pixi: locked {} in {:.1} s",
+                            crate::view::count(r.packages, "package", "packages"),
                             r.elapsed.as_secs_f64()
                         ),
                     ),
@@ -136,8 +136,8 @@ impl App {
                     Ok(r) => self.log(
                         Level::Info,
                         format!(
-                            "pixi: installed {} packages, removed {} in {:.1} s",
-                            r.changed,
+                            "pixi: installed {}, removed {} in {:.1} s",
+                            crate::view::count(r.changed, "package", "packages"),
                             r.removed,
                             r.elapsed.as_secs_f64()
                         ),
@@ -269,7 +269,7 @@ mod tests {
             "not installed"
         );
         assert!(
-            a.log.last().unwrap().text.contains("1 packages to install"),
+            a.log.last().unwrap().text.contains("1 package to install"),
             "logged"
         );
         let meta = dataworks_env::prefix(d.path(), "default").join("conda-meta");

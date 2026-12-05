@@ -374,6 +374,12 @@ fn resize_edges<'a>() -> El<'a> {
 }
 
 /// Formats an integer with thousands separators.
+/// `n` with its noun, e.g. "1 row" or "1,250 rows".
+pub(crate) fn count(n: impl TryInto<u64>, one: &str, many: &str) -> String {
+    let n = n.try_into().unwrap_or(u64::MAX);
+    format!("{} {}", thousands(n), if n == 1 { one } else { many })
+}
+
 pub(crate) fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
@@ -396,6 +402,13 @@ mod tests {
     use crate::tools::Tool;
     use dataworks_platform::Platform;
     use iced_test::simulator::Simulator;
+
+    #[test]
+    fn counts_with_nouns() {
+        assert_eq!(count(1_u64, "row", "rows"), "1 row", "one");
+        assert_eq!(count(0_usize, "row", "rows"), "0 rows", "none");
+        assert_eq!(count(1_250_u64, "row", "rows"), "1,250 rows", "many");
+    }
 
     #[test]
     fn number_formatting() {

@@ -506,7 +506,10 @@ impl App {
                 }
                 self.log(
                     Level::Info,
-                    format!("DuckDB: {} views registered", s.views.len()),
+                    format!(
+                        "DuckDB: {} registered",
+                        crate::view::count(s.views.len(), "view", "views")
+                    ),
                 );
                 self.sql.set_catalog(s.catalog);
                 self.sql.views = s.views;
@@ -651,8 +654,8 @@ impl App {
                 match q.output {
                     QueryOutput::Rows(Opened::Table { dataset, page, .. }) => {
                         let line = format!(
-                            "Query returned {} rows in {ms} ms",
-                            crate::view::thousands(dataset.row_count())
+                            "Query returned {} in {ms} ms",
+                            crate::view::count(dataset.row_count(), "row", "rows")
                         );
                         if let Some(tab) = self.tab_mut(id)
                             && let Some(p) = dataset.path()
@@ -673,7 +676,7 @@ impl App {
                             (0, 1) => "Statement executed".to_owned(),
                             (0, s) => format!("{s} statements executed"),
                             (1, _) => "1 row changed".to_owned(),
-                            (n, _) => format!("{} rows changed", crate::view::thousands(n as u64)),
+                            (n, _) => format!("{} changed", crate::view::count(n, "row", "rows")),
                         };
                         (
                             TabContent::Done(msg.clone()),
@@ -873,7 +876,7 @@ mod tests {
         );
         assert_eq!(a.sql.view_for(Path::new("nope.csv")), None, "unknown file");
         assert!(
-            a.log.iter().any(|l| l.text == "DuckDB: 1 views registered"),
+            a.log.iter().any(|l| l.text == "DuckDB: 1 view registered"),
             "logged"
         );
 

@@ -109,7 +109,7 @@ impl App {
             ExportEvent::Done(Ok((path, rows))) => {
                 self.log(
                     Level::Info,
-                    format!("Exported {} rows to {}", thousands(rows), path.display()),
+                    format!("Exported {} to {}", rows_of(rows), path.display()),
                 );
                 Task::none()
             }
@@ -137,7 +137,7 @@ impl App {
                 };
                 self.log(
                     Level::Info,
-                    format!("Copied {} rows{of} as tab-separated text", thousands(rows)),
+                    format!("Copied {}{of} as tab-separated text", rows_of(rows)),
                 );
                 iced::clipboard::write(text)
             }
@@ -147,6 +147,11 @@ impl App {
             }
         }
     }
+}
+
+/// "1 row" or "12 rows".
+fn rows_of(n: u64) -> String {
+    crate::view::count(n, "row", "rows")
 }
 
 #[cfg(test)]
