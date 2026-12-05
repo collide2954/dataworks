@@ -248,8 +248,106 @@ async fn installs_from_the_lock() {
         .await
         .unwrap();
     assert_eq!(again.changed, 0, "nothing to do");
-    assert!(package_cache_dir().is_ok(), "a cache folder");
+    assert!(
+        package_cache_dir()
+            .unwrap()
+            .starts_with(cache_dir().unwrap()),
+        "a cache folder"
+    );
 
     let broken = install(root, "nope", platform, &cache, |_| {}).await;
     assert!(broken.is_err(), "unknown environment");
+}
+
+/// Writes a local channel with `hello` 1.0 and 2.0 (2.0 needs `dep`) for
+/// `noarch`, and empty `linux-64` and `win-64` subdirs.
+fn local_channel(dir: &Path) -> PathBuf {
+    let channel = dir.join("channel");
+    let record = |name: &str, version: &str, depends: &str| {
+        format!(
+            r#""{name}-{version}-0.tar.bz2": {{"name": "{name}", "version": "{version}",
+                "build": "0", "build_number": 0, "depends": [{depends}],
+                "subdir": "noarch", "noarch": "generic"}}"#
+        )
+    };
+    for subdir in ["noarch", "linux-64", "win-64"] {
+        fs::create_dir_all(channel.join(subdir)).unwrap();
+        let packages = if subdir == "noarch" {
+            [
+                record("hello", "1.0", ""),
+                record("hello", "2.0", r#""dep >=1""#),
+                record("dep", "1.0", ""),
+            ]
+            .join(",")
+        } else {
+            String::new()
+        };
+        fs::write(
+            channel.join(subdir).join("repodata.json"),
+            format!(
+                r#"{{"info": {{"subdir": "{subdir}"}}, "packages": {{{packages}}}, "packages.conda": {{}}}}"#
+            ),
+        )
+        .unwrap();
+    }
+    channel
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn solves_into_the_lock() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let cache = root.join("cache");
+    let channel = local_channel(root);
+    let request = |specs: &[&str]| SolveRequest {
+        channels: vec![channel.to_string_lossy().into_owned()],
+        platforms: vec!["linux-64".into(), "win-64".into()],
+        environments: vec![
+            (
+                DEFAULT_ENVIRONMENT.into(),
+                specs.iter().map(|s| (*s).to_owned()).collect(),
+            ),
+            ("empty".into(), Vec::new()),
+        ],
+    };
+    let report = solve(root, &request(&["hello 1.*"]), &cache).await.unwrap();
+    assert_eq!(report.packages, 2, "hello on both platforms");
+    let lock = read_lock(root, "win-64").unwrap().unwrap();
+    let env = lock.environment(DEFAULT_ENVIRONMENT).unwrap();
+    let versions: Vec<(&str, &str)> = env
+        .packages
+        .iter()
+        .map(|p| (p.name.as_str(), p.version.as_str()))
+        .collect();
+    assert_eq!(versions, [("hello", "1.0")], "pinned by the spec");
+    assert!(
+        lock.environment("empty").unwrap().packages.is_empty(),
+        "an empty environment is still locked"
+    );
+
+    solve(root, &request(&["hello"]), &cache).await.unwrap();
+    let lock = read_lock(root, "linux-64").unwrap().unwrap();
+    let env = lock.environment(DEFAULT_ENVIRONMENT).unwrap();
+    assert_eq!(env.packages[0].version, "1.0", "the locked version is kept");
+    fs::remove_file(root.join(LOCK_FILE)).unwrap();
+    solve(root, &request(&["hello"]), &cache).await.unwrap();
+    let lock = read_lock(root, "linux-64").unwrap().unwrap();
+    let names: Vec<(&str, &str)> = lock.environments[0]
+        .packages
+        .iter()
+        .map(|p| (p.name.as_str(), p.version.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [("dep", "1.0"), ("hello", "2.0")],
+        "without a lock, the newest, with its dependency"
+    );
+
+    for (specs, why) in [(&["nothing"][..], "unsolvable"), (&[">>>"][..], "bad spec")] {
+        let e = solve(root, &request(specs), &cache).await.unwrap_err();
+        assert!(matches!(e, EnvError::Solve(_)), "{why}: {e}");
+    }
+    let mut bad = request(&[]);
+    bad.platforms = vec!["nope-64".into()];
+    assert!(solve(root, &bad, &cache).await.is_err(), "bad platform");
 }

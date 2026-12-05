@@ -9,7 +9,7 @@ use iced::widget::{Space, button, column, container, row, scrollable, stack, too
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, tip};
-use crate::app::{App, EnvEvent, Level, Message, TabContent};
+use crate::app::{App, EnvEvent, EnvJob, Level, Message, TabContent};
 use crate::explorer::Node;
 use crate::keymap::Command;
 use crate::search::IndexedColumn;
@@ -397,36 +397,54 @@ fn locked_view(app: &App) -> Option<El<'_>> {
     let name = dataworks_env::DEFAULT_ENVIRONMENT;
     let (Some(lock), Some(drift)) = (&info.lock, info.drift(name)) else {
         return Some(
-            container(label(
-                "No pixi.lock for this platform yet: versions are not pinned.",
-                TextSize::Small,
-                t.text_faint,
-            ))
+            row![
+                label(
+                    "No pixi.lock for this platform yet: versions are not pinned.",
+                    TextSize::Small,
+                    t.text_faint,
+                )
+                .width(Length::Fill),
+                lock_action(app, "Lock"),
+            ]
+            .spacing(GAP)
+            .align_y(Alignment::Center)
             .padding([6.0, INSET])
             .into(),
         );
     };
     let env = lock.environment(name)?;
     let (icon, color, status) = env_status(t, env, &drift);
-    let action = install_action(app, &drift);
-    let header = row![
-        icon.view(14.0).color(color),
-        column![
-            label(
-                format!("{name} ({})", lock.platform),
-                TextSize::Body,
-                t.text
-            ),
-            label(status, TextSize::Small, t.text_dim),
+    let header = column![
+        row![
+            icon.view(14.0).color(color),
+            column![
+                label(
+                    format!("{name} ({})", lock.platform),
+                    TextSize::Body,
+                    t.text
+                ),
+                label(status, TextSize::Small, t.text_dim),
+            ]
+            .spacing(2),
         ]
-        .spacing(2),
-        Space::new().width(Length::Fill),
-        action,
+        .spacing(GAP)
+        .align_y(Alignment::Center),
+        row![
+            Space::new().width(Length::Fill),
+            lock_action(app, "Update lock"),
+            install_action(app, &drift),
+        ]
+        .spacing(GAP)
+        .align_y(Alignment::Center),
     ]
-    .spacing(GAP)
-    .align_y(Alignment::Center)
+    .spacing(6)
     .padding([6.0, INSET]);
-    let rows = env.packages.iter().map(|p| package_row(t, p, &drift));
+    // Marking every row is noise when nothing is installed yet.
+    let marks = !drift.missing.is_empty() && drift.missing.len() < conda_count(env);
+    let rows = env
+        .packages
+        .iter()
+        .map(|p| package_row(t, p, &drift, marks));
     Some(column![header, hline(t), column(rows).padding([4, 0])].into())
 }
 
@@ -442,14 +460,12 @@ fn env_status(
             t.success,
             format!("Up to date, {} packages", env.packages.len()),
         )
-    } else if drift.missing.len()
-        == env
-            .packages
-            .iter()
-            .filter(|p| p.kind == dataworks_env::Kind::Conda)
-            .count()
-    {
-        (Icon::CircleAlert, t.warning, "Not installed".to_owned())
+    } else if drift.missing.len() == conda_count(env) {
+        (
+            Icon::CircleAlert,
+            t.warning,
+            format!("Not installed, {} packages", drift.missing.len()),
+        )
     } else {
         (
             Icon::CircleAlert,
@@ -468,8 +484,8 @@ fn env_status(
 /// installing.
 fn install_action<'a>(app: &App, drift: &dataworks_env::Drift) -> El<'a> {
     let t = app.tokens;
-    match app.installing {
-        Some(p) => label(
+    match app.env_job {
+        Some(EnvJob::Installing(p)) => label(
             if p.total == 0 {
                 "Preparing…".to_owned()
             } else {
@@ -484,35 +500,59 @@ fn install_action<'a>(app: &App, drift: &dataworks_env::Drift) -> El<'a> {
             .style(style::primary(t))
             .on_press(Message::Env(EnvEvent::Install))
             .into(),
-        None => Space::new().into(),
+        Some(EnvJob::Locking) | None => Space::new().into(),
     }
 }
 
-/// One locked package, marked when missing or changed.
+/// Solves `pixi.toml` into `pixi.lock`, or shows that a solve is running.
+fn lock_action<'a>(app: &App, text: &'a str) -> El<'a> {
+    let t = app.tokens;
+    if app.env_job == Some(EnvJob::Locking) {
+        return label("Solving…", TextSize::Small, t.accent).into();
+    }
+    button(label(text, TextSize::Small, t.text))
+        .padding([3.0, 10.0])
+        .style(style::secondary(t))
+        .on_press(Message::Env(EnvEvent::Lock))
+        .into()
+}
+
+/// How many conda packages `env` locks.
+fn conda_count(env: &dataworks_env::LockedEnvironment) -> usize {
+    env.packages
+        .iter()
+        .filter(|p| p.kind == dataworks_env::Kind::Conda)
+        .count()
+}
+
+/// One locked package: name, version (the build in a tooltip) and, with
+/// `marks`, whether it is missing or changed.
 fn package_row<'a>(
     t: Tokens,
     p: &'a dataworks_env::LockedPackage,
     drift: &dataworks_env::Drift,
+    marks: bool,
 ) -> El<'a> {
     let state = if p.kind == dataworks_env::Kind::PyPi {
         ("PyPI", t.text_faint)
-    } else if drift.missing.contains(&p.name) {
+    } else if marks && drift.missing.contains(&p.name) {
         ("missing", t.warning)
     } else if drift.changed.contains(&p.name) {
         ("changed", t.warning)
     } else {
         ("", t.text_faint)
     };
+    let version = label(&p.version, TextSize::Body, t.text_dim);
+    let version = match p.build.as_deref() {
+        Some(build) => tip(t, version, build, None, Position::Left),
+        None => version.into(),
+    };
     row![
         Icon::Package.view(13.0).color(t.text_faint),
-        label(&p.name, TextSize::Body, t.text),
-        label(&p.version, TextSize::Body, t.text_dim),
-        label(
-            p.build.as_deref().unwrap_or_default(),
-            TextSize::Small,
-            t.text_faint
-        ),
-        Space::new().width(Length::Fill),
+        container(label(&p.name, TextSize::Body, t.text))
+            .width(Length::Fill)
+            .clip(true),
+        version,
         label(state.0, TextSize::Small, state.1),
     ]
     .spacing(GAP)

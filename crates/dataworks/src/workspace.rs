@@ -26,14 +26,23 @@ pub(crate) struct Package {
     pub feature: Option<String>,
 }
 
+/// A named environment and the features it combines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Environment {
+    pub name: String,
+    pub features: Vec<String>,
+    /// Whether it leaves out the default feature (`no-default-feature`).
+    pub no_default: bool,
+}
+
 /// The parts of a `pixi.toml` the IDE shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct PixiManifest {
     pub name: Option<String>,
     pub channels: Vec<String>,
     pub platforms: Vec<String>,
-    /// Named environments besides `default`.
-    pub environments: Vec<String>,
+    /// Environments declared in `[environments]`.
+    pub environments: Vec<Environment>,
     pub packages: Vec<Package>,
 }
 
@@ -81,8 +90,53 @@ impl PixiManifest {
             environments: root
                 .get("environments")
                 .and_then(Value::as_table)
-                .map_or_default(|t| t.keys().cloned().collect()),
+                .map_or_default(|t| t.iter().map(|(k, v)| environment(k, v)).collect()),
             packages,
+        })
+    }
+
+    /// What to solve for `pixi.lock`: the conda dependencies of `default`
+    /// and of every declared environment, each with the default feature
+    /// unless it opts out.
+    ///
+    /// # Errors
+    ///
+    /// Fails on path, git or URL dependencies, which need pixi to build.
+    pub(crate) fn solve_request(&self) -> Result<dataworks_env::SolveRequest, String> {
+        let specs = |features: &[&str], with_default: bool| -> Result<Vec<String>, String> {
+            self.packages
+                .iter()
+                .filter(|p| p.source == Source::Conda)
+                .filter(|p| match &p.feature {
+                    None => with_default,
+                    Some(f) => features.contains(&f.as_str()),
+                })
+                .map(|p| {
+                    if p.spec.contains(": ") {
+                        Err(format!(
+                            "{} is a source dependency: lock it with pixi",
+                            p.name
+                        ))
+                    } else if p.spec == "*" {
+                        Ok(p.name.clone())
+                    } else {
+                        Ok(format!("{} {}", p.name, p.spec))
+                    }
+                })
+                .collect()
+        };
+        let mut environments = Vec::new();
+        if !self.environments.iter().any(|e| e.name == "default") {
+            environments.push(("default".to_owned(), specs(&[], true)?));
+        }
+        for e in &self.environments {
+            let features: Vec<&str> = e.features.iter().map(String::as_str).collect();
+            environments.push((e.name.clone(), specs(&features, !e.no_default)?));
+        }
+        Ok(dataworks_env::SolveRequest {
+            channels: self.channels.clone(),
+            platforms: self.platforms.clone(),
+            environments,
         })
     }
 
@@ -90,6 +144,30 @@ impl PixiManifest {
     pub(crate) fn load(root: &Path) -> Option<Result<Self, String>> {
         let text = std::fs::read_to_string(root.join("pixi.toml")).ok()?;
         Some(Self::parse(&text))
+    }
+}
+
+/// An `[environments]` entry: a list of features, or a table with
+/// `features` and `no-default-feature`.
+fn environment(name: &str, value: &Value) -> Environment {
+    let (features, no_default) = match value {
+        Value::Table(t) => (
+            t.get("features"),
+            t.get("no-default-feature")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        ),
+        other => (Some(other), false),
+    };
+    Environment {
+        name: name.to_owned(),
+        features: features.and_then(Value::as_array).map_or_default(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        }),
+        no_default,
     }
 }
 
@@ -204,7 +282,15 @@ test = ["test"]
         assert_eq!(m.name.as_deref(), Some("demo"), "name");
         assert_eq!(m.channels, ["conda-forge"], "channels");
         assert_eq!(m.platforms, ["linux-64", "win-64"], "platforms");
-        assert_eq!(m.environments, ["test"], "environments");
+        assert_eq!(
+            m.environments,
+            [Environment {
+                name: "test".into(),
+                features: vec!["test".into()],
+                no_default: false
+            }],
+            "environments"
+        );
         let specs: Vec<(&str, &str, Source, Option<&str>)> = m
             .packages
             .iter()
@@ -245,6 +331,55 @@ test = ["test"]
         assert!(PixiManifest::load(d.path()).is_none(), "no manifest");
         std::fs::write(d.path().join("pixi.toml"), MANIFEST).unwrap();
         assert!(PixiManifest::load(d.path()).unwrap().is_ok(), "loads");
+    }
+
+    #[test]
+    fn builds_solve_requests() {
+        let m = PixiManifest::parse(MANIFEST).unwrap();
+        assert!(
+            m.solve_request().unwrap_err().contains("local"),
+            "source dependencies need pixi"
+        );
+        let m = PixiManifest::parse(
+            r#"
+[workspace]
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+[dependencies]
+python = "3.13.*"
+numpy = "*"
+[feature.test.dependencies]
+pytest = ">=8"
+[feature.lint.dependencies]
+ruff = "*"
+[environments]
+test = ["test"]
+lint = { features = ["lint"], no-default-feature = true }
+odd = 3
+"#,
+        )
+        .unwrap();
+        let r = m.solve_request().unwrap();
+        assert_eq!(r.channels, ["conda-forge"], "channels");
+        assert_eq!(r.platforms, ["linux-64"], "platforms");
+        let envs: Vec<(&str, Vec<&str>)> = r
+            .environments
+            .iter()
+            .map(|(n, s)| (n.as_str(), s.iter().map(String::as_str).collect()))
+            .collect();
+        assert_eq!(
+            envs,
+            [
+                ("default", vec!["numpy", "python 3.13.*"]),
+                ("lint", vec!["ruff"]),
+                ("odd", vec!["numpy", "python 3.13.*"]),
+                ("test", vec!["numpy", "python 3.13.*", "pytest >=8"]),
+            ],
+            "default first, then each environment with its features"
+        );
+        let m = PixiManifest::parse("[environments]\ndefault = []\n").unwrap();
+        let r = m.solve_request().unwrap();
+        assert_eq!(r.environments.len(), 1, "an explicit default replaces it");
     }
 
     #[test]

@@ -12,8 +12,8 @@
 </div>
 
 > **Status: early development (milestone 2).** The data explorer, DuckDB SQL
-> consoles and installing pixi environments from `pixi.lock` work today; solving
-> environments and the editor are next. See the
+> consoles, and locking and installing pixi environments work today; the editor
+> is next. See the
 > [roadmap](docs/ROADMAP.md).
 
 ## Why DataWorks
@@ -40,9 +40,9 @@
   are built in; add your own as small TOML files (below). Motion follows the OS's
   reduce-motion preference unless you choose otherwise.
 - **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace.
-  The Packages tool window shows what `pixi.lock` pins and what is installed, and
-  installs the environment exactly as locked, in-process with `rattler`, sharing
-  pixi's package cache.
+  The Packages tool window shows what `pixi.lock` pins and what is installed. It
+  solves `pixi.toml` into `pixi.lock` and installs the environment exactly as
+  locked, in-process with `rattler`, sharing pixi's package cache.
 - **Its own engine protocol.** No LSP and no Jupyter. Language agents speak the
   [DataWorks Engine Protocol](docs/protocol.md) (MessagePack control, Arrow IPC data),
   and language intelligence is computed in Rust.

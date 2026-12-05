@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use dataworks_env::{Drift, InstallReport, Installed, Lock, Progress};
+use dataworks_env::{Drift, InstallReport, Installed, Lock, Progress, SolveReport};
 use iced::Task;
 use iced::futures::SinkExt as _;
 
@@ -31,11 +31,24 @@ impl EnvInfo {
     }
 }
 
+/// Work on the environment that runs in the background.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EnvJob {
+    /// Solving into `pixi.lock`.
+    Locking,
+    /// Installing, this far along.
+    Installing(Progress),
+}
+
 /// Environment events.
 #[derive(Debug, Clone)]
 pub(crate) enum EnvEvent {
     /// The lock file and prefixes were read.
     Loaded(Result<EnvInfo, String>),
+    /// Solve `pixi.toml` and write `pixi.lock`.
+    Lock,
+    /// A solve finished.
+    Locked(Result<SolveReport, String>),
     /// Install the default environment as locked.
     Install,
     /// An install moved on.
@@ -83,7 +96,7 @@ impl App {
                     self.log(
                         Level::Info,
                         format!(
-                            "pixi: default environment needs {} installed, {} updated",
+                            "pixi: default environment has {} packages to install, {} to update",
                             d.missing.len(),
                             d.changed.len()
                         ),
@@ -95,14 +108,30 @@ impl App {
                 self.log(Level::Warning, format!("pixi environments not read: {e}"));
                 self.env = Some(Err(e));
             }
+            EnvEvent::Lock => return self.lock_env(),
+            EnvEvent::Locked(result) => {
+                self.env_job = None;
+                match result {
+                    Ok(r) => self.log(
+                        Level::Info,
+                        format!(
+                            "pixi: locked {} packages in {:.1} s",
+                            r.packages,
+                            r.elapsed.as_secs_f64()
+                        ),
+                    ),
+                    Err(e) => self.log(Level::Error, format!("pixi: {e}")),
+                }
+                return self.load_env();
+            }
             EnvEvent::Install => return self.install_env(),
             EnvEvent::Progress(p) => {
-                if self.installing.is_some() {
-                    self.installing = Some(p);
+                if matches!(self.env_job, Some(EnvJob::Installing(_))) {
+                    self.env_job = Some(EnvJob::Installing(p));
                 }
             }
             EnvEvent::Installed(result) => {
-                self.installing = None;
+                self.env_job = None;
                 match result {
                     Ok(r) => self.log(
                         Level::Info,
@@ -121,6 +150,35 @@ impl App {
         Task::none()
     }
 
+    /// Solves the manifest's environments into `pixi.lock`, unless a solve
+    /// is running.
+    fn lock_env(&mut self) -> Task<Message> {
+        let (Some(root), Some(Ok(manifest))) = (self.pixi_root(), &self.pixi) else {
+            return Task::none();
+        };
+        if self.env_job.is_some() {
+            return Task::none();
+        }
+        let request = match manifest.solve_request() {
+            Ok(r) => r,
+            Err(e) => {
+                self.log(Level::Warning, format!("pixi: {e}"));
+                return Task::none();
+            }
+        };
+        self.env_job = Some(EnvJob::Locking);
+        self.log(Level::Info, "pixi: solving the environments".to_owned());
+        Task::perform(
+            async move {
+                let cache = dataworks_env::cache_dir().map_err(|e| e.to_string())?;
+                dataworks_env::solve(&root, &request, &cache)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |r| Message::Env(EnvEvent::Locked(r)),
+        )
+    }
+
     /// Installs the default environment as `pixi.lock` pins it, reporting
     /// progress, unless an install is running.
     fn install_env(&mut self) -> Task<Message> {
@@ -128,14 +186,14 @@ impl App {
         else {
             return Task::none();
         };
-        if self.installing.is_some() {
+        if self.env_job.is_some() {
             return Task::none();
         }
-        self.installing = Some(Progress {
+        self.env_job = Some(EnvJob::Installing(Progress {
             fetched: 0,
             linked: 0,
             total: 0,
-        });
+        }));
         self.log(
             Level::Info,
             "pixi: installing the default environment".to_owned(),
@@ -224,7 +282,10 @@ packages:
             ["tzdata"],
             "not installed"
         );
-        assert!(a.log.last().unwrap().text.contains("1 installed"), "logged");
+        assert!(
+            a.log.last().unwrap().text.contains("1 packages to install"),
+            "logged"
+        );
         let meta = dataworks_env::prefix(d.path(), "default").join("conda-meta");
         fs::create_dir_all(&meta).unwrap();
         fs::write(meta.join("tzdata-2025a-h78e105d_0.json"), "{}").unwrap();
@@ -239,5 +300,46 @@ packages:
         assert!(matches!(a.env, Some(Err(_))), "error kept");
         fs::write(d.path().join("pixi.lock"), "version: [").unwrap();
         assert!(read(d.path()).is_err(), "broken lock");
+    }
+
+    #[test]
+    fn locks_the_manifest() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Env(EnvEvent::Lock));
+        assert_eq!(a.env_job, None, "no pixi workspace");
+
+        fs::write(
+            d.path().join("pixi.toml"),
+            "[workspace]\nchannels = []\nplatforms = []\n[dependencies]\nx = { path = \"x\" }\n",
+        )
+        .unwrap();
+        let _task = a.reload_pixi();
+        let _task = a.update(Message::Env(EnvEvent::Lock));
+        assert_eq!(a.env_job, None, "source dependencies are refused");
+        assert!(a.log.last().unwrap().text.contains("source"), "and why");
+
+        fs::write(d.path().join("pixi.toml"), "[workspace]\n").unwrap();
+        let _task = a.reload_pixi();
+        let _task = a.update(Message::Env(EnvEvent::Lock));
+        assert_eq!(a.env_job, Some(EnvJob::Locking), "solving");
+        let _task = a.update(Message::Env(EnvEvent::Lock));
+        let _task = a.update(Message::Env(EnvEvent::Install));
+        assert_eq!(a.env_job, Some(EnvJob::Locking), "one job at a time");
+        let report = SolveReport {
+            packages: 3,
+            elapsed: std::time::Duration::from_millis(1500),
+        };
+        let _task = a.update(Message::Env(EnvEvent::Locked(Ok(report))));
+        assert_eq!(a.env_job, None, "done");
+        assert!(
+            a.log.last().unwrap().text.contains("locked 3 packages"),
+            "logged"
+        );
+        let _task = a.update(Message::Env(EnvEvent::Locked(Err("nope".into()))));
+        assert_eq!(a.log.last().unwrap().level, Level::Error, "failure logged");
     }
 }

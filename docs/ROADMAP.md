@@ -31,7 +31,8 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [ ] Welcome: clone from Git
 - [x] `dataworks-env`: `pixi.lock` and environment prefixes read with `rattler`; the Packages tool window shows locked versions and what is missing or changed
 - [x] Install an environment exactly as locked, in-process (rattler installer, pixi's package cache), with progress
-- [ ] Solve and write `pixi.lock` in-process (rattler solve + repodata gateway); PyPI packages via uv
+- [x] Solve conda dependencies and write `pixi.lock` in-process (rattler solve + repodata gateway), keeping locked versions
+- [ ] PyPI dependencies in the solve (uv)
 - [ ] Custom rope-based editor widget, phase 1 (tree-sitter highlighting, selection, undo)
 - [ ] Performance budgets enforced in CI: cold start < 300 ms, 1 GB Parquet first screen < 1 s, frame < 8 ms, idle RAM < 150 MB
 - [ ] Windows 11 Snap Layouts (quarantined FFI in `dataworks-platform`)

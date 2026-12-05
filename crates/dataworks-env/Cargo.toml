@@ -15,6 +15,8 @@ rattler_conda_types.workspace = true
 rattler_lock.workspace = true
 rattler.workspace = true
 rattler_cache.workspace = true
+rattler_solve.workspace = true
+rattler_repodata_gateway.workspace = true
 # See the workspace manifest: only here to align a feature.
 simd-json.workspace = true
 tokio.workspace = true

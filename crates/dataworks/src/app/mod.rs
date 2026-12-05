@@ -37,7 +37,7 @@ use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
 use dataworks_sql::names::is_database;
 
-pub(crate) use env::{EnvEvent, EnvInfo};
+pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use filter::{FilterEvent, FilterField};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
@@ -240,8 +240,8 @@ pub(crate) struct App {
     pub pixi: Option<Result<PixiManifest, String>>,
     /// What `pixi.lock` pins and the environments hold, once read.
     pub env: Option<Result<EnvInfo, String>>,
-    /// The running environment install.
-    pub installing: Option<dataworks_env::Progress>,
+    /// The running solve or install, one at a time.
+    pub env_job: Option<EnvJob>,
     pub branch: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: Option<TabId>,
@@ -312,7 +312,7 @@ impl App {
             maximized: false,
             pixi: root.as_deref().and_then(PixiManifest::load),
             env: None,
-            installing: None,
+            env_job: None,
             branch: root.as_deref().and_then(workspace::git_branch),
             explorer,
             files,
@@ -358,6 +358,9 @@ impl App {
         };
         app.welcome();
         let restored = app.restore();
+        if let Some(tool) = args.tool {
+            app.tools.show(tool);
+        }
         app.load_settings(args.theme);
         let task = app.start(
             args.open,
@@ -2177,5 +2180,14 @@ pub(crate) mod tests {
             Some("fare"),
             "popup open"
         );
+    }
+
+    #[test]
+    fn tool_arg_opens_a_tool_window() {
+        let a = app(Args {
+            tool: Some(Tool::Packages),
+            ..Args::default()
+        });
+        assert!(a.tools.is_open(Tool::Packages), "packages shown");
     }
 }

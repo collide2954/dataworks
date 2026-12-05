@@ -18,7 +18,9 @@ use rattler_lock::{LockFile, LockedPackage as RawPackage};
 use simd_json as _;
 
 mod install;
-pub use install::{InstallReport, Progress, install, locked_records, package_cache_dir};
+mod solve;
+pub use install::{InstallReport, Progress, cache_dir, install, locked_records, package_cache_dir};
+pub use solve::{SolveReport, SolveRequest, solve};
 
 /// The lock file in a pixi workspace.
 pub const LOCK_FILE: &str = "pixi.lock";
@@ -31,6 +33,9 @@ pub enum EnvError {
     /// `pixi.lock` could not be parsed.
     #[error("pixi.lock: {0}")]
     Lock(String),
+    /// Solving failed.
+    #[error("solve failed: {0}")]
+    Solve(String),
     /// Installing failed.
     #[error("install failed: {0}")]
     Install(String),

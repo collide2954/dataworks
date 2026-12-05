@@ -37,16 +37,24 @@ pub struct InstallReport {
     pub elapsed: Duration,
 }
 
-/// The package cache shared with pixi: `$RATTLER_CACHE_DIR/pkgs`, or the
-/// user cache folder's `rattler/cache/pkgs`.
+/// The cache shared with pixi: `$RATTLER_CACHE_DIR`, or the user cache
+/// folder's `rattler/cache`. Repodata goes here, packages into
+/// [`package_cache_dir`].
+///
+/// # Errors
+///
+/// Fails when the platform has no cache folder.
+pub fn cache_dir() -> Result<PathBuf, EnvError> {
+    rattler_cache::default_cache_dir().map_err(|e| EnvError::Install(e.to_string()))
+}
+
+/// The package cache shared with pixi: `pkgs` in [`cache_dir`].
 ///
 /// # Errors
 ///
 /// Fails when the platform has no cache folder.
 pub fn package_cache_dir() -> Result<PathBuf, EnvError> {
-    rattler_cache::default_cache_dir()
-        .map(|d| d.join(rattler_cache::PACKAGE_CACHE_DIR))
-        .map_err(|e| EnvError::Install(e.to_string()))
+    cache_dir().map(|d| d.join(rattler_cache::PACKAGE_CACHE_DIR))
 }
 
 /// The conda packages `pixi.lock` in `root` pins for environment `env` on

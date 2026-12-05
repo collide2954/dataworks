@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use dataworks_platform::Platform;
 
+use crate::tools::Tool;
+
 /// Parsed command line.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Args {
@@ -29,6 +31,8 @@ pub(crate) struct Args {
     pub sql: Option<String>,
     /// Filter the first table with this `WHERE` clause once DuckDB is ready.
     pub filter: Option<String>,
+    /// Open this tool window at startup.
+    pub tool: Option<Tool>,
     /// Save a PNG screenshot here once loaded, then exit.
     pub screenshot: Option<PathBuf>,
     /// Print usage and exit.
@@ -53,6 +57,8 @@ OPTIONS:
         --search <QUERY>     Open Search Everywhere with QUERY
         --sql <QUERY>        Open a SQL console with QUERY and run it
         --where <CONDITION>  Filter the first table with CONDITION
+        --tool <NAME>        Open a tool window: project | database | packages | console |
+                             results | problems | terminal | inspector | notifications
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
 ";
@@ -82,6 +88,11 @@ impl Args {
                 "--theme" => out.theme = Some(value(&arg)?),
                 "--config" => out.config = Some(value(&arg)?.into()),
                 "--settings" => out.settings = true,
+                "--tool" => {
+                    let v = value(&arg)?;
+                    out.tool =
+                        Some(Tool::from_id(&v).ok_or_else(|| format!("no tool window {v:?}"))?);
+                }
                 "--screenshot" => out.screenshot = Some(value(&arg)?.into()),
                 flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
                 file => out.open.push(file.into()),
@@ -132,6 +143,8 @@ mod tests {
             "SELECT 1",
             "--where",
             "x > 1",
+            "--tool",
+            "packages",
             "--screenshot",
             "out.png",
             "a.csv",
@@ -153,6 +166,13 @@ mod tests {
         assert_eq!(a.search.as_deref(), Some("fare"), "search");
         assert_eq!(a.sql.as_deref(), Some("SELECT 1"), "sql");
         assert_eq!(a.filter.as_deref(), Some("x > 1"), "where");
+        assert_eq!(a.tool, Some(Tool::Packages), "tool");
+        assert!(
+            parse(&["--tool", "nope"])
+                .unwrap_err()
+                .contains("no tool window"),
+            "unknown tool"
+        );
         assert_eq!(
             a.open,
             vec![PathBuf::from("a.csv"), "b.parquet".into()],
