@@ -375,6 +375,111 @@ mod tests {
         }
     }
 
+    /// A workspace with a pixi manifest declaring tasks, and three text
+    /// files, opened with the Packages tool window showing.
+    fn pixi_workspace() -> (tempfile::TempDir, App) {
+        let d = workspace();
+        std::fs::write(
+            d.path().join("pixi.toml"),
+            "[workspace]\nname = \"w\"\nchannels = [\"conda-forge\"]\nplatforms = []\n\
+             [dependencies]\ntzdata = \"*\"\n[tasks]\n\
+             hello = { cmd = \"echo hi\", description = \"Say hi\" }\n\
+             all = { depends-on = [\"hello\"] }\n[feature.docs.tasks]\ndocs = \"mkdocs build\"\n",
+        )
+        .unwrap();
+        for (name, text) in [
+            ("a.py", "def f():\n    return True  # c\n"),
+            ("q.sql", "select 1\n"),
+            ("n.txt", "plain\n"),
+        ] {
+            std::fs::write(d.path().join(name), text).unwrap();
+        }
+        let a = app(Args {
+            workspace: Some(d.path().into()),
+            tool: Some(Tool::Packages),
+            ..Args::default()
+        });
+        (d, a)
+    }
+
+    /// Renders the Packages tool window with tasks and a lock in every
+    /// install state.
+    #[test]
+    fn renders_environments() {
+        use crate::app::{EnvEvent, EnvJob, read_env};
+        let (d, mut a) = pixi_workspace();
+        render(&a); // tasks, no lock yet
+        let _task = a.update(Message::Env(EnvEvent::Lock));
+        render(&a); // solving
+        a.env_job = None;
+        let platform = dataworks_env::current_platform().unwrap();
+        std::fs::write(
+            d.path().join("pixi.lock"),
+            crate::app::tests::LOCK.replace("PLATFORM", platform),
+        )
+        .unwrap();
+        let _task = a.update(Message::Env(EnvEvent::Loaded(read_env(d.path()))));
+        render(&a); // not installed
+        for p in [(0, 0), (1, 2)] {
+            a.env_job = Some(EnvJob::Installing(dataworks_env::Progress {
+                fetched: p.0,
+                linked: p.0,
+                total: p.1,
+            }));
+            render(&a); // preparing, installing
+        }
+        a.env_job = None;
+        let meta = dataworks_env::prefix(d.path(), "default").join("conda-meta");
+        std::fs::create_dir_all(&meta).unwrap();
+        std::fs::write(meta.join("tzdata-2025a-h78e105d_0.json"), "{}").unwrap();
+        let _task = a.update(Message::Env(EnvEvent::Loaded(read_env(d.path()))));
+        render(&a); // up to date
+        std::fs::write(meta.join("tzdata-2024a-h78e105d_0.json"), "{}").unwrap();
+        std::fs::remove_file(meta.join("tzdata-2025a-h78e105d_0.json")).unwrap();
+        let _task = a.update(Message::Env(EnvEvent::Loaded(read_env(d.path()))));
+        render(&a); // changed
+        let _task = a.update(Message::Env(EnvEvent::Loaded(Err("broken".into()))));
+        render(&a); // unreadable
+    }
+
+    /// Renders file tabs and the Run tool window in every state.
+    #[test]
+    fn renders_documents_and_runs() {
+        use crate::app::{Run, RunEvent, RunLine, RunStatus, RunTarget};
+        let (d, mut a) = pixi_workspace();
+        for name in ["a.py", "q.sql", "n.txt"] {
+            open_now(&mut a, d.path().join(name));
+            render(&a); // Python, SQL and plain documents
+        }
+        let _task = a.update(Message::Command(Command::Tool(Tool::Run)));
+        render(&a); // nothing run yet
+        let mut run = Run {
+            target: RunTarget::Task("hello".into()),
+            lines: Vec::new(),
+            status: RunStatus::Running,
+            started: a.now,
+            handle: None,
+        };
+        run.lines.push(RunLine::new("out".into(), false));
+        a.run = Some(run);
+        let _task = a.update(Message::Run(RunEvent::Output(RunLine::new(
+            r#"  File "a.py", line 2, in f"#.into(),
+            true,
+        ))));
+        let took = std::time::Duration::from_millis(1500);
+        for status in [
+            RunStatus::Running,
+            RunStatus::Exited(Some(0), took),
+            RunStatus::Exited(Some(2), took),
+            RunStatus::Exited(None, took),
+            RunStatus::Stopped,
+            RunStatus::Failed("no python".into()),
+        ] {
+            a.run.as_mut().unwrap().status = status;
+            render(&a); // every way a run ends
+        }
+    }
+
     /// Renders the Welcome screen: first run, recent projects, both forms.
     #[test]
     fn renders_welcome() {

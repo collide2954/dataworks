@@ -189,3 +189,47 @@ impl Reporter for Counter {
     }
     fn on_pre_unlink_complete(&self, _: usize, _: bool) {}
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    #[test]
+    fn counts_what_the_installer_reports() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let c = Counter {
+            fetched: AtomicUsize::new(0),
+            linked: AtomicUsize::new(0),
+            total: AtomicUsize::new(2),
+            progress: Arc::new(move |p| sink.lock().unwrap().push(p)),
+        };
+        assert_eq!(c.on_validate_start(4), 4, "cache entry kept");
+        c.on_validate_complete(4);
+        assert_eq!(c.on_download_start(5), 5, "cache entry kept");
+        c.on_download_progress(5, 10, Some(20));
+        c.on_download_completed(5);
+        c.on_populate_cache_complete(5);
+        c.on_transaction_operation_start(0);
+        c.on_unlink_complete(0);
+        c.on_link_complete(0);
+        c.on_transaction_operation_complete(0);
+        assert_eq!(c.on_post_link_start("p", "s"), 0, "post-link");
+        c.on_post_link_complete(0, true);
+        assert_eq!(c.on_pre_unlink_start("p", "s"), 0, "pre-unlink");
+        c.on_pre_unlink_complete(0, true);
+        c.on_transaction_complete();
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            seen.last(),
+            Some(&Progress {
+                fetched: 1,
+                linked: 1,
+                total: 2
+            }),
+            "fetched and linked counted"
+        );
+    }
+}

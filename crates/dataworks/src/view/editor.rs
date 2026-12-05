@@ -372,6 +372,7 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
     let t = app.tokens;
     let sql = doc.language == Language::Sql;
     let editor = iced::widget::TextEditor::new(&doc.editor)
+        .id(crate::app::editor_id(id))
         .on_action(move |a| Message::Edit(id, a))
         .key_binding(move |press| match &press.key {
             Key::Named(Named::Enter) if sql && press.modifiers.command() => {

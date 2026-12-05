@@ -33,6 +33,8 @@ pub(crate) struct Args {
     pub filter: Option<String>,
     /// Run the first file (Python) once it opens.
     pub run: bool,
+    /// Select this line (1-based) of the first file once it opens.
+    pub line: Option<usize>,
     /// Run this pixi task at startup.
     pub task: Option<String>,
     /// Open this tool window at startup.
@@ -62,6 +64,7 @@ OPTIONS:
         --sql <QUERY>        Open a SQL console with QUERY and run it
         --where <CONDITION>  Filter the first table with CONDITION
         --run                Run the first FILE (Python) once it opens
+        --line <N>           Select line N of the first FILE
         --task <NAME>        Run the pixi task NAME
         --tool <NAME>        Open a tool window: project | database | packages | console |
                              results | problems | terminal | inspector | notifications
@@ -96,6 +99,10 @@ impl Args {
                 "--settings" => out.settings = true,
                 "--run" => out.run = true,
                 "--task" => out.task = Some(value(&arg)?),
+                "--line" => {
+                    let v = value(&arg)?;
+                    out.line = Some(v.parse().map_err(|_| format!("bad line number {v:?}"))?);
+                }
                 "--tool" => {
                     let v = value(&arg)?;
                     out.tool =
@@ -156,6 +163,8 @@ mod tests {
             "--run",
             "--task",
             "fares",
+            "--line",
+            "12",
             "--screenshot",
             "out.png",
             "a.csv",
@@ -180,6 +189,11 @@ mod tests {
         assert_eq!(a.tool, Some(Tool::Packages), "tool");
         assert!(a.run, "run");
         assert_eq!(a.task.as_deref(), Some("fares"), "task");
+        assert_eq!(a.line, Some(12), "line");
+        assert!(
+            parse(&["--line", "x"]).unwrap_err().contains("bad line"),
+            "line number"
+        );
         assert!(
             parse(&["--tool", "nope"])
                 .unwrap_err()

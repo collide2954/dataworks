@@ -39,7 +39,7 @@ use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
 use dataworks_sql::names::is_database;
 
-pub(crate) use document::{Document, Language};
+pub(crate) use document::{Document, Language, editor_id};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use filter::{FilterEvent, FilterField};
 pub(crate) use run::{Run, RunEvent, RunStatus};
@@ -53,6 +53,11 @@ pub(crate) use sql::{
 pub(crate) use sql::{execute, start};
 pub(crate) use watch::{POLL, WatchEvent};
 pub(crate) use welcome::{Form, FormField, WELCOME_INPUT, Welcome, WelcomeEvent, home};
+#[cfg(test)]
+pub(crate) use {
+    env::read as read_env,
+    run::{RunLine, RunTarget},
+};
 
 /// Rows fetched per page request.
 const PAGE_ROWS: usize = 512;
@@ -303,6 +308,8 @@ pub(crate) struct App {
     pending_select: Option<usize>,
     /// `--run`: the run to start once the first file opens.
     pending_run: Option<RunEvent>,
+    /// A tab and the 1-based line to select once it opens.
+    pending_line: Option<(TabId, usize)>,
     /// Documents closed with edits not yet written.
     closed_documents: Vec<(PathBuf, String)>,
     /// A `--where` clause for the first table, applied once DuckDB is ready.
@@ -371,6 +378,7 @@ impl App {
             pending_select: args.select_column,
             closed_documents: Vec::new(),
             pending_run: args.run.then_some(RunEvent::Start),
+            pending_line: None,
             pending_filter: args.filter,
             screenshot: args.screenshot,
         };
@@ -380,17 +388,26 @@ impl App {
             app.tools.show(tool);
         }
         app.load_settings(args.theme);
+        let line = args.line;
         let task = app.start(
             args.open,
             root.as_deref(),
             args.settings,
             args.sql.as_deref(),
         );
-        let run = match args.task {
-            Some(name) => app.run_event(RunEvent::Task(name)),
-            None => Task::none(),
-        };
+        let run = app.go_to(line, args.task);
         (app, Task::batch(restored.into_iter().chain([task, run])))
+    }
+
+    /// The command line's `--line` (in the first file) and `--task`.
+    fn go_to(&mut self, line: Option<usize>, task: Option<String>) -> Task<Message> {
+        if let (Some(line), Some(tab)) = (line, self.tabs.first()) {
+            self.pending_line = Some((tab.id, line));
+        }
+        match task {
+            Some(name) => self.run_event(RunEvent::Task(name)),
+            None => Task::none(),
+        }
     }
 
     /// Starts the work a fresh window does: opening `files`, remembering the
@@ -1222,7 +1239,8 @@ impl App {
                     Some(start) => self.run_event(start),
                     None => Task::none(),
                 };
-                Task::batch([filter, run, self.maybe_capture()])
+                let line = self.go_to_pending_line();
+                Task::batch([filter, run, line, self.maybe_capture()])
             }
         }
     }
@@ -1536,6 +1554,21 @@ fn ease(tween: &mut Tween, to: f64, now: Instant, duration: Duration, motion: bo
 pub(crate) mod tests {
     use super::*;
     use std::fs;
+
+    /// A `pixi.lock` with one package, for `PLATFORM`.
+    pub(crate) const LOCK: &str = r"version: 6
+environments:
+  default:
+    channels:
+    - url: https://conda.anaconda.org/conda-forge/
+    packages:
+      PLATFORM:
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2025a-h78e105d_0.conda
+packages:
+- conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2025a-h78e105d_0.conda
+  noarch: generic
+  size: 122921
+";
 
     pub(crate) fn workspace() -> tempfile::TempDir {
         let d = tempfile::tempdir().unwrap();

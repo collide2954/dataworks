@@ -235,22 +235,8 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::app::tests::app;
+    use crate::app::tests::{LOCK, app};
     use crate::args::Args;
-
-    const LOCK: &str = r"version: 6
-environments:
-  default:
-    channels:
-    - url: https://conda.anaconda.org/conda-forge/
-    packages:
-      PLATFORM:
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2025a-h78e105d_0.conda
-packages:
-- conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2025a-h78e105d_0.conda
-  noarch: generic
-  size: 122921
-";
 
     #[test]
     fn reads_lock_and_prefixes() {
@@ -300,6 +286,59 @@ packages:
         assert!(matches!(a.env, Some(Err(_))), "error kept");
         fs::write(d.path().join("pixi.lock"), "version: [").unwrap();
         assert!(read(d.path()).is_err(), "broken lock");
+    }
+
+    #[test]
+    fn installs_with_progress() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Env(EnvEvent::Install));
+        assert_eq!(a.env_job, None, "no pixi workspace");
+        fs::write(d.path().join("pixi.toml"), "[workspace]\n").unwrap();
+        let _task = a.reload_pixi();
+        let _task = a.update(Message::Env(EnvEvent::Install));
+        let start = Progress {
+            fetched: 0,
+            linked: 0,
+            total: 0,
+        };
+        assert_eq!(a.env_job, Some(EnvJob::Installing(start)), "installing");
+        let _task = a.update(Message::Env(EnvEvent::Install));
+        let _task = a.update(Message::Env(EnvEvent::Lock));
+        assert_eq!(
+            a.env_job,
+            Some(EnvJob::Installing(start)),
+            "one job at a time"
+        );
+        let p = Progress {
+            fetched: 2,
+            linked: 1,
+            total: 3,
+        };
+        let _task = a.update(Message::Env(EnvEvent::Progress(p)));
+        assert_eq!(a.env_job, Some(EnvJob::Installing(p)), "moved on");
+        let report = InstallReport {
+            changed: 3,
+            removed: 1,
+            elapsed: std::time::Duration::from_secs(2),
+        };
+        let _task = a.update(Message::Env(EnvEvent::Installed(Ok(report))));
+        assert_eq!(a.env_job, None, "done");
+        assert!(
+            a.log
+                .last()
+                .unwrap()
+                .text
+                .contains("installed 3 packages, removed 1"),
+            "logged"
+        );
+        let _task = a.update(Message::Env(EnvEvent::Progress(p)));
+        assert_eq!(a.env_job, None, "late progress ignored");
+        let _task = a.update(Message::Env(EnvEvent::Installed(Err("disk".into()))));
+        assert_eq!(a.log.last().unwrap().level, Level::Error, "failure logged");
     }
 
     #[test]

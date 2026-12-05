@@ -7,6 +7,7 @@
 //! The process runs in the project folder with the environment activated
 //! the simple way: its folders first on `PATH`, and `CONDA_PREFIX` set.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use iced::futures::SinkExt as _;
 use iced::task::Handle;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
-use super::{App, Language, Level, Message, TabContent};
+use super::{App, Language, Level, Message, Tab, TabContent, document};
 use crate::tools::Tool;
 
 /// Lines kept per run; older ones are dropped.
@@ -28,6 +29,53 @@ pub(crate) struct RunLine {
     pub text: String,
     /// Whether it came from standard error.
     pub error: bool,
+    /// The source line a traceback frame names, and where in `text`.
+    pub link: Option<(Range<usize>, SourceLink)>,
+}
+
+impl RunLine {
+    pub(crate) const fn new(text: String, error: bool) -> Self {
+        Self {
+            text,
+            error,
+            link: None,
+        }
+    }
+}
+
+/// A line of a source file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SourceLink {
+    pub path: PathBuf,
+    /// 1-based.
+    pub line: usize,
+}
+
+/// The source line a Python traceback frame names, as in
+/// `  File "analysis/fares.py", line 12, in by_borough`, and the span of
+/// `"analysis/fares.py", line 12` in `text`. Relative paths are taken from
+/// `dir`; `<string>`-style pseudo files are not links.
+pub(crate) fn source_link(text: &str, dir: &Path) -> Option<(Range<usize>, SourceLink)> {
+    const OPEN: &str = "File \"";
+    let start = text.find(OPEN)? + OPEN.len();
+    if !text[..start - OPEN.len()].trim().is_empty() {
+        return None;
+    }
+    let rest = &text[start..];
+    let quote = rest.find("\", line ")?;
+    let path = &rest[..quote];
+    let after = &rest[quote + "\", line ".len()..];
+    let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+    let number: usize = after[..digits].parse().ok().filter(|n| *n > 0)?;
+    if path.starts_with('<') {
+        return None;
+    }
+    let end = start + quote + "\", line ".len() + digits;
+    let link = SourceLink {
+        path: dir.join(path),
+        line: number,
+    };
+    Some((start - 1..end, link))
 }
 
 /// Where a run is.
@@ -69,9 +117,9 @@ pub(crate) struct Run {
     pub target: RunTarget,
     pub lines: Vec<RunLine>,
     pub status: RunStatus,
-    started: Instant,
+    pub started: Instant,
     /// Aborts the process (dropping it kills the child).
-    handle: Option<Handle>,
+    pub handle: Option<Handle>,
 }
 
 /// Run events.
@@ -81,6 +129,8 @@ pub(crate) enum RunEvent {
     Start,
     /// Run a pixi task.
     Task(String),
+    /// Open the source line a traceback names.
+    Open(SourceLink),
     /// Run the last target again.
     Rerun,
     Stop,
@@ -198,11 +248,11 @@ pub(crate) async fn execute(
     while out.is_some() || err.is_some() {
         tokio::select! {
             line = next(&mut out) => match line {
-                Some(text) => emit(RunLine { text, error: false }),
+                Some(text) => emit(RunLine::new(text, false)),
                 None => out = None,
             },
             line = next(&mut err) => match line {
-                Some(text) => emit(RunLine { text, error: true }),
+                Some(text) => emit(RunLine::new(text, true)),
                 None => err = None,
             },
         }
@@ -247,6 +297,16 @@ impl App {
                 self.start_run(RunTarget::File(file))
             }
             RunEvent::Task(name) => self.start_run(RunTarget::Task(name)),
+            RunEvent::Open(link) => {
+                let open = self.open(link.path);
+                match self.active {
+                    Some(id) => {
+                        self.pending_line = Some((id, link.line));
+                        Task::batch([open, self.go_to_pending_line()])
+                    }
+                    None => open,
+                }
+            }
             RunEvent::Rerun => match self.run.as_ref().map(|r| r.target.clone()) {
                 Some(target) => self.start_run(target),
                 None => Task::none(),
@@ -262,7 +322,10 @@ impl App {
                 }
                 Task::none()
             }
-            RunEvent::Output(line) => {
+            RunEvent::Output(mut line) => {
+                if let Some(root) = &self.explorer.root {
+                    line.link = source_link(&line.text, root);
+                }
                 if let Some(run) = &mut self.run {
                     if run.lines.len() >= MAX_LINES {
                         run.lines.drain(..MAX_LINES / 10);
@@ -282,6 +345,33 @@ impl App {
                     };
                 }
                 self.maybe_capture()
+            }
+        }
+    }
+
+    /// Selects the pending line once its tab holds a document, focusing
+    /// the editor so the selection shows; forgets it if the tab did not
+    /// open as a document.
+    pub(super) fn go_to_pending_line(&mut self) -> Task<Message> {
+        let Some((id, line)) = self.pending_line else {
+            return Task::none();
+        };
+        match self.tabs.iter_mut().find(|t| t.id == id) {
+            Some(Tab {
+                content: TabContent::Loading,
+                ..
+            }) => Task::none(),
+            Some(Tab {
+                content: TabContent::Document(doc),
+                ..
+            }) => {
+                self.pending_line = None;
+                doc.select_line(line);
+                iced::widget::operation::focus(document::editor_id(id))
+            }
+            _ => {
+                self.pending_line = None;
+                Task::none()
             }
         }
     }
@@ -383,19 +473,10 @@ mod tests {
         let code = execute(&spec, |l| lines.push(l)).await.unwrap();
         assert_eq!(code, Some(3), "exit code");
         assert!(
-            lines.contains(&RunLine {
-                text: "hello".into(),
-                error: false
-            }),
+            lines.contains(&RunLine::new("hello".into(), false)),
             "stdout: {lines:?}"
         );
-        assert!(
-            lines.contains(&RunLine {
-                text: "oops".into(),
-                error: true
-            }),
-            "stderr"
-        );
+        assert!(lines.contains(&RunLine::new("oops".into(), true)), "stderr");
         assert!(
             lines.iter().any(|l| l.text == prefix.to_string_lossy()),
             "activated"
@@ -453,10 +534,10 @@ mod tests {
         // Simulate a running process.
         a.run.as_mut().unwrap().status = RunStatus::Running;
         for i in 0..MAX_LINES + 5 {
-            let _task = a.update(Message::Run(RunEvent::Output(RunLine {
-                text: i.to_string(),
-                error: false,
-            })));
+            let _task = a.update(Message::Run(RunEvent::Output(RunLine::new(
+                i.to_string(),
+                false,
+            ))));
         }
         let lines = &a.run.as_ref().unwrap().lines;
         assert!(lines.len() <= MAX_LINES, "bounded");
@@ -559,6 +640,102 @@ mod tests {
             "b.py",
             "file title"
         );
+    }
+
+    #[test]
+    fn finds_traceback_frames() {
+        let dir = Path::new("/p");
+        let text = r#"  File "analysis/fares.py", line 12, in by_borough"#;
+        let (range, link) = source_link(text, dir).unwrap();
+        assert_eq!(&text[range], r#""analysis/fares.py", line 12"#, "span");
+        assert_eq!(
+            link,
+            SourceLink {
+                path: "/p/analysis/fares.py".into(),
+                line: 12
+            },
+            "relative to the project"
+        );
+        let abs = source_link(r#"File "/usr/lib/x.py", line 3"#, dir)
+            .unwrap()
+            .1;
+        assert_eq!(abs.path, Path::new("/usr/lib/x.py"), "absolute");
+        for not in [
+            r#"  File "<string>", line 1, in <module>"#,
+            r#"print('File "x.py", line 2')"#,
+            r#"  File "x.py", line 0"#,
+            r#"  File "x.py", line"#,
+            r#"  File "x.py""#,
+            "plain output",
+        ] {
+            assert!(source_link(not, dir).is_none(), "{not}");
+        }
+    }
+
+    #[test]
+    fn links_open_the_line() {
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("a.py");
+        fs::write(&script, "x = 1\nraise ValueError(x)\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        a.run = Some(Run {
+            target: RunTarget::File(script.clone()),
+            lines: Vec::new(),
+            status: RunStatus::Running,
+            started: a.now,
+            handle: None,
+        });
+        let _task = a.update(Message::Run(RunEvent::Output(RunLine::new(
+            r#"  File "a.py", line 2, in <module>"#.into(),
+            true,
+        ))));
+        let (_, link) = a.run.as_ref().unwrap().lines[0].link.clone().unwrap();
+        assert_eq!(link.path, script, "linked");
+        let _task = a.update(Message::Run(RunEvent::Open(link.clone())));
+        let id = a.active.unwrap();
+        assert_eq!(a.pending_line, Some((id, 2)), "waits for the file");
+        let _task = a.update(Message::Opened(id, super::super::load(&script)));
+        assert_eq!(a.pending_line, None, "applied");
+        let cursor = |a: &App| match &a.active_tab().unwrap().content {
+            TabContent::Document(doc) => doc.editor.cursor(),
+            _ => unreachable!("a document"),
+        };
+        let c = cursor(&a);
+        assert_eq!(c.position.line, 1, "line two");
+        assert_eq!(c.selection.map(|s| s.column), Some(19), "whole line");
+        // Already open: selected at once; past the end: the last line.
+        let _task = a.update(Message::Run(RunEvent::Open(SourceLink {
+            line: 99,
+            ..link
+        })));
+        assert_eq!(cursor(&a).position.line, 2, "clamped");
+        // Not a document: forgotten.
+        a.pending_line = Some((id, 1));
+        a.tabs[0].content = TabContent::Failed("x".into());
+        let _task = a.go_to_pending_line();
+        assert_eq!(a.pending_line, None, "dropped");
+    }
+
+    #[test]
+    fn line_flag_selects_in_the_first_file() {
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("a.py");
+        fs::write(&script, "a\nb\nc\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            open: vec![script.clone()],
+            line: Some(3),
+            ..Args::default()
+        });
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Opened(id, super::super::load(&script)));
+        let TabContent::Document(doc) = &a.active_tab().unwrap().content else {
+            unreachable!("a document");
+        };
+        assert_eq!(doc.editor.cursor().position.line, 2, "third line");
     }
 
     #[test]

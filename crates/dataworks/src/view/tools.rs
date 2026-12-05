@@ -5,7 +5,9 @@ use std::path::Path;
 
 use dataworks_data::ColumnKind;
 use dataworks_ui::{Icon, Tokens, fonts, style};
-use iced::widget::{Space, button, column, container, row, scrollable, stack, tooltip::Position};
+use iced::widget::{
+    Space, button, column, container, rich_text, row, scrollable, span, stack, tooltip::Position,
+};
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, tip};
@@ -818,12 +820,24 @@ fn run_view(app: &App) -> El<'_> {
     .align_y(Alignment::Center)
     .padding([0.0, INSET - 4.0]);
     let lines = run.lines.iter().map(|l| {
-        label(
-            &l.text,
-            TextSize::Small,
-            if l.error { t.danger } else { t.text },
-        )
+        let color = if l.error { t.danger } else { t.text };
+        let Some((range, link)) = &l.link else {
+            return label(&l.text, TextSize::Small, color)
+                .font(fonts::MONO)
+                .into();
+        };
+        let part = |r: std::ops::Range<usize>| span(&l.text[r]).color(color);
+        rich_text([
+            part(0..range.start),
+            span(&l.text[range.clone()])
+                .color(t.accent)
+                .underline(true)
+                .link(link.clone()),
+            part(range.end..l.text.len()),
+        ])
+        .size(TextSize::Small.px())
         .font(fonts::MONO)
+        .on_link_click(|link| Message::Run(RunEvent::Open(link)))
         .into()
     });
     let output = scrollable(column(lines).spacing(2).padding(Padding {

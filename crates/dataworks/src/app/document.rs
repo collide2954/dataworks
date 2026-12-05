@@ -47,7 +47,29 @@ pub(crate) struct Document {
     crlf: bool,
 }
 
+/// The widget id of the editor showing tab `id`, for focusing it.
+pub(crate) fn editor_id(id: TabId) -> iced::widget::Id {
+    iced::widget::Id::from(format!("document-{id}"))
+}
+
 impl Document {
+    /// Selects line `line` (1-based, clamped to the text), moving the
+    /// cursor to its start.
+    pub(crate) fn select_line(&mut self, line: usize) {
+        let index = line
+            .saturating_sub(1)
+            .min(self.editor.line_count().saturating_sub(1));
+        let end = self.editor.line(index).map_or(0, |l| l.text.len());
+        let at = |column| text_editor::Position {
+            line: index,
+            column,
+        };
+        self.editor.move_to(text_editor::Cursor {
+            position: at(0),
+            selection: Some(at(end)),
+        });
+    }
+
     /// A document holding the text read from `path`.
     pub(crate) fn new(path: &Path, text: &str) -> Self {
         Self {
