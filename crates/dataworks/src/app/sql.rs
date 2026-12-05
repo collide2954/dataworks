@@ -532,7 +532,7 @@ impl App {
     }
 
     /// Opens a new SQL console tab named after `base` and holding `text`.
-    fn named_console(&mut self, base: &str, text: &str) -> Task<Message> {
+    pub(super) fn named_console(&mut self, base: &str, text: &str) -> Task<Message> {
         // Consoles are files in .dataworks/consoles/: take the first free name.
         let dir = self.state_dir.join(CONSOLES);
         let free = (1..=1_000)

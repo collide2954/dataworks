@@ -357,6 +357,43 @@ impl Editor {
         })
     }
 
+    /// Replaces the text with `text`, the same text laid out again (only
+    /// whitespace and letter case differ), as one undo step. Only the part
+    /// that differs is replaced, and the caret stays among the same
+    /// characters. Returns whether the text changed.
+    pub fn reformat(&mut self, text: &str) -> bool {
+        let old: Vec<char> = self.rope.chars().collect();
+        let new: Vec<char> = text.chars().collect();
+        let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let suffix = old[prefix..]
+            .iter()
+            .rev()
+            .zip(new[prefix..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        if prefix == old.len() && old.len() == new.len() {
+            return false;
+        }
+        // The caret's place: after how many characters that are not spaces.
+        let head = self.selections.primary().head.min(old.len());
+        let ink = old[..head].iter().filter(|c| !c.is_whitespace()).count();
+        let mut seen = 0;
+        let caret = new
+            .iter()
+            .position(|c| {
+                let here = seen == ink;
+                seen += usize::from(!c.is_whitespace());
+                here
+            })
+            .unwrap_or(new.len());
+        let inserted: String = new[prefix..new.len() - suffix].iter().collect();
+        self.transact(
+            vec![(prefix..old.len() - suffix, inserted)],
+            None,
+            |_, _| Selections::single(Selection::caret(caret)),
+        )
+    }
+
     /// Selects `range` alone, revealing it.
     pub fn select(&mut self, range: Range<usize>) {
         let len = self.rope.len_chars();
@@ -1036,6 +1073,22 @@ pub(crate) mod tests {
             !Editor::new("x", Language::Plain).is_parsing(),
             "plain text"
         );
+    }
+
+    #[test]
+    fn reformats_in_one_step() {
+        let mut e = editor("select a,b|\nfrom t", Language::Sql);
+        assert!(e.reformat("SELECT\n    a,\n    b\nFROM t"), "changed");
+        assert_eq!(e.text(), "SELECT\n    a,\n    b\nFROM t", "reformatted");
+        assert_eq!(e.selections().primary().head, 19, "still after b");
+        assert!(!e.reformat("SELECT\n    a,\n    b\nFROM t"), "already");
+        e.apply(Action::Undo);
+        assert_eq!(e.text(), "select a,b\nfrom t", "one undo step");
+        let mut e = editor("|x", Language::Plain);
+        assert!(e.reformat("x "), "a space added");
+        assert_eq!(e.selections().primary().head, 0, "the caret at the start");
+        assert!(e.reformat(""), "emptied");
+        assert_eq!(e.selections().primary().head, 0, "nothing left");
     }
 
     #[test]

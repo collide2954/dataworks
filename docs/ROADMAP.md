@@ -57,7 +57,8 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Point-and-click cleaning: column actions (rename, convert, fill empty values, trim, replace, split, remove empty rows, remove a column, remove duplicate rows) recorded as steps you can turn off and delete, saved per file in `.dataworks/`; the steps compile to one readable DuckDB query (a CTE per step) that opens as a SQL console
 - [ ] Cleaning, next: reorder steps, a column's actions from its header's context menu, save the query as a pixi task
 - [x] Our own incremental lexers for Python and SQL replace tree-sitter for highlighting and folding, within the same editor budgets
-- [ ] Our own SQL parser in Rust: format SQL (Ctrl+Alt+L) and lint it (`SELECT *`, joins that multiply rows, unused CTEs, `= NULL`), with findings in Problems
+- [x] Our own SQL formatter and linter in Rust: Reformat Code (Ctrl+Alt+L) and checks for `= NULL`, `NOT IN` over a subquery, joins without a condition, `SELECT *` over a join and unused CTEs, with findings in Problems
+- [ ] SQL checks, next: underlines in the editor, quick fixes, Reformat Code for Python (ruff in the project's environment)
 - [ ] Hover previews, on by default with a setting to turn them off: data files in the Project tree (rows, columns and types, first rows), editor tabs (path, saved state, filter and sort), tables and columns in SQL (type, stats, histogram), cut-off grid cells (full value, JSON pretty-printed) and column headers (summary)
 - [ ] Data overview page per table: a card per column, a map of missing values, correlations
 - [ ] Sample mode for huge files: open a random or stratified sample at once, switch to the full data on demand; the status bar says it is a sample

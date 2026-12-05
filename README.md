@@ -71,6 +71,13 @@ window. From there it can be exported to CSV or Parquet or copied into a
 spreadsheet, and a small grouped result (a text column and a number, up to 50
 rows) can be shown as a bar chart. Completion covers tables, columns and aliases.
 
+Reformat Code (Ctrl+Alt+L, ⌥⌘L) lays out a SQL file or console: a clause per
+line, one column per line in a longer select list, subqueries and CTEs
+indented. Problems lists SQL that runs but likely does not do what it says,
+such as `= NULL`, `NOT IN` over a subquery that can return a `NULL`, a join
+without a condition, `SELECT *` over a join and a CTE that nothing reads; a
+click selects the code.
+
 ### Editor
 
 Python, SQL and other text files open in DataWorks's own editor, which uses a
@@ -111,6 +118,8 @@ columns and actions. Settings (Ctrl+Alt+S, or ⌘, on macOS) are written to a
 ![A WHERE clause above the grid filters a million-row Parquet file through DuckDB](docs/screenshots/filter-bar.png)
 
 ![A grouped query's result as a bar chart in the Results window](docs/screenshots/results-chart.png)
+
+![Problems lists what the SQL linter found in an open file](docs/screenshots/sql-problems.png)
 
 ![The Clean window: actions on the selected column and the steps that make one SQL query](docs/screenshots/clean.png)
 

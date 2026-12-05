@@ -11,6 +11,7 @@ mod find;
 mod goto;
 mod help;
 mod lines;
+mod lint;
 mod run;
 mod settings;
 mod sql;
@@ -56,6 +57,7 @@ pub(crate) use find::{FIND_INPUT, Find, FindEvent, REPLACE_INPUT};
 pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
 pub(crate) use help::{Help, HelpEvent, HelpPage, REPOSITORY};
 use lines::LineEdit;
+pub(crate) use lint::Lints;
 pub(crate) use run::{Run, RunEvent, RunStatus};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
@@ -217,6 +219,8 @@ pub(crate) enum Message {
     Opened(TabId, Result<Opened, String>),
     SelectTab(TabId),
     CloseTab(TabId),
+    /// Show a linter finding: tab, and the characters it is about.
+    ShowProblem(TabId, std::ops::Range<usize>),
     Scrolled(TabId, View),
     /// A mouse-wheel notch: scroll smoothly to this view.
     Wheel(TabId, View),
@@ -293,6 +297,8 @@ pub(crate) struct App {
     /// The grid last interacted with; the inspector follows it.
     pub focus: Option<TabId>,
     pub sql: SqlState,
+    /// What the linter finds in the open SQL editors.
+    pub lints: Lints,
     pub tools: ToolWindows,
     /// Island sizes, as saved.
     pub layout: project::Layout,
@@ -406,6 +412,7 @@ impl App {
             themes: Vec::new(),
             config: args.config,
             system_motion: None,
+            lints: Lints::default(),
             log: Vec::new(),
             notifications: Vec::new(),
             expanded_tables: HashSet::new(),
@@ -537,7 +544,7 @@ impl App {
 
     /// Number of warnings and errors (the Problems badge).
     pub(crate) fn problem_count(&self) -> usize {
-        self.log.iter().filter(|l| l.level != Level::Info).count()
+        self.log.iter().filter(|l| l.level != Level::Info).count() + self.lints.problems.len()
     }
 
     /// Reads every workspace dataset's schema in the background, so Search
@@ -719,6 +726,7 @@ impl App {
             Message::Watch(WatchEvent::Poll) | Message::CloseTab(_) | Message::Command(_)
         );
         let task = self.handle(message);
+        self.relint();
         match self.save_project(flush) {
             Some(save) => Task::batch([task, save]),
             None => task,
@@ -945,6 +953,7 @@ impl App {
                 self.close_tab(id);
                 Task::none()
             }
+            Message::ShowProblem(id, range) => self.show_problem(id, range),
             Message::Scrolled(id, view) => self.scrolled(id, view),
             Message::Wheel(id, view) => self.wheel(id, view),
             Message::Frame(now) => self.frame(now),
@@ -1215,6 +1224,7 @@ impl App {
             Command::DuplicateLine => self.edit_lines(LineEdit::Duplicate),
             Command::MoveLineUp => self.edit_lines(LineEdit::MoveUp),
             Command::MoveLineDown => self.edit_lines(LineEdit::MoveDown),
+            Command::ReformatCode => self.reformat(),
             Command::Undo => self.edit_lines(LineEdit::Undo),
             Command::Redo => self.edit_lines(LineEdit::Redo),
         }

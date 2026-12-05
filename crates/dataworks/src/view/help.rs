@@ -203,6 +203,7 @@ const GROUPS: [(&str, &[Command]); 4] = [
             Command::DuplicateLine,
             Command::MoveLineUp,
             Command::MoveLineDown,
+            Command::ReformatCode,
             Command::Undo,
             Command::Redo,
         ],

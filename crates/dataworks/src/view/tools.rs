@@ -1023,7 +1023,31 @@ fn problems(app: &App) -> El<'_> {
     if app.problem_count() == 0 {
         return empty_state(t, "No problems");
     }
-    let rows = app.log.iter().filter(|l| l.level != Level::Info).map(|l| {
+    // What the linter found, a click away from its code.
+    let code = app.lints.problems.iter().map(|p| {
+        let file = app
+            .tabs
+            .iter()
+            .find(|tab| tab.id == p.tab)
+            .map_or("", |tab| tab.title.as_str());
+        let place = format!("{file} {}:{}", p.line, p.column);
+        button(
+            row![
+                level_icon(t, Level::Warning),
+                fitted(p.message.clone(), TextSize::Body, t.text),
+                label(place, TextSize::Small, t.text_dim),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .height(26),
+        )
+        .padding([0.0, LIST_PAD])
+        .width(Length::Fill)
+        .style(style::ghost(t, false))
+        .on_press(Message::ShowProblem(p.tab, p.range.clone()))
+        .into()
+    });
+    let logged = app.log.iter().filter(|l| l.level != Level::Info).map(|l| {
         row![
             level_icon(t, l.level),
             label(&l.text, TextSize::Body, t.text)
@@ -1031,9 +1055,10 @@ fn problems(app: &App) -> El<'_> {
         .spacing(8)
         .align_y(Alignment::Center)
         .height(26)
+        .padding([0.0, LIST_PAD])
         .into()
     });
-    scrollable(column(rows).padding([0.0, INSET]))
+    scrollable(column(code.chain(logged)).padding([0.0, INSET - LIST_PAD]))
         .height(Length::Fill)
         .into()
 }

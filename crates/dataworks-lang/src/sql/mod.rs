@@ -7,6 +7,12 @@
 
 use std::ops::Range;
 
+pub mod format;
+pub mod lint;
+
+pub use format::format;
+pub use lint::{Finding, lint};
+
 /// What a token is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenKind {
