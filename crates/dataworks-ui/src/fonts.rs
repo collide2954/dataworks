@@ -19,7 +19,7 @@ pub const ALL: [&[u8]; 5] = [
 ];
 
 /// Interface text.
-pub const UI: Font = Font::with_name("Inter");
+pub const UI: Font = Font::with_name("DataWorks Inter");
 
 /// Emphasized interface text (labels, headers).
 pub const UI_MEDIUM: Font = Font {
@@ -34,7 +34,7 @@ pub const UI_SEMIBOLD: Font = Font {
 };
 
 /// Data and code.
-pub const MONO: Font = Font::with_name("JetBrains Mono");
+pub const MONO: Font = Font::with_name("DataWorks JetBrains Mono");
 
 /// Icon glyphs.
 pub const ICONS: Font = Font {
