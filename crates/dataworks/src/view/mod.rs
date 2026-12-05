@@ -420,13 +420,23 @@ mod tests {
     }
 
     fn render(a: &App) {
+        render_as(a, "");
+    }
+
+    /// Renders `a`, saving the picture as `name` in `$DW_SNAPSHOT_DIR` if
+    /// that is set (for reviewing states the command line cannot reach).
+    fn render_as(a: &App, name: &str) {
         let settings = iced::Settings {
             default_font: fonts::UI,
             fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
             ..iced::Settings::default()
         };
         let mut ui = Simulator::with_size(settings, iced::Size::new(1280.0, 800.0), view(a));
-        let _ok = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+        let snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+        if let Some(dir) = std::env::var_os("DW_SNAPSHOT_DIR").filter(|_| !name.is_empty()) {
+            snap.matches_image(std::path::PathBuf::from(dir).join(name))
+                .unwrap();
+        }
     }
 
     fn profile_all(a: &mut App, id: crate::app::TabId) {
@@ -535,7 +545,7 @@ mod tests {
         render(&a); // no column selected
         let _task = a.update(Message::SelectColumn(id, 1));
         clean(&mut a, CleanEvent::Start(Action::Convert));
-        render(&a); // types to convert to
+        render_as(&a, "clean-convert"); // types to convert to
         clean(
             &mut a,
             CleanEvent::Convert(dataworks_sql::recipe::Type::Text),
@@ -545,7 +555,7 @@ mod tests {
         clean(&mut a, CleanEvent::Start(Action::Split));
         clean(&mut a, CleanEvent::Input(1, "99".into()));
         clean(&mut a, CleanEvent::Submit);
-        render(&a); // a text column, a form with an error, steps
+        render_as(&a, "clean-form"); // a text column, a form with an error, steps
         let _task = a.update(Message::Filter(FilterEvent::Edit(
             id,
             FilterField::Condition,
@@ -553,7 +563,7 @@ mod tests {
         )));
         let _task = a.update(Message::Filter(FilterEvent::Apply(id)));
         finish(&mut a, id);
-        render(&a); // a failed query
+        render_as(&a, "clean-error"); // a failed query
         let _task = a.update(Message::CloseTab(id));
         render(&a); // no table
     }

@@ -13,6 +13,8 @@ use crate::app::{Action, App, CleanEvent, CleanForm, Entry, Message, TabId, Tabl
 
 /// Height of an action or step row.
 const ROW: f32 = 28.0;
+/// Side padding of a type button in the Convert form.
+const TYPE_PAD: f32 = 8.0;
 
 pub(super) fn clean(app: &App) -> El<'_> {
     let t = app.tokens;
@@ -135,17 +137,23 @@ fn form_view(t: Tokens, f: &CleanForm) -> El<'_> {
         let types = Type::ALL.iter().map(|&ty| {
             button(label(ty.label(), TextSize::Body, t.text))
                 .width(Length::Fill)
-                .padding([5.0, 10.0])
+                .padding([5.0, TYPE_PAD])
                 .style(style::ghost(t, false))
                 .on_press(Message::Clean(CleanEvent::Convert(ty)))
                 .into()
         });
         col = col.push(column(types).spacing(2));
-        col = col.push(label(
-            "Values that don't convert become empty.",
-            TextSize::Small,
-            t.text_faint,
-        ));
+        col = col.push(
+            container(label(
+                "Values that don't convert become empty.",
+                TextSize::Small,
+                t.text_faint,
+            ))
+            .padding(Padding {
+                left: TYPE_PAD,
+                ..Padding::ZERO
+            }),
+        );
         col = col.push(row![
             Space::new().width(Length::Fill),
             form_button(t, "Cancel", CleanEvent::Cancel, false)
@@ -178,9 +186,16 @@ fn form_view(t: Tokens, f: &CleanForm) -> El<'_> {
             .spacing(8),
         );
     }
+    // Values line up with the action's name: past the row's padding, its
+    // icon and the gap after it. Type buttons have their own padding.
+    let indent = 8.0 + 14.0 + 10.0;
     container(col)
         .padding(Padding {
-            left: 32.0,
+            left: if f.action == Action::Convert {
+                indent - TYPE_PAD
+            } else {
+                indent
+            },
             right: 0.0,
             top: 6.0,
             bottom: 10.0,
