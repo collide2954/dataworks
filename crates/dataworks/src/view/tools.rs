@@ -9,7 +9,7 @@ use iced::widget::{Space, button, column, container, row, scrollable, stack, too
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, tip};
-use crate::app::{App, EnvEvent, EnvJob, Level, Message, TabContent};
+use crate::app::{App, EnvEvent, EnvJob, Level, Message, RunEvent, RunStatus, TabContent};
 use crate::explorer::Node;
 use crate::keymap::Command;
 use crate::search::IndexedColumn;
@@ -31,6 +31,7 @@ pub(super) fn left_stripe(app: &App) -> El<'_> {
     let bottom = column![
         stripe_button(app, Tool::Console),
         stripe_button(app, Tool::Results),
+        stripe_button(app, Tool::Run),
         stripe_button(app, Tool::Problems),
         stripe_button(app, Tool::Terminal),
     ]
@@ -134,6 +135,7 @@ pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
         Tool::Packages => packages(app),
         Tool::Console => console(app),
         Tool::Results => results(app),
+        Tool::Run => run_view(app),
         Tool::Problems => problems(app),
         Tool::Terminal => empty_state(t, "No terminal sessions"),
         Tool::Inspector => inspector::inspector(app),
@@ -715,6 +717,74 @@ fn console(app: &App) -> El<'_> {
     .height(Length::Fill)
     .width(Length::Fill)
     .into()
+}
+
+/// The latest run: what ran and how it ended, Rerun and Stop, and its
+/// output, standard error in red.
+fn run_view(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let Some(run) = &app.run else {
+        return empty_state(t, "Run a Python file with Shift+F10 (⌃R on macOS)");
+    };
+    let name = run
+        .file
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let (status, color) = match &run.status {
+        RunStatus::Running => ("Running…".to_owned(), t.accent),
+        RunStatus::Exited(Some(0), took) => (
+            format!("Finished in {:.1} s", took.as_secs_f64()),
+            t.success,
+        ),
+        RunStatus::Exited(code, took) => (
+            match code {
+                Some(c) => format!("Exited with code {c} after {:.1} s", took.as_secs_f64()),
+                None => format!("Killed after {:.1} s", took.as_secs_f64()),
+            },
+            t.danger,
+        ),
+        RunStatus::Stopped => ("Stopped".to_owned(), t.warning),
+        RunStatus::Failed(e) => (e.clone(), t.danger),
+    };
+    let running = run.status == RunStatus::Running;
+    let action = |icon: Icon, color, message: Option<Message>| {
+        button(icon.view(13.0).color(color))
+            .padding(4)
+            .style(style::ghost(t, false))
+            .on_press_maybe(message)
+    };
+    let bar = row![
+        action(Icon::Play, t.success, Some(Message::Run(RunEvent::Rerun))),
+        action(
+            Icon::CircleX,
+            if running { t.danger } else { t.text_faint },
+            running.then_some(Message::Run(RunEvent::Stop))
+        ),
+        label(name, TextSize::Body, t.text),
+        label(status, TextSize::Small, color),
+    ]
+    .spacing(GAP)
+    .align_y(Alignment::Center)
+    .padding([0.0, INSET - 4.0]);
+    let lines = run.lines.iter().map(|l| {
+        label(
+            &l.text,
+            TextSize::Small,
+            if l.error { t.danger } else { t.text },
+        )
+        .font(fonts::MONO)
+        .into()
+    });
+    let output = scrollable(column(lines).spacing(2).padding(Padding {
+        left: INSET,
+        right: INSET,
+        top: 4.0,
+        bottom: 10.0,
+    }))
+    .anchor_bottom()
+    .height(Length::Fill)
+    .width(Length::Fill);
+    column![bar, output].spacing(4).into()
 }
 
 fn problems(app: &App) -> El<'_> {

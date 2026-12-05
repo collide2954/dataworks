@@ -9,7 +9,7 @@ use iced::widget::{Space, button, container, row, text, tooltip::Position};
 use iced::{Alignment, Border, Color, Length, Theme};
 
 use super::{El, TextSize, icon_button, interpreter, label, tip};
-use crate::app::{App, Message};
+use crate::app::{App, Language, Message, RunEvent, TabContent};
 use crate::keymap::Command;
 use crate::tools::Tool;
 
@@ -167,14 +167,27 @@ fn run_widget(app: &App) -> El<'_> {
         ],
         Some(Message::Command(Command::Tool(Tool::Packages))),
     );
-    // Run and Debug light up once language agents land (milestone 3).
+    let python = app.active_tab().is_some_and(
+        |tab| matches!(&tab.content, TabContent::Document(d) if d.language == Language::Python),
+    );
     let run = tip(
         t,
-        container(Icon::Play.view(15.0).color(t.text_faint)).center(30),
-        "Run",
-        None,
+        button(
+            container(
+                Icon::Play
+                    .view(15.0)
+                    .color(if python { t.success } else { t.text_faint }),
+            )
+            .center(22),
+        )
+        .padding(4)
+        .style(style::ghost(t, false))
+        .on_press_maybe(python.then_some(Message::Run(RunEvent::Start))),
+        "Run Current File",
+        app.keymap.shortcut(Command::Run),
         Position::Bottom,
     );
+    // Debug lights up once language agents land (milestone 3).
     let debug = tip(
         t,
         container(Icon::Bug.view(14.0).color(t.text_faint)).center(30),

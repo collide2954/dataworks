@@ -236,6 +236,8 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::Tool(tool) => tool.icon(),
         Command::HideAllTools => Icon::Maximize,
         Command::SaveAll => Icon::CircleCheck,
+        Command::Run => Icon::Play,
+        Command::Stop => Icon::CircleX,
         Command::CloseTab => Icon::Close,
         Command::NextTab => Icon::ChevronRight,
         Command::PreviousTab => Icon::ChevronDown,

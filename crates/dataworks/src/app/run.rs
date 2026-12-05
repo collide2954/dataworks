@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Running a Python file with the project's pixi environment, JetBrains
+//! style: Run (Shift+F10, ⌃R on macOS) starts the active file, its output
+//! streams into the Run tool window, and Stop (Ctrl+F2, ⌘F2) ends it.
+//! The process runs in the project folder with the environment activated
+//! the simple way: its folders first on `PATH`, and `CONDA_PREFIX` set.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use iced::Task;
+use iced::futures::SinkExt as _;
+use iced::task::Handle;
+use tokio::io::{AsyncBufReadExt as _, BufReader};
+
+use super::{App, Language, Level, Message, TabContent};
+use crate::tools::Tool;
+
+/// Lines kept per run; older ones are dropped.
+const MAX_LINES: usize = 10_000;
+
+/// One line of output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RunLine {
+    pub text: String,
+    /// Whether it came from standard error.
+    pub error: bool,
+}
+
+/// Where a run is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RunStatus {
+    Running,
+    /// Exited with this code (`None` when killed by a signal), after this
+    /// long.
+    Exited(Option<i32>, Duration),
+    Stopped,
+    /// Could not start.
+    Failed(String),
+}
+
+/// The latest run.
+#[derive(Debug)]
+pub(crate) struct Run {
+    /// The file run.
+    pub file: PathBuf,
+    pub lines: Vec<RunLine>,
+    pub status: RunStatus,
+    started: Instant,
+    /// Aborts the process (dropping it kills the child).
+    handle: Option<Handle>,
+}
+
+/// Run events.
+#[derive(Debug, Clone)]
+pub(crate) enum RunEvent {
+    /// Run the active Python file.
+    Start,
+    /// Run the last file again.
+    Rerun,
+    Stop,
+    Output(RunLine),
+    /// The process ended: its exit code, or why it could not start.
+    Exited(Result<Option<i32>, String>),
+}
+
+/// What to start: the interpreter, the script, where, and the environment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RunSpec {
+    pub python: PathBuf,
+    pub script: PathBuf,
+    pub dir: PathBuf,
+    pub prefix: PathBuf,
+}
+
+impl RunSpec {
+    /// Running `script` with the environment at `prefix`, in `dir`. Paths
+    /// are made absolute, since the process starts in another folder.
+    pub(crate) fn new(prefix: &Path, script: &Path, dir: &Path) -> Self {
+        let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+        let prefix = absolute(prefix);
+        Self {
+            python: python_in(&prefix),
+            script: absolute(script),
+            dir: absolute(dir),
+            prefix,
+        }
+    }
+
+    /// `PATH` with the environment's folders first.
+    fn path_var(&self) -> std::ffi::OsString {
+        let mut dirs = env_dirs(&self.prefix);
+        if let Some(path) = std::env::var_os("PATH") {
+            dirs.extend(std::env::split_paths(&path));
+        }
+        std::env::join_paths(dirs).unwrap_or_default()
+    }
+}
+
+/// The Python interpreter of the environment at `prefix`.
+pub(crate) fn python_in(prefix: &Path) -> PathBuf {
+    if cfg!(windows) {
+        prefix.join("python.exe")
+    } else {
+        prefix.join("bin").join("python")
+    }
+}
+
+/// The folders an activated environment puts first on `PATH`.
+fn env_dirs(prefix: &Path) -> Vec<PathBuf> {
+    if cfg!(windows) {
+        [
+            "",
+            "Library/mingw-w64/bin",
+            "Library/usr/bin",
+            "Library/bin",
+            "Scripts",
+            "bin",
+        ]
+        .iter()
+        .map(|d| prefix.join(d))
+        .collect()
+    } else {
+        vec![prefix.join("bin")]
+    }
+}
+
+/// Runs `spec`, calling `emit` for each line of output as it arrives, and
+/// returns the exit code.
+///
+/// # Errors
+///
+/// Fails when the interpreter cannot be started.
+pub(crate) async fn execute(
+    spec: &RunSpec,
+    mut emit: impl FnMut(RunLine),
+) -> Result<Option<i32>, String> {
+    let mut child = tokio::process::Command::new(&spec.python)
+        .arg(&spec.script)
+        .current_dir(&spec.dir)
+        .env("PATH", spec.path_var())
+        .env("CONDA_PREFIX", &spec.prefix)
+        .env("PYTHONUNBUFFERED", "1")
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("{}: {e}", spec.python.display()))?;
+    let mut out = child.stdout.take().map(|s| BufReader::new(s).lines());
+    let mut err = child.stderr.take().map(|s| BufReader::new(s).lines());
+    while out.is_some() || err.is_some() {
+        tokio::select! {
+            line = next(&mut out) => match line {
+                Some(text) => emit(RunLine { text, error: false }),
+                None => out = None,
+            },
+            line = next(&mut err) => match line {
+                Some(text) => emit(RunLine { text, error: true }),
+                None => err = None,
+            },
+        }
+    }
+    let status = child.wait().await.map_err(|e| e.to_string())?;
+    Ok(status.code())
+}
+
+/// The next line of a stream that may be closed; pends forever once it is,
+/// so `select!` waits on the other one.
+async fn next<R: tokio::io::AsyncBufRead + Unpin>(
+    lines: &mut Option<tokio::io::Lines<R>>,
+) -> Option<String> {
+    match lines {
+        Some(l) => l.next_line().await.ok().flatten(),
+        None => std::future::pending().await,
+    }
+}
+
+impl App {
+    pub(super) fn run_event(&mut self, event: RunEvent) -> Task<Message> {
+        match event {
+            RunEvent::Start => {
+                let file = self.active_tab().and_then(|t| match &t.content {
+                    TabContent::Document(d) if d.language == Language::Python => {
+                        Some(t.path.clone())
+                    }
+                    _ => None,
+                });
+                let Some(file) = file else {
+                    self.log(Level::Info, "Run: open a Python file to run it".to_owned());
+                    return Task::none();
+                };
+                self.start_run(file)
+            }
+            RunEvent::Rerun => match self.run.as_ref().map(|r| r.file.clone()) {
+                Some(file) => self.start_run(file),
+                None => Task::none(),
+            },
+            RunEvent::Stop => {
+                if let Some(run) = &mut self.run
+                    && run.status == RunStatus::Running
+                {
+                    if let Some(h) = run.handle.take() {
+                        h.abort();
+                    }
+                    run.status = RunStatus::Stopped;
+                }
+                Task::none()
+            }
+            RunEvent::Output(line) => {
+                if let Some(run) = &mut self.run {
+                    if run.lines.len() >= MAX_LINES {
+                        run.lines.drain(..MAX_LINES / 10);
+                    }
+                    run.lines.push(line);
+                }
+                Task::none()
+            }
+            RunEvent::Exited(result) => {
+                if let Some(run) = &mut self.run
+                    && run.status == RunStatus::Running
+                {
+                    run.handle = None;
+                    run.status = match result {
+                        Ok(code) => RunStatus::Exited(code, run.started.elapsed()),
+                        Err(e) => RunStatus::Failed(e),
+                    };
+                }
+                self.maybe_capture()
+            }
+        }
+    }
+
+    /// Runs `file` with the default environment, replacing the last run
+    /// (which is stopped if still going).
+    fn start_run(&mut self, file: PathBuf) -> Task<Message> {
+        let Some(root) = self.explorer.root.clone() else {
+            return Task::none();
+        };
+        let prefix = dataworks_env::prefix(&root, dataworks_env::DEFAULT_ENVIRONMENT);
+        let spec = RunSpec::new(&prefix, &file, &root);
+        if let Some(h) = self.run.as_mut().and_then(|r| r.handle.take()) {
+            h.abort();
+        }
+        self.tools.show(Tool::Run);
+        let missing = !spec.python.is_file();
+        self.run = Some(Run {
+            file,
+            lines: Vec::new(),
+            status: RunStatus::Running,
+            started: self.now,
+            handle: None,
+        });
+        if missing {
+            let why =
+                "No Python in the default environment: install it from the Packages tool window";
+            return self.run_event(RunEvent::Exited(Err(why.to_owned())));
+        }
+        let stream = iced::stream::channel(256, async move |mut out| {
+            let lines = out.clone();
+            let result = execute(&spec, move |line| {
+                // A full channel drops lines rather than stall the process.
+                let _dropped = lines.clone().try_send(RunEvent::Output(line));
+            })
+            .await;
+            let _closed = out.send(RunEvent::Exited(result)).await;
+        });
+        let (task, handle) = Task::run(stream, Message::Run).abortable();
+        if let Some(run) = &mut self.run {
+            run.handle = Some(handle.abort_on_drop());
+        }
+        task
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::app::tests::app;
+    use crate::args::Args;
+
+    #[test]
+    fn knows_the_interpreter() {
+        let p = Path::new("env");
+        let spec = RunSpec::new(p, Path::new("a.py"), Path::new("."));
+        assert!(spec.python.is_absolute(), "absolute: {:?}", spec.python);
+        assert!(spec.python.starts_with(&spec.prefix), "inside the prefix");
+        assert!(python_in(p).starts_with(p), "relative stays relative");
+        let path = spec.path_var();
+        let first = std::env::split_paths(&path).next().unwrap();
+        assert!(first.starts_with(&spec.prefix), "environment first on PATH");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn runs_scripts_and_streams_output() {
+        let Ok(system) = which("python3") else {
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let prefix = d.path().join("env");
+        fs::create_dir_all(prefix.join("bin")).unwrap();
+        std::os::unix::fs::symlink(system, prefix.join("bin/python")).unwrap();
+        let script = d.path().join("hello.py");
+        fs::write(
+            &script,
+            "import os, sys\nprint('hello')\nprint('oops', file=sys.stderr)\n\
+             print(os.environ['CONDA_PREFIX'])\nsys.exit(3)\n",
+        )
+        .unwrap();
+        let spec = RunSpec::new(&prefix, &script, d.path());
+        let mut lines = Vec::new();
+        let code = execute(&spec, |l| lines.push(l)).await.unwrap();
+        assert_eq!(code, Some(3), "exit code");
+        assert!(
+            lines.contains(&RunLine {
+                text: "hello".into(),
+                error: false
+            }),
+            "stdout: {lines:?}"
+        );
+        assert!(
+            lines.contains(&RunLine {
+                text: "oops".into(),
+                error: true
+            }),
+            "stderr"
+        );
+        assert!(
+            lines.iter().any(|l| l.text == prefix.to_string_lossy()),
+            "activated"
+        );
+        let missing = RunSpec::new(&d.path().join("none"), &script, d.path());
+        assert!(execute(&missing, |_| {}).await.is_err(), "no interpreter");
+    }
+
+    #[cfg(unix)]
+    fn which(name: &str) -> Result<PathBuf, ()> {
+        std::env::split_paths(&std::env::var_os("PATH").ok_or(())?)
+            .map(|d| d.join(name))
+            .find(|p| p.is_file())
+            .ok_or(())
+    }
+
+    #[test]
+    fn run_events_update_the_run() {
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("a.py");
+        fs::write(&script, "print(1)\n").unwrap();
+        fs::write(d.path().join("notes.md"), "# hi\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Run(RunEvent::Start));
+        assert!(a.run.is_none(), "nothing open");
+        let _task = a.update(Message::Run(RunEvent::Rerun));
+        assert!(a.run.is_none(), "nothing to rerun");
+
+        let _task = a.update(Message::Open(d.path().join("notes.md")));
+        let id = a.active.unwrap();
+        let text = super::super::load(&d.path().join("notes.md"));
+        let _task = a.update(Message::Opened(id, text));
+        let _task = a.update(Message::Run(RunEvent::Start));
+        assert!(a.run.is_none(), "not Python");
+        assert!(a.log.last().unwrap().text.contains("Python file"), "hint");
+
+        let _task = a.update(Message::Open(script.clone()));
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Opened(id, super::super::load(&script)));
+        let _task = a.update(Message::Run(RunEvent::Start));
+        let run = a.run.as_ref().unwrap();
+        assert!(a.tools.is_open(Tool::Run), "Run tool window shown");
+        assert!(
+            matches!(&run.status, RunStatus::Failed(e) if e.contains("install")),
+            "no environment yet: {:?}",
+            run.status
+        );
+
+        // Simulate a running process.
+        a.run.as_mut().unwrap().status = RunStatus::Running;
+        for i in 0..MAX_LINES + 5 {
+            let _task = a.update(Message::Run(RunEvent::Output(RunLine {
+                text: i.to_string(),
+                error: false,
+            })));
+        }
+        let lines = &a.run.as_ref().unwrap().lines;
+        assert!(lines.len() <= MAX_LINES, "bounded");
+        assert_eq!(
+            lines.last().unwrap().text,
+            (MAX_LINES + 4).to_string(),
+            "newest kept"
+        );
+        let _task = a.update(Message::Run(RunEvent::Stop));
+        assert_eq!(
+            a.run.as_ref().unwrap().status,
+            RunStatus::Stopped,
+            "stopped"
+        );
+        let _task = a.update(Message::Run(RunEvent::Exited(Ok(Some(0)))));
+        assert_eq!(
+            a.run.as_ref().unwrap().status,
+            RunStatus::Stopped,
+            "a stopped run stays stopped"
+        );
+        a.run.as_mut().unwrap().status = RunStatus::Running;
+        let _task = a.update(Message::Run(RunEvent::Exited(Ok(Some(0)))));
+        assert!(
+            matches!(
+                a.run.as_ref().unwrap().status,
+                RunStatus::Exited(Some(0), _)
+            ),
+            "exited"
+        );
+        let _task = a.update(Message::Run(RunEvent::Rerun));
+        assert_eq!(a.run.as_ref().unwrap().file, script, "same file again");
+    }
+
+    #[test]
+    fn run_flag_starts_the_first_file() {
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("a.py");
+        fs::write(&script, "print(1)\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            open: vec![script.clone()],
+            run: true,
+            ..Args::default()
+        });
+        assert!(a.run.is_none(), "waits for the file");
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Opened(id, super::super::load(&script)));
+        assert_eq!(a.run.as_ref().unwrap().file, script, "started");
+    }
+}

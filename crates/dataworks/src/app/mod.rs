@@ -4,6 +4,7 @@
 mod document;
 mod env;
 mod filter;
+mod run;
 mod settings;
 mod sql;
 mod watch;
@@ -41,6 +42,7 @@ use dataworks_sql::names::is_database;
 pub(crate) use document::{Document, Language};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use filter::{FilterEvent, FilterField};
+pub(crate) use run::{Run, RunEvent, RunStatus};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
 };
@@ -229,6 +231,8 @@ pub(crate) enum Message {
     Watch(WatchEvent),
     /// pixi environments.
     Env(EnvEvent),
+    /// Running a Python file.
+    Run(RunEvent),
 }
 
 /// The whole application state.
@@ -247,6 +251,8 @@ pub(crate) struct App {
     pub env: Option<Result<EnvInfo, String>>,
     /// The running solve or install, one at a time.
     pub env_job: Option<EnvJob>,
+    /// The latest run of a Python file.
+    pub run: Option<Run>,
     pub branch: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: Option<TabId>,
@@ -295,6 +301,8 @@ pub(crate) struct App {
     indexing: bool,
     next_id: TabId,
     pending_select: Option<usize>,
+    /// `--run`: the run to start once the first file opens.
+    pending_run: Option<RunEvent>,
     /// Documents closed with edits not yet written.
     closed_documents: Vec<(PathBuf, String)>,
     /// A `--where` clause for the first table, applied once DuckDB is ready.
@@ -320,6 +328,7 @@ impl App {
             pixi: root.as_deref().and_then(PixiManifest::load),
             env: None,
             env_job: None,
+            run: None,
             branch: root.as_deref().and_then(workspace::git_branch),
             explorer,
             files,
@@ -361,6 +370,7 @@ impl App {
             next_id: 0,
             pending_select: args.select_column,
             closed_documents: Vec::new(),
+            pending_run: args.run.then_some(RunEvent::Start),
             pending_filter: args.filter,
             screenshot: args.screenshot,
         };
@@ -875,6 +885,7 @@ impl App {
             Message::Watch(event) => self.watch_event(event),
             Message::Env(event) => self.env_event(event),
             Message::Edit(id, action) => self.edit(id, action),
+            Message::Run(event) => self.run_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)
@@ -1075,6 +1086,8 @@ impl App {
             Command::CloseProject => self.close_project(),
             // Every command writes pending text; Save All asks for just that.
             Command::SaveAll => Task::none(),
+            Command::Run => self.run_event(RunEvent::Start),
+            Command::Stop => self.run_event(RunEvent::Stop),
         }
     }
 
@@ -1201,7 +1214,11 @@ impl App {
             Some(col) if is_table => self.select_column(id, col),
             _ => {
                 let filter = self.filter_when_ready();
-                Task::batch([filter, self.maybe_capture()])
+                let run = match self.pending_run.take() {
+                    Some(start) => self.run_event(start),
+                    None => Task::none(),
+                };
+                Task::batch([filter, run, self.maybe_capture()])
             }
         }
     }
@@ -1365,6 +1382,10 @@ impl App {
             || self.pending_filter.is_some()
             || self.tables().any(|t| t.filter.running)
             || self.indexing
+            || self
+                .run
+                .as_ref()
+                .is_some_and(|r| r.status == RunStatus::Running)
             || self.sql.is_waiting()
             || self
                 .results

@@ -22,6 +22,7 @@ pub(crate) enum Tool {
     Packages,
     Console,
     Results,
+    Run,
     Problems,
     Terminal,
     Inspector,
@@ -30,12 +31,13 @@ pub(crate) enum Tool {
 
 impl Tool {
     /// Every tool window, in stripe order.
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Project,
         Self::Database,
         Self::Packages,
         Self::Console,
         Self::Results,
+        Self::Run,
         Self::Problems,
         Self::Terminal,
         Self::Inspector,
@@ -46,7 +48,9 @@ impl Tool {
     pub(crate) const fn side(self) -> Side {
         match self {
             Self::Project | Self::Database | Self::Packages => Side::Left,
-            Self::Console | Self::Results | Self::Problems | Self::Terminal => Side::Bottom,
+            Self::Console | Self::Results | Self::Run | Self::Problems | Self::Terminal => {
+                Side::Bottom
+            }
             Self::Inspector | Self::Notifications => Side::Right,
         }
     }
@@ -59,6 +63,7 @@ impl Tool {
             Self::Packages => "packages",
             Self::Console => "console",
             Self::Results => "results",
+            Self::Run => "run",
             Self::Problems => "problems",
             Self::Terminal => "terminal",
             Self::Inspector => "inspector",
@@ -79,6 +84,7 @@ impl Tool {
             Self::Packages => "Packages",
             Self::Console => "Console",
             Self::Results => "Results",
+            Self::Run => "Run",
             Self::Problems => "Problems",
             Self::Terminal => "Terminal",
             Self::Inspector => "Column Inspector",
@@ -94,6 +100,7 @@ impl Tool {
             Self::Packages => Icon::Package,
             Self::Console => Icon::SquareTerminal,
             Self::Results => Icon::Table,
+            Self::Run => Icon::Play,
             Self::Problems => Icon::AlertTriangle,
             Self::Terminal => Icon::Terminal,
             Self::Inspector => Icon::ChartColumn,
@@ -187,7 +194,7 @@ mod tests {
         }
         let on = |side| Tool::ALL.iter().filter(|t| t.side() == side).count();
         assert_eq!(on(Side::Left), 3, "left stripe");
-        assert_eq!(on(Side::Bottom), 4, "bottom group");
+        assert_eq!(on(Side::Bottom), 5, "bottom group");
         assert_eq!(on(Side::Right), 2, "right stripe");
     }
 

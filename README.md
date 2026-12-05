@@ -43,6 +43,9 @@
   with highlighting, and save themselves the JetBrains way: no Save prompt.
   Changes are written within seconds, when the tab closes, or at once with
   Ctrl+S (⌘S). A file changed on disk reloads unless you have unwritten edits.
+- **Run with the project's environment.** Shift+F10 (⌃R on macOS) runs the open
+  Python file with the pixi environment's interpreter, in the project folder.
+  Output streams into the Run tool window, with errors in red. Ctrl+F2 (⌘F2) stops it.
 - **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace.
   The Packages tool window shows what `pixi.lock` pins and what is installed. It
   solves `pixi.toml` into `pixi.lock` and installs the environment exactly as
