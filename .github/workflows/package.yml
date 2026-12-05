@@ -52,7 +52,7 @@ jobs:
     env:
       DATAWORKS_COMMIT: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Add the cross-compilation target
         if: matrix.target
         run: rustup target add ${{ matrix.target }}
