@@ -55,11 +55,12 @@ after WHERE or ORDER BY above any grid to filter or sort it with DuckDB.
 ### SQL
 
 A SQL console (Ctrl+Shift+F10, or ⇧⌘F10 on macOS) can query every file in the
-project by name: `trips.parquet` is the view `trips`. DuckDB and SQLite databases
-in the project are attached as well (`warehouse.duckdb` becomes
-`warehouse.<table>`). Ctrl+Enter runs the statement at the caret, and the result
-opens in the Results window, where it can be charted, exported to CSV or Parquet,
-or copied into a spreadsheet. Completion covers tables, columns and aliases.
+project by name: `trips.parquet` is the view `trips`. DuckDB database files in the
+project are attached as well (`warehouse.duckdb` becomes `warehouse.<table>`).
+Ctrl+Enter runs the statement at the caret, and the result opens in the Results
+window. From there it can be exported to CSV or Parquet or copied into a
+spreadsheet, and a small grouped result (a text column and a number, up to 50
+rows) can be shown as a bar chart. Completion covers tables, columns and aliases.
 
 ### Editor
 
@@ -141,7 +142,8 @@ Tokens: `bg_canvas`, `bg_base`, `bg_panel`, `bg_raised`, `bg_hover`, `bg_stripe`
 ## Formats
 
 CSV, TSV, Parquet, Arrow IPC (Feather), JSON, NDJSON, Excel and ODS open as
-tables. DuckDB and SQLite database files are attached to the SQL consoles.
+tables. DuckDB database files are attached to the SQL consoles; SQLite is not
+supported yet.
 
 ## Build from source
 

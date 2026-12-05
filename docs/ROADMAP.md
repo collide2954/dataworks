@@ -6,7 +6,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Workspace, strict lint/coverage/mutation/visual gates, CI on Windows, macOS and Linux
 - [x] Design system: dark-first tokens (WCAG-checked), Inter, JetBrains Mono, Lucide icons
 - [x] JetBrains Islands layout: main toolbar (project, branch, run widgets), tool-window stripes, rounded islands
-- [x] Tool windows: Project, Database, Packages, Console, Problems, Terminal, Column Inspector, Notifications
+- [x] Tool windows: Project, Database, Packages, Console, Problems, Column Inspector, Notifications (and an empty Terminal placeholder)
 - [x] Search Everywhere (Double Shift) over files, every dataset's columns, and actions; JetBrains default keymap
 - [x] Idiomatic custom title bars: macOS traffic lights, Windows 11 captions, Linux CSD with GNOME button layout
 - [x] Virtualized GPU data grid (f64 scroll math, placeholder rows, scrollbar drag, smooth wheel scrolling)
@@ -55,6 +55,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [ ] Python agent (executes code and reports live objects) installed into the pixi env
 - [ ] Rust-side language intelligence: completion and diagnostics from tree-sitter analysis + live runtime state
 - [ ] Console, variable explorer, rich display (PNG/SVG plots)
+- [ ] Terminal tool window (a shell in the project folder with the pixi environment active)
 - [ ] Notebooks as `# %%` / `-- %%` cells in plain `.py` / `.sql` files; outputs cached in `.dataworks/`
 - [ ] R agent
 - [ ] Remote data through DuckDB: S3, GCS, HTTP(S), Postgres; credentials in the OS keychain

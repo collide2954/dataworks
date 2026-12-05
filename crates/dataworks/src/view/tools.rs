@@ -145,7 +145,7 @@ pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
         Tool::Results => results(app),
         Tool::Run => run_view(app),
         Tool::Problems => problems(app),
-        Tool::Terminal => empty_state(t, "No terminal sessions"),
+        Tool::Terminal => empty_state(t, "There is no built-in terminal yet"),
         Tool::Inspector => inspector::inspector(app),
         Tool::Notifications => notifications(app),
     };
