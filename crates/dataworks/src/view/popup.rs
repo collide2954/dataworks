@@ -272,6 +272,7 @@ fn result_row<'a>(app: &'a App, t: Tokens, hit: &Hit, index: usize, selected: bo
     let content = row![
         icon.view(14.0).color(color),
         label(hit.title.clone(), TextSize::Body, t.text),
+        label(hit.note.clone(), TextSize::Small, t.text_faint),
         Space::new().width(Length::Fill),
         label(trailing, TextSize::Body, t.text_faint),
     ]

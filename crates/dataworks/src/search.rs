@@ -75,6 +75,9 @@ pub(crate) enum Target {
 pub(crate) struct Hit {
     pub target: Target,
     pub title: String,
+    /// Shown faintly right after the title, e.g. a column's type.
+    pub note: String,
+    /// Shown at the right end of the row, e.g. where it is.
     pub detail: String,
     pub section: Scope,
     pub kind: Option<ColumnKind>,
@@ -182,6 +185,7 @@ pub(crate) fn search(query: &str, scope: Scope, corpus: Corpus<'_>) -> Vec<Hit> 
                 .map(|f| Hit {
                     target: Target::File(f.path.clone()),
                     title: f.name.clone(),
+                    note: String::new(),
                     detail: f.relative.clone(),
                     section: Scope::Files,
                     kind: None,
@@ -198,7 +202,8 @@ pub(crate) fn search(query: &str, scope: Scope, corpus: Corpus<'_>) -> Vec<Hit> 
                         index: c.index,
                     },
                     title: c.name.clone(),
-                    detail: format!("{}  {}", c.dtype, c.file),
+                    note: c.dtype.clone(),
+                    detail: c.file.clone(),
                     section: Scope::Columns,
                     kind: Some(c.kind),
                 }),
@@ -211,6 +216,7 @@ pub(crate) fn search(query: &str, scope: Scope, corpus: Corpus<'_>) -> Vec<Hit> 
                 .map(|a| Hit {
                     target: Target::Action(*a),
                     title: a.label().to_owned(),
+                    note: String::new(),
                     detail: String::new(),
                     section: Scope::Actions,
                     kind: None,
@@ -300,7 +306,8 @@ mod tests {
             "column target"
         );
         assert_eq!(all[1].kind, Some(ColumnKind::Float), "column kind");
-        assert_eq!(all[1].detail, "f64  trips.parquet", "column detail");
+        assert_eq!(all[1].note, "f64", "column type");
+        assert_eq!(all[1].detail, "trips.parquet", "column file");
         assert_eq!(all[2].target, Target::Action(Command::FindAction), "action");
 
         let only = search("usd", Scope::Columns, c);
