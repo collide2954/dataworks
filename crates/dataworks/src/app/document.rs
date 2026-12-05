@@ -65,6 +65,21 @@ impl Document {
         (at.line + 1, column + 1)
     }
 
+    /// What the status bar says after the cursor position: the selection's
+    /// size, JetBrains style ("12 chars, 1 line break"), if any.
+    pub(crate) fn selection_summary(&self) -> Option<String> {
+        let text = self.editor.selection().filter(|s| !s.is_empty())?;
+        let chars = text.chars().count();
+        let breaks = text.matches('\n').count();
+        let plural =
+            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let mut out = plural(chars, "char", "chars");
+        if breaks > 0 {
+            out = format!("{out}, {}", plural(breaks, "line break", "line breaks"));
+        }
+        Some(out)
+    }
+
     /// The index of 1-based `line`, clamped to the text.
     fn line_index(&self, line: usize) -> usize {
         line.saturating_sub(1)

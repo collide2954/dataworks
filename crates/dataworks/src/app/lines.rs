@@ -313,6 +313,11 @@ mod tests {
             position: at(2, 0),
             selection: Some(at(0, 2)),
         });
+        assert_eq!(
+            doc(&mut a).selection_summary().as_deref(),
+            Some("12 chars, 2 line breaks"),
+            "the status bar's selection size"
+        );
         let _task = a.update(Message::Command(Command::CommentLine));
         assert_eq!(text(&a), "# # x = 1\n# y = 2\nz = 3\n", "selected lines");
         assert_eq!(
@@ -399,5 +404,24 @@ mod tests {
         assert_eq!(text(&a), "a\n", "unchanged");
         let _task = a.update(Message::Command(Command::DuplicateLine));
         assert_eq!(text(&a), "a\na\n", "duplicated");
+        assert_eq!(doc(&mut a).selection_summary(), None, "no selection");
+        doc(&mut a).place(Cursor {
+            position: at(0, 1),
+            selection: Some(at(0, 0)),
+        });
+        assert_eq!(
+            doc(&mut a).selection_summary().as_deref(),
+            Some("1 char"),
+            "singular"
+        );
+        doc(&mut a).place(Cursor {
+            position: at(1, 0),
+            selection: Some(at(0, 1)),
+        });
+        assert_eq!(
+            doc(&mut a).selection_summary().as_deref(),
+            Some("1 char, 1 line break"),
+            "a line break alone"
+        );
     }
 }

@@ -215,14 +215,14 @@ fn status_bar(app: &App) -> El<'_> {
                 Language::Plain => "Text",
             };
             let (line, column) = doc.position();
-            let position = button(label(
-                format!("{line}:{column}"),
-                TextSize::Small,
-                t.text_dim,
-            ))
-            .padding([1, 4])
-            .style(style::ghost(t, false))
-            .on_press(Message::GoTo(crate::app::GoToEvent::Open));
+            let at = match doc.selection_summary() {
+                Some(size) => format!("{line}:{column} ({size})"),
+                None => format!("{line}:{column}"),
+            };
+            let position = button(label(at, TextSize::Small, t.text_dim))
+                .padding([1, 4])
+                .style(style::ghost(t, false))
+                .on_press(Message::GoTo(crate::app::GoToEvent::Open));
             right = right.push(tip(
                 t,
                 position,
