@@ -337,7 +337,7 @@ fn about(app: &App) -> El<'_> {
         .spacing(18),
         Space::new().height(10),
         label(
-            "Apache License 2.0. Built with Rust, iced, DuckDB, Polars and tree-sitter.",
+            "Apache License 2.0. Built with Rust, iced, DuckDB and Polars.",
             TextSize::Small,
             t.text_faint
         )

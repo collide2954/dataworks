@@ -5,7 +5,8 @@
 //!
 //! * [`Editor`]: text in a rope (100 MB files edit as fast as small
 //!   ones), any number of selections, undo grouped the way people type,
-//!   folding, and syntax highlighting with tree-sitter.
+//!   folding, and syntax highlighting with the line lexers of
+//!   `dataworks-lang`.
 //! * [`Action`]: everything that changes an editor. The view turns input
 //!   into actions; the editor applies them.
 //! * [`View`]: the scroll position and size the view reports, so motions

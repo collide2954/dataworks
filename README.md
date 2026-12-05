@@ -74,9 +74,10 @@ rows) can be shown as a bar chart. Completion covers tables, columns and aliases
 ### Editor
 
 Python, SQL and other text files open in DataWorks's own editor, which uses a
-rope buffer and tree-sitter and lays out only the visible lines. A 100 MB file
-opens in about 50 ms. It has multiple carets, folding, find and replace, and the
-JetBrains editing keys. Files are saved automatically, as in JetBrains IDEs.
+rope buffer and its own Python and SQL lexers, and lays out only the visible
+lines. A 100 MB file opens in about 50 ms. It has multiple carets, folding,
+find and replace, and the JetBrains editing keys. Files are saved
+automatically, as in JetBrains IDEs.
 
 ### Running code
 
@@ -113,7 +114,7 @@ columns and actions. Settings (Ctrl+Alt+S, or ⌘, on macOS) are written to a
 
 ![The Clean window: actions on the selected column and the steps that make one SQL query](docs/screenshots/clean.png)
 
-![A Python file in the editor: tree-sitter highlighting, line numbers and the current line](docs/screenshots/python-editor.png)
+![A Python file in the editor: highlighting, line numbers and the current line](docs/screenshots/python-editor.png)
 
 ![Folding and multiple carets in the editor widget](docs/screenshots/editor-folds-carets.png)
 

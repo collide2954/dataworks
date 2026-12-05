@@ -12,6 +12,7 @@ publish.workspace = true
 
 [dependencies]
 dataworks-data.workspace = true
+dataworks-lang.workspace = true
 duckdb.workspace = true
 thiserror.workspace = true
 

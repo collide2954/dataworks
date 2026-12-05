@@ -6,8 +6,8 @@
 //! * [`Engine`]: an in-memory database where every workspace dataset is a
 //!   view named after its file (`trips.parquet` → `trips`). Query results are
 //!   written to Parquet so the grid pages through them lazily.
-//! * [`lex`]: a forgiving SQL lexer shared by statement splitting and the
-//!   editor's highlighting.
+//! * [`lex`]: the SQL lexer from `dataworks-lang`, shared by statement
+//!   splitting, completion and the editor's highlighting.
 //! * [`names`]: view names for files, and SQL quoting.
 //! * [`complete`]: context-aware completion of tables, columns and keywords.
 //! * [`recipe`]: cleaning steps compiled to one readable query.
@@ -17,7 +17,7 @@
 
 pub mod complete;
 mod engine;
-pub mod lex;
+pub use dataworks_lang::sql as lex;
 pub mod names;
 pub mod recipe;
 

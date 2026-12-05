@@ -11,13 +11,10 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+dataworks-lang.workspace = true
 ropey.workspace = true
 unicode-width.workspace = true
 unicode-segmentation.workspace = true
-tree-sitter.workspace = true
-tree-sitter-python.workspace = true
-tree-sitter-sequel.workspace = true
-streaming-iterator.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

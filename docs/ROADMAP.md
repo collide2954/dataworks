@@ -37,7 +37,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Run the current Python file with the default environment (Shift+F10), output streamed to a Run tool window, Stop
 - [x] pixi tasks: listed in the Packages tool window and run with their `depends-on` tasks, in the system shell (pixi's `deno_task_shell` syntax is not emulated)
 - [x] Editor actions: Find/Replace (Replace All is one undo step), Go to Line:Column, comment, duplicate and move lines, undo/redo, traceback links from Run output
-- [x] Custom editor, phase 1: `dataworks-editor` (rope buffer, multi-cursor selections, grouped undo, indentation folding, incremental tree-sitter highlighting of the lines on screen) and its iced widget in `dataworks-ui` (gutter with line numbers and fold markers, current line, blinking carets, mouse and wheel, clipboard, IME, JetBrains editing keys); documents and SQL consoles both use it
+- [x] Custom editor, phase 1: `dataworks-editor` (rope buffer, multi-cursor selections, grouped undo, indentation folding, highlighting of the lines on screen (tree-sitter in phase 1, our own lexers since M3)) and its iced widget in `dataworks-ui` (gutter with line numbers and fold markers, current line, blinking carets, mouse and wheel, clipboard, IME, JetBrains editing keys); documents and SQL consoles both use it
 - [x] Editor budgets: a 100 MB, 1M-line file opens in ~50 ms and a keystroke takes < 1 ms; big files parse in slices of a few ms per frame, so typing never waits for highlighting
 - [ ] Editor: word wrap, Find in the widget's selection, bracket matching, rectangular selection
 - [x] First alpha: installers for Windows (per-user NSIS, zip), macOS (dmg, Apple silicon and Intel) and Linux (deb, tar.gz; x64 and ARM64) built by `cargo xtask package`, published nightly and on `v*` tags
@@ -56,7 +56,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 
 - [x] Point-and-click cleaning: column actions (rename, convert, fill empty values, trim, replace, split, remove empty rows, remove a column, remove duplicate rows) recorded as steps you can turn off and delete, saved per file in `.dataworks/`; the steps compile to one readable DuckDB query (a CTE per step) that opens as a SQL console
 - [ ] Cleaning, next: reorder steps, a column's actions from its header's context menu, save the query as a pixi task
-- [ ] Our own incremental lexers for Python and SQL replace tree-sitter for highlighting and folding, within the same editor budgets
+- [x] Our own incremental lexers for Python and SQL replace tree-sitter for highlighting and folding, within the same editor budgets
 - [ ] Our own SQL parser in Rust: format SQL (Ctrl+Alt+L) and lint it (`SELECT *`, joins that multiply rows, unused CTEs, `= NULL`), with findings in Problems
 - [ ] Hover previews, on by default with a setting to turn them off: data files in the Project tree (rows, columns and types, first rows), editor tabs (path, saved state, filter and sort), tables and columns in SQL (type, stats, histogram), cut-off grid cells (full value, JSON pretty-printed) and column headers (summary)
 - [ ] Data overview page per table: a card per column, a map of missing values, correlations

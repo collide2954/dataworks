@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The editor: text in a rope, selections, undo, folds and syntax, changed
 //! only through [`Action`]s so that every edit is undoable and keeps the
-//! folds and the syntax tree in step.
+//! folds and the line states in step.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -170,7 +170,7 @@ pub struct Editor {
 }
 
 impl Clone for Editor {
-    /// A copy of the editor; its syntax tree is parsed again.
+    /// A copy of the editor; its line states are lexed again.
     fn clone(&self) -> Self {
         Self {
             rope: self.rope.clone(),
@@ -432,8 +432,8 @@ impl Editor {
         self.revision != revision
     }
 
-    /// Whether the syntax tree is behind the text: highlights come from
-    /// the last tree until a parse finishes.
+    /// Whether the line states are behind the text: lines the pass has
+    /// not reached are highlighted from their states before the edit.
     #[must_use]
     pub fn is_parsing(&self) -> bool {
         self.syntax.as_ref().is_some_and(Syntax::is_parsing)
@@ -524,7 +524,7 @@ impl Editor {
         true
     }
 
-    /// Makes one change to the text, keeping the syntax tree and the folds
+    /// Makes one change to the text, keeping the line states and the folds
     /// in step.
     fn apply_change(&mut self, change: &Change) {
         if let Some(syntax) = &mut self.syntax {

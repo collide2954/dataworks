@@ -8,12 +8,15 @@
         dataworks-ui   dataworks-data  dataworks-sql  dataworks-env  dataworks-protocol  dataworks-platform
      tokens, fonts,    Polars engine   DuckDB, views, pixi.lock,     DWP messages     OS chrome conventions,
      icons, title bar, paging,         attached DBs,  prefixes,      sans-IO framing  native dialogs
-     grid, charts,     profiles        SQL lexer      solve, install                  (only crate allowed FFI)
+     grid, charts,     profiles        recipes        solve, install                  (only crate allowed FFI)
      code editor widget
-               │
-        dataworks-editor
-     rope, selections, undo,
-     folds, tree-sitter
+               │                              │
+        dataworks-editor                      │
+     rope, selections, undo,                  │
+     folds, line states                       │
+               └──────────── dataworks-lang ──┘
+                     Python and SQL lexers,
+                     line highlighting
 ```
 
 ## Principles
