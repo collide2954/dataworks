@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "dataworks-env"
+description = "DataWorks environments: pixi workspaces read, compared and installed in-process with rattler."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+rattler_conda_types.workspace = true
+rattler_lock.workspace = true
+rattler.workspace = true
+rattler_cache.workspace = true
+# See the workspace manifest: only here to align a feature.
+simd-json.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rattler_package_streaming.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

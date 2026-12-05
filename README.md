@@ -11,8 +11,9 @@
 
 </div>
 
-> **Status: early development (milestone 2).** The data explorer and DuckDB SQL
-> consoles work today; pixi environments and the editor are next. See the
+> **Status: early development (milestone 2).** The data explorer, DuckDB SQL
+> consoles and installing pixi environments from `pixi.lock` work today; solving
+> environments and the editor are next. See the
 > [roadmap](docs/ROADMAP.md).
 
 ## Why DataWorks
@@ -31,13 +32,17 @@
   runs in-process, and results open as tabs in the bottom island with the same grid
   and inspector, however many rows they hold. Completion knows your tables,
   columns and aliases. Every grid has a WHERE / ORDER BY bar, as in DataGrip,
-  and header arrows sort a column.
+  and header arrows sort a column. DuckDB database files in the project are
+  attached too (`warehouse.duckdb` → `warehouse.<table>`), and everything
+  refreshes when files change on disk.
 - **Yours to tune.** Settings (Ctrl+Alt+S, ⌘, on macOS) preview changes live and
   save to a hand-editable `settings.toml`. Dark, Light and two high-contrast themes
   are built in; add your own as small TOML files (below). Motion follows the OS's
   reduce-motion preference unless you choose otherwise.
-- **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace
-  (coming in M2: environments managed in-process via `rattler`).
+- **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace.
+  The Packages tool window shows what `pixi.lock` pins and what is installed, and
+  installs the environment exactly as locked, in-process with `rattler`, sharing
+  pixi's package cache.
 - **Its own engine protocol.** No LSP and no Jupyter. Language agents speak the
   [DataWorks Engine Protocol](docs/protocol.md) (MessagePack control, Arrow IPC data),
   and language intelligence is computed in Rust.

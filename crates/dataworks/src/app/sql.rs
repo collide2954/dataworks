@@ -972,8 +972,7 @@ mod tests {
             .unwrap()
             .completion
             .as_ref()
-            .map(|s| s.items.iter().map(|i| i.label.clone()).collect())
-            .unwrap_or_default()
+            .map_or_default(|s| s.items.iter().map(|i| i.label.clone()).collect())
     }
 
     fn text(a: &mut App, id: TabId) -> String {

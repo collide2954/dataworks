@@ -140,6 +140,14 @@ impl App {
                 })
             })
             .collect();
+        let pixi = |p: &std::path::PathBuf| {
+            p.parent() == self.explorer.root.as_deref()
+                && p.file_name()
+                    .is_some_and(|n| n == "pixi.toml" || n == dataworks_env::LOCK_FILE)
+        };
+        if changed.iter().chain(&removed).any(pixi) {
+            tasks.push(self.reload_pixi());
+        }
         let is_data = |p: &std::path::PathBuf| {
             dataworks_data::Format::from_path(p).is_some() || is_database(p)
         };

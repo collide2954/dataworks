@@ -9,7 +9,7 @@ use iced::widget::{Space, button, column, container, row, scrollable, stack, too
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, tip};
-use crate::app::{App, Level, Message, TabContent};
+use crate::app::{App, EnvEvent, Level, Message, TabContent};
 use crate::explorer::Node;
 use crate::keymap::Command;
 use crate::search::IndexedColumn;
@@ -371,11 +371,159 @@ fn packages(app: &App) -> El<'_> {
     match &app.pixi {
         None => empty_state(t, "No pixi.toml in this project"),
         Some(Err(e)) => empty_state(t, format!("Cannot read pixi.toml: {e}")),
-        Some(Ok(m)) => manifest_view(t, m),
+        Some(Ok(m)) => manifest_view(app, m),
     }
 }
 
-fn manifest_view(t: Tokens, m: &PixiManifest) -> El<'_> {
+/// The default environment's state against `pixi.lock`, and its locked
+/// packages, or a hint when there is no lock yet.
+fn locked_view(app: &App) -> Option<El<'_>> {
+    let t = app.tokens;
+    let info = match &app.env {
+        Some(Ok(info)) => info,
+        Some(Err(e)) => {
+            return Some(
+                container(label(
+                    format!("Cannot read the environment: {e}"),
+                    TextSize::Small,
+                    t.danger,
+                ))
+                .padding([6.0, INSET])
+                .into(),
+            );
+        }
+        None => return None,
+    };
+    let name = dataworks_env::DEFAULT_ENVIRONMENT;
+    let (Some(lock), Some(drift)) = (&info.lock, info.drift(name)) else {
+        return Some(
+            container(label(
+                "No pixi.lock for this platform yet: versions are not pinned.",
+                TextSize::Small,
+                t.text_faint,
+            ))
+            .padding([6.0, INSET])
+            .into(),
+        );
+    };
+    let env = lock.environment(name)?;
+    let (icon, color, status) = env_status(t, env, &drift);
+    let action = install_action(app, &drift);
+    let header = row![
+        icon.view(14.0).color(color),
+        column![
+            label(
+                format!("{name} ({})", lock.platform),
+                TextSize::Body,
+                t.text
+            ),
+            label(status, TextSize::Small, t.text_dim),
+        ]
+        .spacing(2),
+        Space::new().width(Length::Fill),
+        action,
+    ]
+    .spacing(GAP)
+    .align_y(Alignment::Center)
+    .padding([6.0, INSET]);
+    let rows = env.packages.iter().map(|p| package_row(t, p, &drift));
+    Some(column![header, hline(t), column(rows).padding([4, 0])].into())
+}
+
+/// The icon, color and text summing up how `env` differs from its lock.
+fn env_status(
+    t: Tokens,
+    env: &dataworks_env::LockedEnvironment,
+    drift: &dataworks_env::Drift,
+) -> (Icon, Color, String) {
+    if drift.is_empty() {
+        (
+            Icon::CircleCheck,
+            t.success,
+            format!("Up to date, {} packages", env.packages.len()),
+        )
+    } else if drift.missing.len()
+        == env
+            .packages
+            .iter()
+            .filter(|p| p.kind == dataworks_env::Kind::Conda)
+            .count()
+    {
+        (Icon::CircleAlert, t.warning, "Not installed".to_owned())
+    } else {
+        (
+            Icon::CircleAlert,
+            t.warning,
+            format!(
+                "{} to install, {} to update, {} extra",
+                drift.missing.len(),
+                drift.changed.len(),
+                drift.extra.len()
+            ),
+        )
+    }
+}
+
+/// "Install" while the environment differs from its lock, progress while
+/// installing.
+fn install_action<'a>(app: &App, drift: &dataworks_env::Drift) -> El<'a> {
+    let t = app.tokens;
+    match app.installing {
+        Some(p) => label(
+            if p.total == 0 {
+                "Preparing…".to_owned()
+            } else {
+                format!("Installing {}/{}", p.linked, p.total)
+            },
+            TextSize::Small,
+            t.accent,
+        )
+        .into(),
+        None if !drift.is_empty() => button(label("Install", TextSize::Small, Color::WHITE))
+            .padding([3.0, 10.0])
+            .style(style::primary(t))
+            .on_press(Message::Env(EnvEvent::Install))
+            .into(),
+        None => Space::new().into(),
+    }
+}
+
+/// One locked package, marked when missing or changed.
+fn package_row<'a>(
+    t: Tokens,
+    p: &'a dataworks_env::LockedPackage,
+    drift: &dataworks_env::Drift,
+) -> El<'a> {
+    let state = if p.kind == dataworks_env::Kind::PyPi {
+        ("PyPI", t.text_faint)
+    } else if drift.missing.contains(&p.name) {
+        ("missing", t.warning)
+    } else if drift.changed.contains(&p.name) {
+        ("changed", t.warning)
+    } else {
+        ("", t.text_faint)
+    };
+    row![
+        Icon::Package.view(13.0).color(t.text_faint),
+        label(&p.name, TextSize::Body, t.text),
+        label(&p.version, TextSize::Body, t.text_dim),
+        label(
+            p.build.as_deref().unwrap_or_default(),
+            TextSize::Small,
+            t.text_faint
+        ),
+        Space::new().width(Length::Fill),
+        label(state.0, TextSize::Small, state.1),
+    ]
+    .spacing(GAP)
+    .align_y(Alignment::Center)
+    .height(24)
+    .padding([0.0, INSET])
+    .into()
+}
+
+fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
+    let t = app.tokens;
     let rows = m.packages.iter().map(|p| {
         let mut r = row![
             Icon::Package.view(14.0).color(t.text_faint),
@@ -409,6 +557,21 @@ fn manifest_view(t: Tokens, m: &PixiManifest) -> El<'_> {
             m.platforms.join(", ")
         }
     );
+    let mut body = column![
+        container(label(
+            "Declared in pixi.toml",
+            TextSize::Small,
+            t.text_faint
+        ))
+        .padding([6.0, INSET]),
+        column(rows).padding(Padding {
+            bottom: 4.0,
+            ..Padding::ZERO
+        }),
+    ];
+    if let Some(locked) = locked_view(app) {
+        body = body.push(hline(t)).push(locked);
+    }
     column![
         container(label(summary, TextSize::Small, t.text_dim)).padding(Padding {
             left: INSET,
@@ -417,7 +580,7 @@ fn manifest_view(t: Tokens, m: &PixiManifest) -> El<'_> {
             bottom: 8.0
         }),
         hline(t),
-        scrollable(column(rows).padding([4, 0])).height(Length::Fill),
+        scrollable(body).height(Length::Fill),
     ]
     .into()
 }

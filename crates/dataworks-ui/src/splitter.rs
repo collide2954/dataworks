@@ -228,7 +228,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::float_cmp, reason = "coordinates are exact")]
     fn hover_and_presses_elsewhere() {
         let s = splitter(Axis::Vertical);
         let bounds = Rectangle::new(Point::new(0.0, 200.0), Size::new(500.0, 6.0));

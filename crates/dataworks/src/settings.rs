@@ -217,8 +217,7 @@ pub(crate) fn themes(config: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
         }
         let id = path
             .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|s| s.to_string_lossy().into_owned());
         let read = fs::read_to_string(&path).map_err(|e| e.to_string());
         match read.and_then(|text| parse_theme(&id, &text, &all)) {
             Ok(theme) => {
@@ -392,7 +391,10 @@ mod tests {
             Settings::load(&dir).unwrap_err().contains(FILE),
             "names the file"
         );
-        assert!(Settings::load(&dir.join(FILE)).is_err(), "unreadable");
+        // A folder where the file should be cannot be read on any OS.
+        let unreadable = d.path().join("unreadable");
+        fs::create_dir_all(unreadable.join(FILE)).unwrap();
+        assert!(Settings::load(&unreadable).is_err(), "unreadable");
         let blocked = d.path().join("file");
         fs::write(&blocked, "").unwrap();
         assert!(s.save(&blocked).is_err(), "folder is a file");

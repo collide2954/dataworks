@@ -123,31 +123,28 @@ pub fn complete(text: &str, offset: usize, tables: &[TableInfo]) -> Completion {
             .len()
             .checked_sub(2)
             .map(|i| unquote(&text[before[i].range.clone()]));
-        qualifier
-            .map(|q| {
-                let in_database: Vec<&TableInfo> = tables
-                    .iter()
-                    .filter(|t| {
-                        t.database
-                            .as_deref()
-                            .is_some_and(|d| d.eq_ignore_ascii_case(&q))
-                    })
+        qualifier.map_or_else(Vec::new, |q| {
+            let in_database: Vec<&TableInfo> = tables
+                .iter()
+                .filter(|t| {
+                    t.database
+                        .as_deref()
+                        .is_some_and(|d| d.eq_ignore_ascii_case(&q))
+                })
+                .collect();
+            if !in_database.is_empty() {
+                return in_database
+                    .into_iter()
+                    .map(|t| table_item(t, false))
                     .collect();
-                if !in_database.is_empty() {
-                    return in_database
-                        .into_iter()
-                        .map(|t| table_item(t, false))
-                        .collect();
-                }
-                sources
-                    .iter()
-                    .find(|(alias, _)| alias.eq_ignore_ascii_case(&q))
-                    .map(|(_, t)| *t)
-                    .or_else(|| find_table(tables, None, &q))
-                    .map(|t| columns(&[t], false))
-                    .unwrap_or_default()
-            })
-            .unwrap_or_default()
+            }
+            sources
+                .iter()
+                .find(|(alias, _)| alias.eq_ignore_ascii_case(&q))
+                .map(|(_, t)| *t)
+                .or_else(|| find_table(tables, None, &q))
+                .map_or_else(Vec::new, |t| columns(&[t], false))
+        })
     } else if before
         .last()
         .is_some_and(|t| t.kind == TokenKind::Keyword && is_table_context(&text[t.range.clone()]))

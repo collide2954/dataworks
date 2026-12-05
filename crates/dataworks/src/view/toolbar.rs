@@ -149,13 +149,19 @@ fn project_widget(app: &App) -> El<'_> {
 
 fn run_widget(app: &App) -> El<'_> {
     let t = app.tokens;
-    let has_env = matches!(app.pixi, Some(Ok(_)));
+    // Green when the default environment matches pixi.lock, amber when it
+    // does not, faint without a usable manifest.
+    let drifted = matches!(&app.env, Some(Ok(info))
+        if info.drift(dataworks_env::DEFAULT_ENVIRONMENT).is_some_and(|d| !d.is_empty()));
+    let color = match &app.pixi {
+        Some(Ok(_)) if drifted => t.warning,
+        Some(Ok(_)) => t.success,
+        _ => t.text_faint,
+    };
     let env = widget_button(
         t,
         row![
-            Icon::Box
-                .view(13.0)
-                .color(if has_env { t.success } else { t.text_faint }),
+            Icon::Box.view(13.0).color(color),
             label(interpreter(app), TextSize::Body, t.text),
             Icon::ChevronDown.view(10.0).color(t.text_faint),
         ],
@@ -188,10 +194,7 @@ pub(super) fn initials(name: &str) -> String {
     let mut words = name
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty());
-    let first: Vec<char> = words
-        .next()
-        .map(|w| w.chars().collect())
-        .unwrap_or_default();
+    let first: Vec<char> = words.next().map_or_default(|w| w.chars().collect());
     let second = words.next().and_then(|w| w.chars().next());
     let picked: String = match (first.as_slice(), second) {
         ([], _) => "?".to_owned(),

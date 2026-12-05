@@ -13,9 +13,9 @@ default-run = "dataworks"
 
 [dependencies]
 dataworks-data.workspace = true
+dataworks-env.workspace = true
 dataworks-sql.workspace = true
 dataworks-platform.workspace = true
-dataworks-protocol.workspace = true
 dataworks-ui.workspace = true
 iced.workspace = true
 png.workspace = true

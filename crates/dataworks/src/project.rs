@@ -249,7 +249,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::float_cmp, reason = "clamped sizes are exact")]
     fn tolerates_bad_values() {
         let s = ProjectState::parse(
             "[layout]\nleft = 9999\nright = \"wide\"\nbottom = 50.5\n\
@@ -288,10 +287,10 @@ mod tests {
             ProjectState::default().save(&blocked).is_err(),
             "folder is a file"
         );
-        assert!(
-            ProjectState::load(&d.path().join(FILE)).is_err(),
-            "unreadable path"
-        );
+        // A folder where the file should be cannot be read on any OS.
+        let unreadable = d.path().join("unreadable");
+        fs::create_dir_all(unreadable.join(FILE)).unwrap();
+        assert!(ProjectState::load(&unreadable).is_err(), "unreadable path");
         let mut l = Layout::default();
         l.resize(Side::Right, f32::NAN);
         assert_eq!(l.size(Side::Right), 180.0, "not a number");

@@ -78,9 +78,9 @@ impl App {
             WelcomeEvent::ShowOpen => {
                 w.error = None;
                 w.form = Some(Form::Open {
-                    path: home()
-                        .map(|h| format!("{}{}", h.display(), std::path::MAIN_SEPARATOR))
-                        .unwrap_or_default(),
+                    path: home().map_or_default(|h| {
+                        format!("{}{}", h.display(), std::path::MAIN_SEPARATOR)
+                    }),
                 });
                 return iced::widget::operation::focus(WELCOME_INPUT);
             }
@@ -89,8 +89,7 @@ impl App {
                 w.form = Some(Form::New {
                     name: "untitled".to_owned(),
                     location: home()
-                        .map(|h| h.join("DataWorksProjects").display().to_string())
-                        .unwrap_or_default(),
+                        .map_or_default(|h| h.join("DataWorksProjects").display().to_string()),
                 });
                 return iced::widget::operation::focus(WELCOME_INPUT);
             }
@@ -210,8 +209,7 @@ impl App {
         let q = self
             .welcome
             .as_ref()
-            .map(|w| w.query.trim().to_lowercase())
-            .unwrap_or_default();
+            .map_or_default(|w| w.query.trim().to_lowercase());
         self.recent
             .projects
             .iter()

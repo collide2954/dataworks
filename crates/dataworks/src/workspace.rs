@@ -55,13 +55,12 @@ impl PixiManifest {
         let strings = |key: &str| -> Vec<String> {
             meta.and_then(|m| m.get(key))
                 .and_then(Value::as_array)
-                .map(|a| {
+                .map_or_default(|a| {
                     a.iter()
                         .filter_map(Value::as_str)
                         .map(str::to_owned)
                         .collect()
                 })
-                .unwrap_or_default()
         };
         let mut packages = Vec::new();
         collect(&root, None, &mut packages);
@@ -82,8 +81,7 @@ impl PixiManifest {
             environments: root
                 .get("environments")
                 .and_then(Value::as_table)
-                .map(|t| t.keys().cloned().collect())
-                .unwrap_or_default(),
+                .map_or_default(|t| t.keys().cloned().collect()),
             packages,
         })
     }

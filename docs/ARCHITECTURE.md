@@ -1,14 +1,14 @@
 # Architecture
 
 ```
-        ┌──────────────────────────── dataworks (app) ────────────────────────────┐
-        │   App state ── update(Message) ── view() ── Tasks (spawn_blocking)       │
-        └──────┬──────────────┬──────────────┬───────────────┬──────────────┬─────┘
-               │              │              │               │              │
-        dataworks-ui   dataworks-data   dataworks-sql   dataworks-protocol  dataworks-platform
-     tokens, fonts,    Polars engine    DuckDB, views,  DWP messages     OS chrome conventions
-     icons, title bar, paging,          SQL lexer       sans-IO framing  (only crate allowed FFI)
-     grid, charts      profiles
+        ┌──────────────────────────────── dataworks (app) ─────────────────────────────────┐
+        │   App state ── update(Message) ── view() ── Tasks (spawn_blocking, streams)       │
+        └──────┬──────────────┬──────────────┬──────────────┬───────────────┬──────────────┬┘
+               │              │              │              │               │              │
+        dataworks-ui   dataworks-data  dataworks-sql  dataworks-env  dataworks-protocol  dataworks-platform
+     tokens, fonts,    Polars engine   DuckDB, views, pixi.lock,     DWP messages     OS chrome conventions,
+     icons, title bar, paging,         attached DBs,  prefixes,      sans-IO framing  native dialogs
+     grid, charts      profiles        SQL lexer      rattler install                 (only crate allowed FFI)
 ```
 
 ## Principles
@@ -28,8 +28,11 @@
    `.dataworks/results/` and opened as lazy datasets, so a billion-row query
    result pages and profiles exactly like a file. Every workspace dataset is a
    DuckDB view named after its file.
-6. **pixi-native.** A DataWorks project is a pixi workspace. Environments will be
-   solved and installed in-process via `rattler` (M2).
+6. **pixi-native.** A DataWorks project is a pixi workspace. `dataworks-env`
+   reads `pixi.lock` and each environment's prefix with `rattler`, shows how they
+   differ, and installs an environment exactly as locked, in-process, into
+   `.pixi/envs/<name>` with the package cache pixi itself uses. Solving (and so
+   writing the lock) comes next.
 
 ## Window chrome
 

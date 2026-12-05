@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Application state and update logic (the Elm architecture).
 
+mod env;
 mod filter;
 mod settings;
 mod sql;
@@ -36,6 +37,7 @@ use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
 use dataworks_sql::names::is_database;
 
+pub(crate) use env::{EnvEvent, EnvInfo};
 pub(crate) use filter::{FilterEvent, FilterField};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
@@ -220,6 +222,8 @@ pub(crate) enum Message {
     Saved(Result<(), String>),
     /// The project folder was scanned for changes.
     Watch(WatchEvent),
+    /// pixi environments.
+    Env(EnvEvent),
 }
 
 /// The whole application state.
@@ -234,6 +238,10 @@ pub(crate) struct App {
     watcher: watch::Watcher,
     pub columns: Vec<IndexedColumn>,
     pub pixi: Option<Result<PixiManifest, String>>,
+    /// What `pixi.lock` pins and the environments hold, once read.
+    pub env: Option<Result<EnvInfo, String>>,
+    /// The running environment install.
+    pub installing: Option<dataworks_env::Progress>,
     pub branch: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: Option<TabId>,
@@ -293,7 +301,7 @@ impl App {
         let platform = args.chrome.unwrap_or_else(Platform::current);
         let chrome = Chrome::detect_for(platform);
         let root = args.workspace_root();
-        let explorer = root.as_deref().map(Explorer::scan).unwrap_or_default();
+        let explorer = root.as_deref().map_or_default(Explorer::scan);
         let files = watch::indexed_files(&explorer);
         let stamps = explorer.stamps();
         let now = Instant::now();
@@ -303,6 +311,8 @@ impl App {
             keymap: Keymap::jetbrains(platform),
             maximized: false,
             pixi: root.as_deref().and_then(PixiManifest::load),
+            env: None,
+            installing: None,
             branch: root.as_deref().and_then(workspace::git_branch),
             explorer,
             files,
@@ -375,6 +385,7 @@ impl App {
         tasks.push(self.remember_project(root));
         tasks.push(self.index_columns());
         tasks.push(self.start_sql(self.state_dir.clone()));
+        tasks.push(self.load_env());
         tasks.push(self.query_system_motion());
         if settings {
             tasks.push(self.settings_event(SettingsEvent::Open));
@@ -845,6 +856,7 @@ impl App {
             Message::Profiled(id, col, result) => self.profiled(id, col, result),
             Message::Indexed(result) => self.indexed(result),
             Message::Watch(event) => self.watch_event(event),
+            Message::Env(event) => self.env_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)
@@ -1747,7 +1759,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    #[expect(clippy::float_cmp, reason = "sizes move by whole pixels")]
     fn splitters_resize_and_remember_islands() {
         let d = workspace();
         let ws = || Args {

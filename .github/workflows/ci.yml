@@ -63,13 +63,17 @@ jobs:
       - run: cargo build --release --locked -p dataworks
 
   msrv:
-    name: MSRV (1.95)
+    name: MSRV (rust-version in Cargo.toml)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install 1.95 --profile minimal
+      - name: Install the minimum supported Rust
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "MSRV=$msrv" >> "$GITHUB_ENV"
+          rustup toolchain install "$msrv" --profile minimal
       - uses: Swatinem/rust-cache@v2
-      - run: cargo +1.95 check --workspace --locked
+      - run: cargo +"$MSRV" check --workspace --locked
 
   coverage:
     name: Coverage gate

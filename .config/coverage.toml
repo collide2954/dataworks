@@ -5,6 +5,7 @@
 dataworks-protocol = 90.0
 dataworks-data = 90.0
 dataworks-sql = 90.0
+dataworks-env = 90.0
 dataworks-platform = 90.0
 dataworks-ui = 95.0
 dataworks = 95.0
