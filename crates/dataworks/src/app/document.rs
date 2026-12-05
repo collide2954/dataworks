@@ -45,6 +45,7 @@ pub(crate) struct Document {
     pub dirty: bool,
     /// Whether the file uses Windows line endings, kept when saving.
     crlf: bool,
+    pub(super) history: super::history::History,
 }
 
 /// The widget id of the editor showing tab `id`, for focusing it.
@@ -95,6 +96,7 @@ impl Document {
     /// Moves the cursor. Unlike `Content::move_to`, a cursor without a
     /// selection clears the one there was.
     pub(crate) fn place(&mut self, cursor: text_editor::Cursor) {
+        self.history.typing = false;
         if cursor.selection.is_none() {
             self.editor
                 .perform(Action::Move(text_editor::Motion::DocumentStart));
@@ -135,6 +137,7 @@ impl Document {
             saved: text.to_owned(),
             dirty: false,
             crlf: text.contains("\r\n"),
+            history: super::history::History::default(),
         }
     }
 
@@ -160,7 +163,14 @@ impl Document {
 
     /// Applies an editor action, noting edits.
     pub(crate) fn perform(&mut self, action: Action) {
-        self.dirty |= action.is_edit();
+        if action.is_edit() {
+            let typing =
+                matches!(&action, Action::Edit(text_editor::Edit::Insert(c)) if !c.is_whitespace());
+            self.record(typing);
+            self.dirty = true;
+        } else if !matches!(action, Action::Scroll { .. }) {
+            self.history.typing = false;
+        }
         self.editor.perform(action);
     }
 }

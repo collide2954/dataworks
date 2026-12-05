@@ -28,6 +28,8 @@ pub(crate) enum Command {
     DuplicateLine,
     MoveLineUp,
     MoveLineDown,
+    Undo,
+    Redo,
     FindAction,
     NewConsole,
     Tool(Tool),
@@ -45,7 +47,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 34] = [
+    pub(crate) const ALL: [Self; 36] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -58,6 +60,8 @@ impl Command {
         Self::DuplicateLine,
         Self::MoveLineUp,
         Self::MoveLineDown,
+        Self::Undo,
+        Self::Redo,
         Self::FindAction,
         Self::NewConsole,
         Self::Tool(Tool::Project),
@@ -97,6 +101,8 @@ impl Command {
             Self::DuplicateLine => "Duplicate Line or Selection",
             Self::MoveLineUp => "Move Line Up",
             Self::MoveLineDown => "Move Line Down",
+            Self::Undo => "Undo",
+            Self::Redo => "Redo",
             Self::FindAction => "Find Action…",
             Self::NewConsole => "New SQL Console",
             Self::Tool(tool) => match tool {
@@ -290,6 +296,7 @@ const fn physical_char(physical: Physical) -> Option<char> {
         Code::KeyN => 'n',
         Code::KeyO => 'o',
         Code::KeyW => 'w',
+        Code::KeyZ => 'z',
         Code::Digit1 => '1',
         Code::Digit4 => '4',
         Code::Digit6 => '6',
@@ -323,6 +330,8 @@ impl Keymap {
                 (c(Char('r')).logo(), Command::Replace),
                 (c(Char('/')).logo(), Command::CommentLine),
                 (c(Char('d')).logo(), Command::DuplicateLine),
+                (c(Char('z')).logo(), Command::Undo),
+                (c(Char('z')).shift().logo(), Command::Redo),
                 (c(Up).alt().shift(), Command::MoveLineUp),
                 (c(Down).alt().shift(), Command::MoveLineDown),
                 (c(Char('a')).shift().logo(), Command::FindAction),
@@ -354,6 +363,8 @@ impl Keymap {
                 (c(Char('r')).ctrl(), Command::Replace),
                 (c(Char('/')).ctrl(), Command::CommentLine),
                 (c(Char('d')).ctrl(), Command::DuplicateLine),
+                (c(Char('z')).ctrl(), Command::Undo),
+                (c(Char('z')).ctrl().shift(), Command::Redo),
                 (c(Up).alt().shift(), Command::MoveLineUp),
                 (c(Down).alt().shift(), Command::MoveLineDown),
                 (c(Char('a')).ctrl().shift(), Command::FindAction),

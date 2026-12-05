@@ -323,7 +323,8 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::Run => Icon::Play,
         Command::Stop => Icon::CircleX,
         Command::CloseTab => Icon::Close,
-        Command::NextTab => Icon::ChevronRight,
+        Command::NextTab | Command::Redo => Icon::ChevronRight,
+        Command::Undo => Icon::CornerDownLeft,
         Command::PreviousTab => Icon::ChevronDown,
         Command::ToggleTheme => match app.appearance() {
             dataworks_ui::Appearance::Dark => Icon::Sun,

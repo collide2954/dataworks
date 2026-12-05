@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Undo and Redo for documents (Ctrl+Z and Ctrl+Shift+Z, ⌘Z and ⇧⌘Z on
+//! macOS). Each edit records the text and cursor before it; a run of
+//! typed characters is one step, broken by whitespace or a cursor move.
+
+use iced::Task;
+use iced::widget::text_editor::{Content, Cursor};
+
+use super::{App, Document, Message, TabContent, document};
+
+/// Steps kept per document; the oldest go first.
+const LIMIT: usize = 500;
+
+/// A document's text and cursor at one point.
+#[derive(Debug, Clone, PartialEq)]
+struct Snapshot {
+    text: String,
+    cursor: Cursor,
+}
+
+/// A document's undo and redo stacks.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct History {
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
+    /// Whether the last edit typed a word character, so the next one
+    /// joins its step.
+    pub typing: bool,
+}
+
+impl Document {
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            text: self.editor.text(),
+            cursor: self.editor.cursor(),
+        }
+    }
+
+    /// Records the state before an edit; `typing` edits join the step
+    /// before them when that was typing too.
+    pub(super) fn record(&mut self, typing: bool) {
+        if !(typing && self.history.typing) {
+            let now = self.snapshot();
+            let undo = &mut self.history.undo;
+            undo.push(now);
+            if undo.len() > LIMIT {
+                undo.remove(0);
+            }
+            self.history.redo.clear();
+        }
+        self.history.typing = typing;
+    }
+
+    fn restore(&mut self, to: Snapshot) {
+        self.editor = Content::with_text(&to.text);
+        self.place(to.cursor);
+        self.dirty = true;
+        self.history.typing = false;
+    }
+
+    /// Steps back (or forward, for `redo`). Returns whether anything
+    /// changed.
+    pub(crate) fn step_history(&mut self, redo: bool) -> bool {
+        let from = if redo {
+            &mut self.history.redo
+        } else {
+            &mut self.history.undo
+        };
+        let Some(to) = from.pop() else {
+            return false;
+        };
+        let now = self.snapshot();
+        if redo {
+            self.history.undo.push(now);
+        } else {
+            self.history.redo.push(now);
+        }
+        self.restore(to);
+        true
+    }
+}
+
+impl App {
+    /// Undoes (or redoes) an edit in the active file.
+    pub(super) fn undo(&mut self, redo: bool) -> Task<Message> {
+        let Some(tab) = self.active.and_then(|id| self.tab_mut(id)) else {
+            return Task::none();
+        };
+        let id = tab.id;
+        let TabContent::Document(doc) = &mut tab.content else {
+            return Task::none();
+        };
+        if !doc.step_history(redo) {
+            return Task::none();
+        }
+        self.refresh_matches();
+        iced::widget::operation::focus(document::editor_id(id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use iced::widget::text_editor::{Action, Edit, Motion};
+
+    use super::*;
+    use crate::app::tests::{app, open_now};
+    use crate::args::Args;
+    use crate::keymap::Command;
+
+    fn text(a: &App) -> String {
+        match &a.active_tab().unwrap().content {
+            TabContent::Document(doc) => doc.text(),
+            _ => unreachable!("a document"),
+        }
+    }
+
+    #[test]
+    fn undoes_and_redoes() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("a.py");
+        fs::write(&file, "x\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Command(Command::Undo));
+        open_now(&mut a, file);
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Command(Command::Undo));
+        assert_eq!(text(&a), "x\n", "nothing to undo");
+        let edit = |a: &mut App, action| {
+            let _task = a.update(Message::Edit(id, action));
+        };
+        for c in "ab cd".chars() {
+            edit(&mut a, Action::Edit(Edit::Insert(c)));
+        }
+        edit(&mut a, Action::Move(Motion::Right));
+        edit(&mut a, Action::Edit(Edit::Insert('e')));
+        assert_eq!(text(&a), "ab cdxe\n", "typed");
+
+        let _task = a.update(Message::Command(Command::Undo));
+        assert_eq!(text(&a), "ab cdx\n", "the move broke the run");
+        let _task = a.update(Message::Command(Command::Undo));
+        assert_eq!(text(&a), "ab x\n", "a word at a time");
+        let _task = a.update(Message::Command(Command::Undo));
+        let _task = a.update(Message::Command(Command::Undo));
+        assert_eq!(text(&a), "x\n", "back to the start");
+        let _task = a.update(Message::Command(Command::Undo));
+        assert_eq!(text(&a), "x\n", "no further");
+
+        let _task = a.update(Message::Command(Command::Redo));
+        assert_eq!(text(&a), "abx\n", "redone");
+        let _task = a.update(Message::Command(Command::Redo));
+        let _task = a.update(Message::Command(Command::Redo));
+        assert_eq!(text(&a), "ab cdx\n", "redone again");
+        edit(&mut a, Action::Edit(Edit::Backspace));
+        let _task = a.update(Message::Command(Command::Redo));
+        assert_eq!(text(&a), "ab cd\n", "a new edit drops the redo steps");
+        let _task = a.update(Message::Command(Command::Undo));
+        assert_eq!(text(&a), "ab cdx\n", "and is undone like any other");
+        let _task = a.update(Message::Command(Command::CommentLine));
+        let _task = a.update(Message::Command(Command::Undo));
+        assert_eq!(text(&a), "ab cdx\n", "line edits too");
+    }
+
+    #[test]
+    fn keeps_a_bounded_history() {
+        let mut doc = Document::new(std::path::Path::new("a.py"), "");
+        for _ in 0..LIMIT + 10 {
+            doc.perform(Action::Edit(Edit::Insert(' ')));
+        }
+        assert_eq!(doc.history.undo.len(), LIMIT, "oldest dropped");
+    }
+}

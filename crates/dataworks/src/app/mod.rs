@@ -8,6 +8,7 @@ mod export;
 mod filter;
 mod find;
 mod goto;
+mod history;
 mod lines;
 mod run;
 mod settings;
@@ -1156,6 +1157,8 @@ impl App {
             Command::DuplicateLine => self.edit_lines(LineEdit::Duplicate),
             Command::MoveLineUp => self.edit_lines(LineEdit::MoveUp),
             Command::MoveLineDown => self.edit_lines(LineEdit::MoveDown),
+            Command::Undo => self.undo(false),
+            Command::Redo => self.undo(true),
         }
     }
 
