@@ -24,6 +24,8 @@ pub(crate) enum ExportEvent {
     Done(Result<(PathBuf, u64), String>),
     /// Copy table `id` to the clipboard as tab-separated text.
     Copy(TabId),
+    /// The text to copy, its rows and the table's, or why not.
+    Copied(Result<(String, u64, u64), String>),
 }
 
 /// Rows copied to the clipboard at most.
@@ -119,28 +121,29 @@ impl App {
                 let Some(dataset) = self.table(id).map(|t| Arc::clone(&t.dataset)) else {
                     return Task::none();
                 };
-                match tsv(&dataset, COPY_LIMIT) {
-                    Ok((text, rows)) => {
-                        let total = dataset.row_count();
-                        let of = if (rows as u64) < total {
-                            format!(" (the first of {})", thousands(total))
-                        } else {
-                            String::new()
-                        };
-                        self.log(
-                            Level::Info,
-                            format!(
-                                "Copied {} rows{of} as tab-separated text",
-                                thousands(rows as u64)
-                            ),
-                        );
-                        iced::clipboard::write(text)
-                    }
-                    Err(e) => {
-                        self.log(Level::Error, format!("Copy failed: {e}"));
-                        Task::none()
-                    }
-                }
+                Task::perform(
+                    blocking(move || {
+                        let (text, rows) = tsv(&dataset, COPY_LIMIT)?;
+                        Ok((text, rows as u64, dataset.row_count()))
+                    }),
+                    |copied| Message::Export(ExportEvent::Copied(copied)),
+                )
+            }
+            ExportEvent::Copied(Ok((text, rows, total))) => {
+                let of = if rows < total {
+                    format!(" (the first of {})", thousands(total))
+                } else {
+                    String::new()
+                };
+                self.log(
+                    Level::Info,
+                    format!("Copied {} rows{of} as tab-separated text", thousands(rows)),
+                );
+                iced::clipboard::write(text)
+            }
+            ExportEvent::Copied(Err(e)) => {
+                self.log(Level::Error, format!("Copy failed: {e}"));
+                Task::none()
             }
         }
     }
@@ -197,11 +200,24 @@ mod tests {
         let _task = a.update(Message::Export(ExportEvent::Done(Err("disk full".into()))));
         assert!(a.notice.as_deref().unwrap().contains("disk full"), "shown");
         let _task = a.update(Message::Export(ExportEvent::Copy(id)));
+        let copied = tsv(&a.table(id).unwrap().dataset, COPY_LIMIT).map(|(t, n)| (t, n as u64, 2));
+        let _task = a.update(Message::Export(ExportEvent::Copied(copied)));
         assert!(
             a.log.last().unwrap().text.starts_with("Copied 2 rows as"),
             "{}",
             a.log.last().unwrap().text
         );
+        let _task = a.update(Message::Export(ExportEvent::Copied(Ok((
+            String::new(),
+            1,
+            5,
+        )))));
+        assert!(
+            a.log.last().unwrap().text.contains("the first of 5"),
+            "partial"
+        );
+        let _task = a.update(Message::Export(ExportEvent::Copied(Err("gone".into()))));
+        assert!(a.notice.as_deref().unwrap().contains("gone"), "failed");
         let _task = a.update(Message::Export(ExportEvent::Copy(999)));
     }
 }
