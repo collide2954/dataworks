@@ -11,6 +11,7 @@ mod explorer;
 mod keymap;
 mod project;
 mod search;
+mod settings;
 mod sql_editor;
 mod tools;
 mod view;
@@ -35,7 +36,10 @@ fn main() -> ExitCode {
         .init();
 
     let args = match Args::parse(std::env::args().skip(1)) {
-        Ok(a) => a,
+        Ok(mut a) => {
+            a.config = a.config.or_else(dataworks_platform::user_config_dir);
+            a
+        }
         Err(e) => {
             tracing::error!("{e}");
             let _ignored = std::io::stderr().write_all(USAGE.as_bytes());

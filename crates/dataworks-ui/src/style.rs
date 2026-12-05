@@ -4,7 +4,7 @@
 use iced::widget::{button, container, text_input};
 use iced::{Background, Border, Color, Shadow, Theme, Vector};
 
-use crate::theme::{Tokens, with_alpha};
+use crate::theme::{Tokens, mix, with_alpha};
 
 /// Corner radius for small controls.
 pub const RADIUS_SM: f32 = 5.0;
@@ -126,6 +126,41 @@ pub fn tab(t: Tokens, active: bool) -> impl Fn(&Theme, button::Status) -> button
     }
 }
 
+/// A dialog's default button: filled with the accent.
+pub fn primary(t: Tokens) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let bg = match status {
+            button::Status::Hovered => mix(t.accent, Color::WHITE, 0.12),
+            button::Status::Pressed => mix(t.accent, Color::BLACK, 0.12),
+            button::Status::Active | button::Status::Disabled => t.accent,
+        };
+        button::Style {
+            background: Some(bg.into()),
+            text_color: Color::WHITE,
+            border: Border {
+                radius: RADIUS_SM.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// A dialog's other buttons: outlined.
+pub fn secondary(t: Tokens) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+            .then_some(t.bg_hover.into()),
+        text_color: t.text,
+        border: Border {
+            color: t.border,
+            width: 1.0,
+            radius: RADIUS_SM.into(),
+        },
+        ..button::Style::default()
+    }
+}
+
 /// The command palette / search field.
 pub fn search_field(t: Tokens) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
     move |_, status| {
@@ -148,6 +183,35 @@ pub fn search_field(t: Tokens) -> impl Fn(&Theme, text_input::Status) -> text_in
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_buttons() {
+        let t = Tokens::DARK;
+        let theme = t.iced_theme();
+        let p = primary(t);
+        assert_eq!(
+            p(&theme, button::Status::Active).background,
+            Some(t.accent.into()),
+            "primary is the accent"
+        );
+        for status in [button::Status::Hovered, button::Status::Pressed] {
+            assert_ne!(
+                p(&theme, status).background,
+                Some(t.accent.into()),
+                "primary reacts to {status:?}"
+            );
+        }
+        let sec = secondary(t);
+        assert!(
+            sec(&theme, button::Status::Active).background.is_none(),
+            "secondary is outlined"
+        );
+        assert_eq!(
+            sec(&theme, button::Status::Hovered).background,
+            Some(t.bg_hover.into()),
+            "secondary hover"
+        );
+    }
 
     #[test]
     fn styles_follow_tokens() {

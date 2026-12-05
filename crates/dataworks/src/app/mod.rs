@@ -2,6 +2,7 @@
 //! Application state and update logic (the Elm architecture).
 
 mod filter;
+mod settings;
 mod sql;
 
 use std::collections::HashSet;
@@ -26,11 +27,15 @@ use crate::explorer::Explorer;
 use crate::keymap::{Chord, Command, DoubleShift, KeyCode, Keymap};
 use crate::project::{self, ProjectState};
 use crate::search::{self, Corpus, Hit, IndexedColumn, IndexedFile, Scope, Target};
+use crate::settings::{self as user_settings, Settings, Theme};
 use crate::tools::{Side, Tool, ToolWindows};
 use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
 
 pub(crate) use filter::{FilterEvent, FilterField};
+pub(crate) use settings::{
+    SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
+};
 pub(crate) use sql::{
     Completing, Console, SqlEvent, SqlState, Suggestions, console_editor_id, state_dir,
 };
@@ -188,6 +193,7 @@ pub(crate) enum Message {
     CloseResult(TabId),
     Sql(SqlEvent),
     Filter(FilterEvent),
+    Settings(SettingsEvent),
     Profiled(TabId, usize, Result<ColumnProfile, String>),
     Indexed(Result<Vec<IndexedColumn>, String>),
     Key(KeyPress),
@@ -235,6 +241,16 @@ pub(crate) struct App {
     saved: ProjectState,
     state_dir: PathBuf,
     pub popup: Option<SearchPopup>,
+    /// The Settings dialog, when open.
+    pub dialog: Option<SettingsDialog>,
+    /// The settings in effect (the dialog previews its own draft).
+    pub settings: Settings,
+    /// Built-in and user color themes.
+    pub themes: Vec<Theme>,
+    /// The user config folder, if there is one.
+    pub config: Option<PathBuf>,
+    /// The OS's reduce-motion preference, once known.
+    system_motion: Option<bool>,
     pub log: Vec<LogLine>,
     pub notifications: Vec<Notification>,
     pub expanded_tables: HashSet<PathBuf>,
@@ -273,7 +289,7 @@ impl App {
             .collect();
         let now = Instant::now();
         let mut app = Self {
-            tokens: Tokens::for_appearance(args.appearance),
+            tokens: Tokens::DARK,
             chrome,
             keymap: Keymap::jetbrains(platform),
             maximized: false,
@@ -297,11 +313,16 @@ impl App {
                 query,
                 ..SearchPopup::default()
             }),
+            dialog: None,
+            settings: Settings::default(),
+            themes: Vec::new(),
+            config: args.config,
+            system_motion: None,
             log: Vec::new(),
             notifications: Vec::new(),
             expanded_tables: HashSet::new(),
             notice: None,
-            motion: args.screenshot.is_none(),
+            motion: false,
             now,
             popup_fade: Tween::settled(1.0, now),
             saved_tools: None,
@@ -315,9 +336,14 @@ impl App {
         };
         app.welcome();
         app.restore();
+        app.load_settings(args.theme);
         let mut tasks: Vec<_> = args.open.into_iter().map(|p| app.open(p)).collect();
         tasks.push(app.index_columns());
         tasks.push(app.start_sql(app.state_dir.clone()));
+        tasks.push(app.query_system_motion());
+        if args.settings {
+            tasks.push(app.settings_event(SettingsEvent::Open));
+        }
         if let Some(sql) = &args.sql {
             tasks.push(app.console_with(sql));
         }
@@ -549,6 +575,30 @@ impl App {
 
     /// Restores the layout saved for this project (not in screenshot mode,
     /// which must look the same every time).
+    /// Reads settings and themes from the config folder (not when capturing
+    /// screenshots, which always use the defaults), then shows them. `theme`
+    /// overrides the saved theme for this run.
+    fn load_settings(&mut self, theme: Option<String>) {
+        let config = self.config.clone().filter(|_| self.screenshot.is_none());
+        let config = config.as_deref();
+        let (themes, problems) = user_settings::themes(config);
+        self.themes = themes;
+        for p in problems {
+            self.log(Level::Warning, p);
+        }
+        if let Some(dir) = config {
+            match Settings::load(dir) {
+                Ok(s) => self.settings = s,
+                Err(e) => self.log(Level::Warning, format!("Settings not loaded: {e}")),
+            }
+        }
+        if let Some(theme) = theme {
+            self.settings.theme = theme;
+        }
+        let settings = self.settings.clone();
+        self.show(&settings);
+    }
+
     fn restore(&mut self) {
         if self.screenshot.is_some() {
             return;
@@ -651,6 +701,7 @@ impl App {
             }
             Message::Sql(event) => self.sql_event(event),
             Message::Filter(event) => self.filter_event(event),
+            Message::Settings(event) => self.settings_event(event),
             Message::Profiled(id, col, result) => self.profiled(id, col, result),
             Message::Indexed(result) => self.indexed(result),
             Message::Key(press) => self.key(&press),
@@ -756,6 +807,12 @@ impl App {
         let Some(chord) = chord else {
             return Task::none();
         };
+        if self.dialog.is_some() {
+            return match chord.key {
+                KeyCode::Escape => self.settings_event(SettingsEvent::Cancel),
+                _ => Task::none(),
+            };
+        }
         if self.popup.is_some()
             && let Some(task) = self.popup_key(chord)
         {
@@ -834,9 +891,13 @@ impl App {
             Command::NextTab => self.cycle_tab(true),
             Command::PreviousTab => self.cycle_tab(false),
             Command::ToggleTheme => {
-                self.tokens = Tokens::for_appearance(self.tokens.appearance.toggled());
-                Task::none()
+                let settings = Settings {
+                    theme: user_settings::toggled(&self.tokens).to_owned(),
+                    ..self.settings.clone()
+                };
+                self.keep(settings)
             }
+            Command::OpenSettings => self.settings_event(SettingsEvent::Open),
         }
     }
 

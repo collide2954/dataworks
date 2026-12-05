@@ -8,6 +8,7 @@
 mod editor;
 mod inspector;
 mod popup;
+mod settings;
 mod toolbar;
 mod tools;
 
@@ -70,6 +71,9 @@ pub(crate) fn view(app: &App) -> El<'_> {
     let mut layers = stack![container(content).style(style::surface(t.bg_canvas))];
     if app.popup.is_some() {
         layers = layers.push(popup::search_everywhere(app));
+    }
+    if app.dialog.is_some() {
+        layers = layers.push(settings::dialog(app));
     }
     if !(app.chrome.native_buttons || app.maximized) {
         layers = layers.push(resize_edges());
@@ -315,7 +319,6 @@ mod tests {
     use crate::search::Scope;
     use crate::tools::Tool;
     use dataworks_platform::Platform;
-    use dataworks_ui::Appearance;
     use iced_test::simulator::Simulator;
 
     #[test]
@@ -342,6 +345,31 @@ mod tests {
             let _task = a.update(Message::SelectColumn(id, col));
             let _task = a.update(Message::Profiled(id, col, Ok(p)));
             render(a); // numeric and categorical inspector
+        }
+    }
+
+    /// Renders both Settings pages, with and without a config folder.
+    #[test]
+    fn renders_settings() {
+        use crate::app::{SettingsEvent, SettingsPage};
+        for (config, motion) in [(None, None), (Some(".".into()), Some(true))] {
+            let mut a = app(Args {
+                config,
+                settings: true,
+                ..Args::default()
+            });
+            let _task = a.update(Message::Settings(SettingsEvent::SystemMotion(motion)));
+            render(&a);
+            let _task = a.update(Message::Settings(SettingsEvent::Page(SettingsPage::Keymap)));
+            render(&a);
+        }
+        let mut a = app(Args::default());
+        let _task = a.update(Message::Settings(SettingsEvent::Open));
+        let _task = a.update(Message::Settings(SettingsEvent::SystemMotion(Some(false))));
+        render(&a);
+        for query in ["tab", "zzz"] {
+            let _task = a.update(Message::Settings(SettingsEvent::Search(query.into())));
+            render(&a); // filtered shortcuts, then nothing found
         }
     }
 
@@ -484,11 +512,11 @@ mod tests {
         )
         .unwrap();
         for platform in Platform::ALL {
-            for appearance in [Appearance::Dark, Appearance::Light] {
+            for theme in ["dark", "light", "high-contrast-light"] {
                 let mut a = app(Args {
                     workspace: Some(d.path().into()),
                     chrome: Some(platform),
-                    appearance,
+                    theme: Some(theme.into()),
                     ..Args::default()
                 });
                 render(&a); // welcome screen, empty inspector

@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 
 use dataworks_platform::Platform;
-use dataworks_ui::Appearance;
 
 /// Parsed command line.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -17,8 +16,13 @@ pub(crate) struct Args {
     pub select_column: Option<usize>,
     /// Render another platform's window chrome (design review, screenshots).
     pub chrome: Option<Platform>,
-    /// Initial appearance.
-    pub appearance: Appearance,
+    /// Color theme for this run, overriding settings (not saved).
+    pub theme: Option<String>,
+    /// Folder holding `settings.toml` and `themes/` (default: the OS's
+    /// user config folder).
+    pub config: Option<PathBuf>,
+    /// Open the Settings dialog at startup.
+    pub settings: bool,
     /// Open Search Everywhere with this query at startup.
     pub search: Option<String>,
     /// Open a SQL console with this query and run it once DuckDB is ready.
@@ -41,7 +45,11 @@ OPTIONS:
     -w, --workspace <DIR>    Folder to show in the explorer (default: parent of FILE or cwd)
         --select <N>         Select column N of the first table
         --chrome <OS>        Preview window chrome: macos | windows | linux
-        --light              Start in light appearance
+        --theme <ID>         Color theme for this run: dark | light | high-contrast-dark |
+                             high-contrast-light | a user theme
+        --light              Same as --theme light
+        --config <DIR>       Folder with settings.toml and themes/ (default: user config)
+        --settings           Open Settings
         --search <QUERY>     Open Search Everywhere with QUERY
         --sql <QUERY>        Open a SQL console with QUERY and run it
         --where <CONDITION>  Filter the first table with CONDITION
@@ -70,7 +78,10 @@ impl Args {
                     );
                 }
                 "--chrome" => out.chrome = Some(value(&arg)?.parse().map_err(|e| format!("{e}"))?),
-                "--light" => out.appearance = Appearance::Light,
+                "--light" => out.theme = Some("light".into()),
+                "--theme" => out.theme = Some(value(&arg)?),
+                "--config" => out.config = Some(value(&arg)?.into()),
+                "--settings" => out.settings = true,
                 "--screenshot" => out.screenshot = Some(value(&arg)?.into()),
                 flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
                 file => out.open.push(file.into()),
@@ -110,6 +121,9 @@ mod tests {
             "--chrome",
             "windows",
             "--light",
+            "--config",
+            "/cfg",
+            "--settings",
             "--search",
             "fare",
             "--sql",
@@ -125,7 +139,14 @@ mod tests {
         assert_eq!(a.workspace, Some("/ws".into()), "workspace");
         assert_eq!(a.select_column, Some(3), "select");
         assert_eq!(a.chrome, Some(Platform::Windows), "chrome");
-        assert_eq!(a.appearance, Appearance::Light, "light");
+        assert_eq!(a.theme.as_deref(), Some("light"), "light");
+        assert_eq!(a.config, Some("/cfg".into()), "config");
+        assert!(a.settings, "settings");
+        assert_eq!(
+            parse(&["--theme", "midnight"]).unwrap().theme.as_deref(),
+            Some("midnight"),
+            "theme"
+        );
         assert_eq!(a.screenshot, Some("out.png".into()), "screenshot");
         assert_eq!(a.search.as_deref(), Some("fare"), "search");
         assert_eq!(a.sql.as_deref(), Some("SELECT 1"), "sql");

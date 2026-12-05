@@ -28,9 +28,9 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [ ] Custom rope-based editor widget, phase 1 (tree-sitter highlighting, selection, undo)
 - [ ] Performance budgets enforced in CI: cold start < 300 ms, 1 GB Parquet first screen < 1 s, frame < 8 ms, idle RAM < 150 MB
 - [ ] Windows 11 Snap Layouts (quarantined FFI in `dataworks-platform`)
-- [ ] Settings: JetBrains-style searchable dialog (Ctrl+Alt+S / ⌘,) saved to a hand-editable `settings.toml`
-- [ ] Themes: Islands Dark/Light plus high-contrast variants; user themes as TOML token files, WCAG-checked on load
-- [ ] Reduced motion: follow the OS preference, plus a `reduce_motion` setting
+- [x] Settings: JetBrains-style searchable dialog (Ctrl+Alt+S / ⌘,) saved to a hand-editable `settings.toml`
+- [x] Themes: Islands Dark/Light plus high-contrast variants; user themes as TOML token files, WCAG-checked on load
+- [x] Reduced motion: follow the OS preference, plus a `reduce_motion` setting
 
 ## M3: Language agents
 - [ ] Python agent (executes code and reports live objects) installed into the pixi env

@@ -27,11 +27,12 @@ pub(crate) enum Command {
     NextTab,
     PreviousTab,
     ToggleTheme,
+    OpenSettings,
 }
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 19] = [
+    pub(crate) const ALL: [Self; 20] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -51,6 +52,7 @@ impl Command {
         Self::NextTab,
         Self::PreviousTab,
         Self::ToggleTheme,
+        Self::OpenSettings,
     ];
 
     /// Human-readable name, as shown in Find Action.
@@ -77,6 +79,7 @@ impl Command {
             Self::NextTab => "Select Next Tab",
             Self::PreviousTab => "Select Previous Tab",
             Self::ToggleTheme => "Switch Light/Dark Theme",
+            Self::OpenSettings => "Settings…",
         }
     }
 }
@@ -283,6 +286,7 @@ impl Keymap {
                 (c(Right).ctrl(), Command::NextTab),
                 (c(Left).ctrl(), Command::PreviousTab),
                 (c(Char('`')).ctrl(), Command::ToggleTheme),
+                (c(Char(',')).logo(), Command::OpenSettings),
             ]
         } else {
             vec![
@@ -301,6 +305,7 @@ impl Keymap {
                 (c(Right).alt(), Command::NextTab),
                 (c(Left).alt(), Command::PreviousTab),
                 (c(Char('`')).ctrl(), Command::ToggleTheme),
+                (c(Char('s')).ctrl().alt(), Command::OpenSettings),
             ]
         };
         Self { platform, bindings }

@@ -83,10 +83,10 @@ pub(super) fn main_toolbar(app: &App) -> El<'_> {
                 t,
                 Icon::Settings,
                 30.0,
-                Some(Message::Command(Command::FindAction))
+                Some(Message::Command(Command::OpenSettings))
             ),
-            "Find Action",
-            shortcut(Command::FindAction),
+            "Settings",
+            shortcut(Command::OpenSettings),
             Position::Bottom,
         ),
         Space::new().width(6),

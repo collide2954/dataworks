@@ -142,6 +142,46 @@ impl Tokens {
         danger: rgb(0xC9_25_2D),
     };
 
+    /// High-contrast dark: black surfaces, white text, visible borders.
+    pub const HIGH_CONTRAST_DARK: Self = Self {
+        appearance: Appearance::Dark,
+        bg_canvas: rgb(0x00_00_00),
+        bg_base: rgb(0x0B_0B_0C),
+        bg_panel: rgb(0x12_12_14),
+        bg_raised: rgb(0x1A_1A_1D),
+        bg_hover: rgb(0x2C_2C_33),
+        bg_stripe: rgb(0x14_14_17),
+        border: rgb(0x8A_8A_93),
+        text: rgb(0xFF_FF_FF),
+        text_dim: rgb(0xD6_D6_DC),
+        text_faint: rgb(0xAE_AE_B6),
+        accent: rgb(0x5C_A4_FF),
+        accent_soft: alpha(rgb(0x5C_A4_FF), 0.36),
+        success: rgb(0x7E_E7_87),
+        warning: rgb(0xFF_D3_3D),
+        danger: rgb(0xFF_6B_6B),
+    };
+
+    /// High-contrast light: white surfaces, black text, dark borders.
+    pub const HIGH_CONTRAST_LIGHT: Self = Self {
+        appearance: Appearance::Light,
+        bg_canvas: rgb(0xD9_DB_E0),
+        bg_base: rgb(0xFF_FF_FF),
+        bg_panel: rgb(0xFF_FF_FF),
+        bg_raised: rgb(0xFF_FF_FF),
+        bg_hover: rgb(0xE0_E2_E8),
+        bg_stripe: rgb(0xF3_F4_F6),
+        border: rgb(0x5A_5D_66),
+        text: rgb(0x00_00_00),
+        text_dim: rgb(0x2B_2D_33),
+        text_faint: rgb(0x4D_50_59),
+        accent: rgb(0x0B_50_D0),
+        accent_soft: alpha(rgb(0x0B_50_D0), 0.2),
+        success: rgb(0x0B_6B_22),
+        warning: rgb(0x7A_4F_00),
+        danger: rgb(0xA8_14_1B),
+    };
+
     /// Tokens for an appearance.
     #[must_use]
     pub const fn for_appearance(appearance: Appearance) -> Self {
@@ -283,26 +323,28 @@ pub const fn with_alpha(c: Color, a: f32) -> Color {
     alpha(c, a)
 }
 
+/// WCAG relative luminance of `c`, ignoring alpha.
+fn luminance(c: Color) -> f32 {
+    let lin = |v: f32| {
+        if v <= 0.039_28 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+/// The WCAG contrast ratio between two opaque colors, from 1 to 21.
+#[must_use]
+pub fn contrast(a: Color, b: Color) -> f32 {
+    let (l1, l2) = (luminance(a), luminance(b));
+    (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// WCAG relative luminance.
-    fn luminance(c: Color) -> f32 {
-        let lin = |v: f32| {
-            if v <= 0.03928 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
-    }
-
-    fn contrast(a: Color, b: Color) -> f32 {
-        let (l1, l2) = (luminance(a), luminance(b));
-        (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
-    }
 
     #[test]
     fn code_colors_are_readable() {
@@ -354,6 +396,32 @@ mod tests {
                     "{kind:?} badge legible on {:?}",
                     t.appearance
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn high_contrast_is_stronger() {
+        for (t, normal) in [
+            (Tokens::HIGH_CONTRAST_DARK, Tokens::DARK),
+            (Tokens::HIGH_CONTRAST_LIGHT, Tokens::LIGHT),
+        ] {
+            assert_eq!(t.appearance, normal.appearance, "same appearance");
+            for bg in [t.bg_canvas, t.bg_base, t.bg_panel, t.bg_raised, t.bg_hover] {
+                assert!(contrast(t.text, bg) >= 12.0, "text on {bg:?}");
+                assert!(contrast(t.text_dim, bg) >= 7.0, "secondary on {bg:?}");
+                assert!(contrast(t.text_faint, bg) >= 4.5, "hints on {bg:?}");
+            }
+            assert!(
+                contrast(t.border, t.bg_base) >= 3.0,
+                "borders are visible (WCAG non-text contrast)"
+            );
+            assert!(
+                contrast(t.border, t.bg_base) > contrast(normal.border, normal.bg_base),
+                "stronger borders than the normal theme"
+            );
+            for c in [t.accent, t.success, t.warning, t.danger] {
+                assert!(contrast(c, t.bg_base) >= 4.5, "{c:?} legible");
             }
         }
     }

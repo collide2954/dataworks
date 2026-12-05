@@ -32,6 +32,10 @@
   and inspector, however many rows they hold. Completion knows your tables,
   columns and aliases. Every grid has a WHERE / ORDER BY bar, as in DataGrip,
   and header arrows sort a column.
+- **Yours to tune.** Settings (Ctrl+Alt+S, ⌘, on macOS) preview changes live and
+  save to a hand-editable `settings.toml`. Dark, Light and two high-contrast themes
+  are built in; add your own as small TOML files (below). Motion follows the OS's
+  reduce-motion preference unless you choose otherwise.
 - **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace
   (coming in M2: environments managed in-process via `rattler`).
 - **Its own engine protocol.** No LSP and no Jupyter. Language agents speak the
@@ -48,6 +52,29 @@
 ![A SQL console joining two workspace files, with results in the bottom island](docs/screenshots/sql-console.png)
 
 ![A WHERE clause above the grid filters a million-row Parquet file through DuckDB](docs/screenshots/filter-bar.png)
+
+![Settings in the High Contrast Dark theme](docs/screenshots/settings.png)
+
+## Themes
+
+A theme is a TOML file in `themes/` inside the DataWorks config folder
+(`~/.config/dataworks` on Linux, `~/Library/Application Support/DataWorks` on
+macOS, `%APPDATA%\DataWorks` on Windows). It starts from a built-in theme and
+overrides any of its color tokens; DataWorks warns in the console when text
+falls below WCAG AA contrast.
+
+```toml
+name = "Midnight"
+base = "dark"   # dark | light | high-contrast-dark | high-contrast-light
+
+[colors]
+accent = "#C678DD"
+bg_base = "#16161E"
+```
+
+Tokens: `bg_canvas`, `bg_base`, `bg_panel`, `bg_raised`, `bg_hover`, `bg_stripe`,
+`border`, `text`, `text_dim`, `text_faint`, `accent`, `accent_soft`, `success`,
+`warning`, `danger`.
 
 ## Formats
 
