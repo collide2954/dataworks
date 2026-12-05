@@ -198,7 +198,7 @@ pub(crate) fn search(query: &str, scope: Scope, corpus: Corpus<'_>) -> Vec<Hit> 
                         index: c.index,
                     },
                     title: c.name.clone(),
-                    detail: format!("{} · {}", c.file, c.dtype),
+                    detail: format!("{}  {}", c.dtype, c.file),
                     section: Scope::Columns,
                     kind: Some(c.kind),
                 }),
@@ -300,7 +300,7 @@ mod tests {
             "column target"
         );
         assert_eq!(all[1].kind, Some(ColumnKind::Float), "column kind");
-        assert_eq!(all[1].detail, "trips.parquet · f64", "column detail");
+        assert_eq!(all[1].detail, "f64  trips.parquet", "column detail");
         assert_eq!(all[2].target, Target::Action(Command::FindAction), "action");
 
         let only = search("usd", Scope::Columns, c);

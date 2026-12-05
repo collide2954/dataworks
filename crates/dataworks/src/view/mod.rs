@@ -78,8 +78,27 @@ fn hline<'a>(t: Tokens) -> El<'a> {
         .into()
 }
 
-fn label<'a>(s: impl text::IntoFragment<'a>, size: f32, color: Color) -> text::Text<'a> {
-    text(s).size(size).color(color).font(fonts::UI)
+/// The two interface text sizes. Labels take one of these rather than a
+/// number, so the type scale cannot drift.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TextSize {
+    /// [`fonts::BODY`]: most text.
+    Body,
+    /// [`fonts::SMALL`]: status bar, details and hints.
+    Small,
+}
+
+impl TextSize {
+    const fn px(self) -> f32 {
+        match self {
+            Self::Body => fonts::BODY,
+            Self::Small => fonts::SMALL,
+        }
+    }
+}
+
+fn label<'a>(s: impl text::IntoFragment<'a>, size: TextSize, color: Color) -> text::Text<'a> {
+    text(s).size(size.px()).color(color).font(fonts::UI)
 }
 
 /// A small square icon button.
@@ -104,9 +123,9 @@ fn tip<'a>(
     shortcut: Option<String>,
     position: tooltip::Position,
 ) -> El<'a> {
-    let mut body = row![label(title, 12.0, t.text)].spacing(10);
+    let mut body = row![label(title, TextSize::Body, t.text)].spacing(10);
     if let Some(s) = shortcut {
-        body = body.push(label(s, 12.0, t.text_faint));
+        body = body.push(label(s, TextSize::Body, t.text_faint));
     }
     tooltip(
         content,
@@ -117,41 +136,28 @@ fn tip<'a>(
     .into()
 }
 
-/// A centered icon, title and hint, for empty tool windows and editors.
-fn empty_state(t: Tokens, icon: Icon, title: &str, hint: String) -> El<'_> {
-    container(
-        column![
-            icon.view(24.0).color(t.text_faint),
-            label(title, 13.0, t.text_dim).font(fonts::UI_MEDIUM),
-            label(hint, 12.0, t.text_faint).center(),
-        ]
-        .spacing(8)
-        .align_x(Alignment::Center)
-        .max_width(260),
-    )
-    .center(Length::Fill)
-    .into()
+/// One quiet centered line for an empty tool window or editor, as in
+/// JetBrains IDEs ("Nothing to show").
+fn empty_state<'a>(t: Tokens, message: impl text::IntoFragment<'a>) -> El<'a> {
+    container(label(message, TextSize::Body, t.text_faint).center())
+        .padding(INSET)
+        .center(Length::Fill)
+        .into()
 }
 
 // ---------------------------------------------------------------- status bar
 
 fn status_bar(app: &App) -> El<'_> {
     let t = app.tokens;
-    let item = |icon: Option<Icon>, s: String| -> El<'_> {
-        let mut r = row![].spacing(5).align_y(Alignment::Center);
-        if let Some(i) = icon {
-            r = r.push(i.view(11.0).color(t.text_faint));
-        }
-        r.push(label(s, 11.5, t.text_dim)).into()
-    };
+    let item = |s: String| -> El<'_> { label(s, TextSize::Small, t.text_dim).into() };
     let mut left = row![breadcrumbs(app)]
         .spacing(16)
         .align_y(Alignment::Center);
     if let Some(n) = &app.notice {
         left = left.push(
             row![
-                Icon::CircleAlert.view(11.0).color(t.danger),
-                label(n, 11.5, t.danger)
+                Icon::CircleAlert.view(12.0).color(t.danger),
+                label(n, TextSize::Small, t.danger)
             ]
             .spacing(5)
             .align_y(Alignment::Center),
@@ -160,29 +166,18 @@ fn status_bar(app: &App) -> El<'_> {
     let mut right = row![].spacing(16).align_y(Alignment::Center);
     match app.active_tab().map(|tab| &tab.content) {
         Some(TabContent::Table(table)) => {
-            let ds = &table.dataset;
-            right = right.push(item(
-                Some(Icon::Table),
-                format!("{} × {}", thousands(ds.row_count()), ds.columns().len()),
-            ));
-            if ds.byte_size() > 0 {
-                right = right.push(item(None, human_bytes(ds.byte_size())));
-            }
-            right = right.push(item(
-                None,
-                format!("opened in {} ms", table.open_time.as_millis()),
-            ));
-            if let Some(f) = ds.format() {
-                right = right.push(item(None, f.to_string()));
+            if let Some(f) = table.dataset.format() {
+                right = right.push(item(f.to_string()));
             }
         }
         Some(TabContent::Text(_)) => {
-            right = right.push(item(None, "LF".to_owned()));
-            right = right.push(item(None, "UTF-8".to_owned()));
+            right = right.push(item("LF".to_owned()));
+            right = right.push(item("UTF-8".to_owned()));
+            right = right.push(item("Read-only".to_owned()));
         }
         _ => {}
     }
-    right = right.push(item(Some(Icon::Box), interpreter(app)));
+    right = right.push(item(interpreter(app)));
     container(
         row![left, Space::new().width(Length::Fill), right]
             .align_y(Alignment::Center)
@@ -222,7 +217,11 @@ fn breadcrumbs(app: &App) -> El<'_> {
         if i > 0 {
             r = r.push(Icon::ChevronRight.view(10.0).color(t.text_faint));
         }
-        r = r.push(label(p, 11.5, if i == last { t.text } else { t.text_dim }));
+        r = r.push(label(
+            p,
+            TextSize::Small,
+            if i == last { t.text } else { t.text_dim },
+        ));
     }
     r.into()
 }
@@ -292,23 +291,6 @@ pub(crate) fn thousands(n: u64) -> String {
     out
 }
 
-/// Formats a byte count with binary units.
-pub(crate) fn human_bytes(n: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    #[allow(clippy::cast_precision_loss, reason = "display only")]
-    let mut v = n as f64;
-    let mut unit = 0;
-    while v >= 1024.0 && unit < UNITS.len() - 1 {
-        v /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{n} B")
-    } else {
-        format!("{v:.1} {}", UNITS[unit])
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,9 +309,6 @@ mod tests {
         assert_eq!(thousands(999), "999", "no separator");
         assert_eq!(thousands(1_000), "1,000", "one separator");
         assert_eq!(thousands(12_345_678), "12,345,678", "many");
-        assert_eq!(human_bytes(512), "512 B", "bytes");
-        assert_eq!(human_bytes(1536), "1.5 KiB", "kib");
-        assert_eq!(human_bytes(3 * 1024 * 1024 * 1024), "3.0 GiB", "gib");
     }
 
     fn render(a: &App) {

@@ -5,12 +5,10 @@ use std::path::Path;
 
 use dataworks_data::ColumnKind;
 use dataworks_ui::{Icon, Tokens, fonts, style};
-use iced::widget::{
-    Space, button, column, container, row, scrollable, stack, text, tooltip::Position,
-};
+use iced::widget::{Space, button, column, container, row, scrollable, stack, tooltip::Position};
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
-use super::{El, INSET, empty_state, hline, icon_button, inspector, label, tip};
+use super::{El, INSET, TextSize, empty_state, hline, icon_button, inspector, label, tip};
 use crate::app::{App, Level, Message};
 use crate::explorer::Node;
 use crate::keymap::Command;
@@ -129,29 +127,22 @@ fn dot<'a>(color: Color) -> El<'a> {
 /// A tool window: header plus content.
 pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
     let t = app.tokens;
-    let (extra, body): (Option<El<'_>>, El<'_>) = match tool {
-        Tool::Project => (Some(pixi_badge(app)), project(app)),
-        Tool::Database => (None, database(app)),
-        Tool::Packages => (Some(badge(t, "default", t.success)), packages(app)),
-        Tool::Console => (None, console(app)),
-        Tool::Problems => (Some(count_badge(t, app.problem_count())), problems(app)),
-        Tool::Terminal => (
-            None,
-            empty_state(
-                t,
-                Icon::Terminal,
-                "Terminal",
-                "An integrated terminal running in the pixi environment arrives in M2.".to_owned(),
-            ),
-        ),
-        Tool::Inspector => (None, inspector::inspector(app)),
-        Tool::Notifications => (None, notifications(app)),
+    let body = match tool {
+        Tool::Project => project(app),
+        Tool::Database => database(app),
+        Tool::Packages => packages(app),
+        Tool::Console => console(app),
+        Tool::Problems => problems(app),
+        Tool::Terminal => empty_state(t, "No terminal sessions"),
+        Tool::Inspector => inspector::inspector(app),
+        Tool::Notifications => notifications(app),
     };
-    let mut header = row![label(tool.title(), 13.0, t.text).font(fonts::UI_SEMIBOLD)]
+    let mut header = row![label(tool.title(), TextSize::Body, t.text).font(fonts::UI_SEMIBOLD)]
         .spacing(8)
         .align_y(Alignment::Center);
-    if let Some(e) = extra {
-        header = header.push(e);
+    let count = app.problem_count();
+    if tool == Tool::Problems && count > 0 {
+        header = header.push(label(count.to_string(), TextSize::Body, t.text_dim));
     }
     header = header
         .push(Space::new().width(Length::Fill))
@@ -179,41 +170,6 @@ pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
         .center_y(38),
         container(body).height(Length::Fill),
     ]
-    .into()
-}
-
-fn badge(_t: Tokens, s: &str, color: Color) -> El<'_> {
-    container(text(s).size(10.5).font(fonts::UI_MEDIUM))
-        .padding([1, 6])
-        .style(style::badge(color))
-        .into()
-}
-
-fn count_badge<'a>(t: Tokens, n: usize) -> El<'a> {
-    let color = if n == 0 { t.text_faint } else { t.danger };
-    container(text(n.to_string()).size(10.5).font(fonts::UI_MEDIUM))
-        .padding([1, 6])
-        .style(style::badge(color))
-        .into()
-}
-
-fn pixi_badge(app: &App) -> El<'_> {
-    let t = app.tokens;
-    let (color, msg) = if app.explorer.has_pixi {
-        (t.success, "pixi")
-    } else {
-        (t.text_faint, "no pixi")
-    };
-    container(
-        row![
-            Icon::Box.view(10.0),
-            text(msg).size(10.5).font(fonts::UI_MEDIUM)
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center),
-    )
-    .padding([1, 6])
-    .style(style::badge(color))
     .into()
 }
 
@@ -309,7 +265,7 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
         row![
             chevron,
             icon.view(14.0).color(icon_color),
-            label(&n.name, 12.5, if is_active { t.text } else { t.text_dim }),
+            label(&n.name, TextSize::Body, t.text),
         ],
         is_active,
         msg,
@@ -326,12 +282,7 @@ fn by_file(columns: &[IndexedColumn]) -> Vec<&[IndexedColumn]> {
 fn database(app: &App) -> El<'_> {
     let t = app.tokens;
     if app.columns.is_empty() {
-        return empty_state(
-            t,
-            Icon::Database,
-            "No tables yet",
-            "Workspace datasets appear here as SQL tables once indexed.".to_owned(),
-        );
+        return empty_state(t, "No data sources");
     }
     let mut rows = column![tree_button(
         t,
@@ -339,8 +290,8 @@ fn database(app: &App) -> El<'_> {
         row![
             Icon::ChevronDown.view(12.0).color(t.text_faint),
             Icon::Database.view(14.0).color(t.accent),
-            label("workspace", 12.5, t.text),
-            label("DuckDB · auto-registered", 11.5, t.text_faint),
+            label("workspace", TextSize::Body, t.text),
+            label("DuckDB", TextSize::Body, t.text_faint),
         ],
         false,
         Message::Command(Command::Tool(Tool::Database)),
@@ -349,17 +300,9 @@ fn database(app: &App) -> El<'_> {
     for group in by_file(&app.columns) {
         rows = table_rows(app, group, rows);
     }
-    column![
-        scrollable(rows.padding([0.0, LIST_PAD])).height(Length::Fill),
-        hline(t),
-        container(label(
-            "SQL console arrives in milestone 2",
-            11.5,
-            t.text_faint
-        ))
-        .padding([8.0, INSET]),
-    ]
-    .into()
+    scrollable(rows.padding([0.0, LIST_PAD]))
+        .height(Length::Fill)
+        .into()
 }
 
 /// A dataset in the Database tool window, with its columns when expanded.
@@ -387,11 +330,8 @@ fn table_rows<'a>(
             })
             .view(12.0)
             .color(t.text_faint),
-            Icon::Table
-                .view(14.0)
-                .color(t.kind_color(ColumnKind::Integer)),
-            label(stem, 12.5, t.text),
-            label(format!("{} columns", group.len()), 11.5, t.text_faint),
+            Icon::Table.view(14.0).color(t.accent),
+            label(stem, TextSize::Body, t.text),
         ],
         false,
         Message::ToggleTable(first.path.clone()),
@@ -402,15 +342,13 @@ fn table_rows<'a>(
                 row![
                     indent(2),
                     Space::new().width(CHEVRON),
-                    Icon::for_kind(c.kind)
-                        .view(13.0)
-                        .color(t.kind_color(c.kind)),
-                    label(&c.name, 12.5, t.text_dim),
-                    label(&c.dtype, 11.5, t.text_faint).font(fonts::MONO),
+                    Icon::for_kind(c.kind).view(14.0).color(t.text_faint),
+                    label(&c.name, TextSize::Body, t.text),
+                    label(&c.dtype, TextSize::Body, t.text_faint),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center)
-                .height(24)
+                .height(26)
                 .padding([0.0, INSET - LIST_PAD]),
             );
         }
@@ -423,57 +361,48 @@ fn table_rows<'a>(
 fn packages(app: &App) -> El<'_> {
     let t = app.tokens;
     match &app.pixi {
-        None => empty_state(
-            t,
-            Icon::Package,
-            "No pixi workspace",
-            "Add a pixi.toml to manage this project's environments.".to_owned(),
-        ),
-        Some(Err(e)) => empty_state(t, Icon::CircleAlert, "pixi.toml is invalid", e.clone()),
+        None => empty_state(t, "No pixi.toml in this project"),
+        Some(Err(e)) => empty_state(t, format!("Cannot read pixi.toml: {e}")),
         Some(Ok(m)) => manifest_view(t, m),
     }
 }
 
 fn manifest_view(t: Tokens, m: &PixiManifest) -> El<'_> {
-    let mut meta = row![].spacing(6).align_y(Alignment::Center);
-    for ch in &m.channels {
-        meta = meta.push(badge(t, ch, t.accent));
-    }
-    if !m.platforms.is_empty() {
-        meta = meta.push(label(
-            format!("{} platforms", m.platforms.len()),
-            11.5,
-            t.text_faint,
-        ));
-    }
-    for env in &m.environments {
-        meta = meta.push(badge(t, env, t.text_dim));
-    }
     let rows = m.packages.iter().map(|p| {
         let mut r = row![
-            Icon::Package.view(13.0).color(if p.source == Source::PyPi {
-                t.warning
-            } else {
-                t.success
-            }),
-            label(&p.name, 12.5, t.text),
+            Icon::Package.view(14.0).color(t.text_faint),
+            label(&p.name, TextSize::Body, t.text),
+            label(&p.spec, TextSize::Body, t.text_faint),
         ]
-        .spacing(7)
+        .spacing(GAP)
         .align_y(Alignment::Center);
+        let mut origin = Vec::new();
         if p.source == Source::PyPi {
-            r = r.push(badge(t, "pypi", t.warning));
+            origin.push("PyPI");
         }
         if let Some(f) = &p.feature {
-            r = r.push(badge(t, f, t.text_dim));
+            origin.push(f.as_str());
         }
-        r.push(Space::new().width(Length::Fill))
-            .push(label(&p.spec, 11.5, t.text_faint).font(fonts::MONO))
-            .height(26)
-            .padding([0.0, INSET])
-            .into()
+        if !origin.is_empty() {
+            r = r.push(Space::new().width(Length::Fill)).push(label(
+                origin.join(", "),
+                TextSize::Body,
+                t.text_faint,
+            ));
+        }
+        r.height(26).padding([0.0, INSET]).into()
     });
+    let summary = format!(
+        "{} on {}",
+        m.channels.join(", "),
+        if m.platforms.is_empty() {
+            "the current platform".to_owned()
+        } else {
+            m.platforms.join(", ")
+        }
+    );
     column![
-        container(meta).padding(Padding {
+        container(label(summary, TextSize::Small, t.text_dim)).padding(Padding {
             left: INSET,
             right: INSET,
             top: 0.0,
@@ -512,25 +441,13 @@ fn console(app: &App) -> El<'_> {
             Level::Error => t.danger,
         };
         row![
-            label(stamp, 12.0, t.text_faint).font(fonts::MONO),
-            level_icon(t, l.level),
-            label(&l.text, 12.0, color).font(fonts::MONO),
+            label(stamp, TextSize::Small, t.text_faint).font(fonts::MONO),
+            label(&l.text, TextSize::Small, color).font(fonts::MONO),
         ]
-        .spacing(10)
-        .align_y(Alignment::Center)
+        .spacing(12)
         .into()
     });
-    let prompt = row![
-        label(">>>", 12.0, t.accent).font(fonts::MONO),
-        label(
-            "Python console: the agent arrives in milestone 3",
-            12.0,
-            t.text_faint
-        )
-        .font(fonts::MONO),
-    ]
-    .spacing(10);
-    scrollable(column(lines).push(prompt).spacing(5).padding(Padding {
+    scrollable(column(lines).spacing(4).padding(Padding {
         left: INSET,
         right: INSET,
         top: 0.0,
@@ -545,19 +462,17 @@ fn console(app: &App) -> El<'_> {
 fn problems(app: &App) -> El<'_> {
     let t = app.tokens;
     if app.problem_count() == 0 {
-        return empty_state(
-            t,
-            Icon::CircleCheck,
-            "No problems found",
-            "Errors and warnings show up here.".to_owned(),
-        );
+        return empty_state(t, "No problems");
     }
     let rows = app.log.iter().filter(|l| l.level != Level::Info).map(|l| {
-        row![level_icon(t, l.level), label(&l.text, 12.5, t.text)]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .height(24)
-            .into()
+        row![
+            level_icon(t, l.level),
+            label(&l.text, TextSize::Body, t.text)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .height(26)
+        .into()
     });
     scrollable(column(rows).padding([0.0, INSET]))
         .height(Length::Fill)
@@ -569,12 +484,7 @@ fn problems(app: &App) -> El<'_> {
 fn notifications(app: &App) -> El<'_> {
     let t = app.tokens;
     if app.notifications.is_empty() {
-        return empty_state(
-            t,
-            Icon::Bell,
-            "No notifications",
-            "You're all caught up.".to_owned(),
-        );
+        return empty_state(t, "No notifications");
     }
     let cards = app.notifications.iter().enumerate().map(|(i, n)| {
         let close = icon_button(t, Icon::Close, 20.0, Some(Message::DismissNotification(i)));
@@ -582,8 +492,8 @@ fn notifications(app: &App) -> El<'_> {
             row![
                 level_icon(t, n.level),
                 column![
-                    label(&n.title, 12.5, t.text).font(fonts::UI_SEMIBOLD),
-                    label(&n.body, 12.0, t.text_dim),
+                    label(&n.title, TextSize::Body, t.text).font(fonts::UI_SEMIBOLD),
+                    label(&n.body, TextSize::Body, t.text_dim),
                 ]
                 .spacing(4)
                 .width(Length::Fill),

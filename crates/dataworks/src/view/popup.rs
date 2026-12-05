@@ -8,7 +8,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Border, Color, Length, Padding, Shadow, Theme, Vector};
 
-use super::{El, INSET, hline, label};
+use super::{El, INSET, TextSize, hline, label};
 use crate::app::{App, Message, SEARCH_INPUT};
 use crate::keymap::Command;
 use crate::search::{Hit, Scope, Target};
@@ -38,8 +38,6 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
         .into_iter()
         .map(|s| scope_tab(t, s, s == popup.scope));
     let header = row(tabs)
-        .push(Space::new().width(Length::Fill))
-        .push(label("Tab switches scope", 11.5, t.text_faint))
         .spacing(2)
         .align_y(Alignment::Center)
         .padding(Padding {
@@ -50,7 +48,7 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
         });
     let input = search_input(t, &popup.query);
     let body: El<'_> = if hits.is_empty() {
-        container(label("Nothing found", 13.0, t.text_faint))
+        container(label("Nothing found", TextSize::Body, t.text_faint))
             .center_x(Length::Fill)
             .padding(28)
             .into()
@@ -59,20 +57,12 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
             .height(Length::Shrink)
             .into()
     };
-    let footer = row![
-        label("↑↓ navigate · Enter open · Esc close", 11.5, t.text_faint),
-        Space::new().width(Length::Fill),
-        label(format!("{} results", hits.len()), 11.5, t.text_faint),
-    ]
-    .padding([7.0, INSET]);
     let card = container(column![
         header,
         hline(t),
         input,
         hline(t),
         container(body).max_height(420),
-        hline(t),
-        footer
     ])
     .width(WIDTH)
     .style(move |_: &Theme| container::Style {
@@ -80,12 +70,12 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
         border: Border {
             color: t.border,
             width: 1.0,
-            radius: 12.0.into(),
+            radius: style::RADIUS_ISLAND.into(),
         },
         shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45 * shown),
-            offset: Vector::new(0.0, 12.0),
-            blur_radius: 40.0,
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.3 * shown),
+            offset: Vector::new(0.0, 6.0),
+            blur_radius: 20.0,
         },
         ..container::Style::default()
     });
@@ -105,16 +95,16 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
 }
 
 fn search_input(t: Tokens, query: &str) -> El<'_> {
-    text_input("Type to search files, columns and actions", query)
+    text_input("", query)
         .id(SEARCH_INPUT)
         .on_input(Message::SearchInput)
         .font(fonts::UI)
-        .size(14.0)
+        .size(fonts::BODY)
         .padding([10.0, INSET])
         .icon(text_input::Icon {
             font: fonts::ICONS,
             code_point: Icon::Search.codepoint(),
-            size: Some(14.0.into()),
+            size: Some(fonts::BODY.into()),
             spacing: 10.0,
             side: text_input::Side::Left,
         })
@@ -144,12 +134,8 @@ fn scope_tab<'a>(t: Tokens, scope: Scope, active: bool) -> El<'a> {
     button(
         column![
             text(scope.label())
-                .size(12.5)
-                .font(if active {
-                    fonts::UI_SEMIBOLD
-                } else {
-                    fonts::UI_MEDIUM
-                })
+                .size(fonts::BODY)
+                .font(fonts::UI)
                 .color(if active { t.text } else { t.text_dim }),
             underline,
         ]
@@ -169,13 +155,14 @@ fn results<'a>(app: &'a App, t: Tokens, hits: &[Hit], selected: usize, scope: Sc
         if scope == Scope::All && section != Some(hit.section) {
             section = Some(hit.section);
             col = col.push(
-                container(label(hit.section.label(), 11.0, t.text_faint).font(fonts::UI_SEMIBOLD))
-                    .padding(Padding {
+                container(label(hit.section.label(), TextSize::Small, t.text_faint)).padding(
+                    Padding {
                         left: INSET - ROW_MARGIN,
                         right: INSET - ROW_MARGIN,
                         top: if i == 0 { 2.0 } else { 8.0 },
                         bottom: 3.0,
-                    }),
+                    },
+                ),
             );
         }
         col = col.push(result_row(app, t, hit, i, i == selected));
@@ -196,7 +183,7 @@ fn result_row<'a>(app: &'a App, t: Tokens, hit: &Hit, index: usize, selected: bo
         }
         Target::Column { .. } => {
             let kind = hit.kind.unwrap_or(dataworks_data::ColumnKind::Other);
-            (Icon::for_kind(kind), t.kind_color(kind), hit.detail.clone())
+            (Icon::for_kind(kind), t.text_faint, hit.detail.clone())
         }
         Target::Action(c) => (
             command_icon(*c, app),
@@ -206,9 +193,9 @@ fn result_row<'a>(app: &'a App, t: Tokens, hit: &Hit, index: usize, selected: bo
     };
     let content = row![
         icon.view(14.0).color(color),
-        label(hit.title.clone(), 13.0, t.text),
+        label(hit.title.clone(), TextSize::Body, t.text),
         Space::new().width(Length::Fill),
-        label(trailing, 12.0, t.text_faint),
+        label(trailing, TextSize::Body, t.text_faint),
     ]
     .spacing(10)
     .align_y(Alignment::Center);

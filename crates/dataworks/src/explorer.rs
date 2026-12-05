@@ -27,8 +27,6 @@ pub(crate) struct Explorer {
     pub root: Option<PathBuf>,
     nodes: Vec<Node>,
     expanded: HashSet<PathBuf>,
-    /// Whether the workspace root holds a `pixi.toml`.
-    pub has_pixi: bool,
 }
 
 impl Explorer {
@@ -45,7 +43,6 @@ impl Explorer {
             root: Some(root.to_path_buf()),
             nodes,
             expanded,
-            has_pixi: root.join("pixi.toml").is_file(),
         }
     }
 
@@ -178,7 +175,6 @@ mod tests {
     fn scans_sorted_and_filtered() {
         let d = fixture();
         let e = Explorer::scan(d.path());
-        assert!(e.has_pixi, "pixi workspace detected");
         assert_eq!(
             e.name(),
             d.path().file_name().unwrap().to_string_lossy(),
@@ -234,6 +230,5 @@ mod tests {
         assert!(e.visible("").is_empty(), "no nodes");
         let missing = Explorer::scan(Path::new("/definitely/not/here"));
         assert!(missing.visible("").is_empty(), "unreadable root is empty");
-        assert!(!missing.has_pixi, "no pixi");
     }
 }

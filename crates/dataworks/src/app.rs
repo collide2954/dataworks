@@ -48,7 +48,6 @@ pub(crate) struct Table {
     pub view: View,
     pub selected: Option<usize>,
     pub profile: Option<ColumnProfile>,
-    pub open_time: Duration,
     /// Smooth wheel scrolling: the vertical offset, eased.
     pub scroll: Tween,
     /// Profile charts growing in (`0..=1`).
@@ -271,7 +270,7 @@ impl App {
         });
         let env = match &self.pixi {
             Some(Ok(m)) => format!(
-                "pixi workspace · {} packages · {}",
+                "pixi: {} packages for {}",
                 m.packages.len(),
                 m.platforms.join(", ")
             ),
@@ -283,11 +282,11 @@ impl App {
                 });
                 format!("pixi.toml is invalid: {e}")
             }
-            None => "no pixi.toml: environments are unmanaged".to_owned(),
+            None => "No pixi.toml found".to_owned(),
         };
         self.log(
             Level::Info,
-            format!("DataWorks started · workspace {}", self.explorer.name()),
+            format!("Opened project {}", self.explorer.name()),
         );
         self.log(Level::Info, env);
     }
@@ -503,7 +502,7 @@ impl App {
                 self.log(
                     Level::Info,
                     format!(
-                        "Indexed {} columns in {files} datasets for Search Everywhere",
+                        "Indexed {} columns in {files} datasets",
                         thousands(columns.len() as u64)
                     ),
                 );
@@ -696,16 +695,11 @@ impl App {
             }) => {
                 let widths = grid::auto_widths(dataset.columns(), &page, Metrics::default());
                 let line = format!(
-                    "Opened {}: {} rows × {} columns in {} ms ({})",
+                    "Opened {} ({} rows, {} columns) in {} ms",
                     tab.title,
                     thousands(dataset.row_count()),
                     dataset.columns().len(),
                     elapsed.as_millis(),
-                    if dataset.is_lazy() {
-                        "lazy scan"
-                    } else {
-                        "in memory"
-                    }
                 );
                 let table = Table {
                     dataset,
@@ -714,7 +708,6 @@ impl App {
                     view: View::default(),
                     selected: None,
                     profile: None,
-                    open_time: elapsed,
                     scroll: Tween::settled(0.0, now),
                     grow: Tween::settled(1.0, now),
                     pending_page: None,
@@ -1339,7 +1332,7 @@ pub(crate) mod tests {
         assert!(broken.log[1].text.contains("invalid"), "and logged");
 
         let none = app(Args::default());
-        assert!(none.log[1].text.contains("no pixi.toml"), "unmanaged");
+        assert!(none.log[1].text.contains("No pixi.toml"), "unmanaged");
         assert!(!none.indexing, "nothing to index");
     }
 

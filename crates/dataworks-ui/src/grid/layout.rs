@@ -31,7 +31,7 @@ impl Default for Metrics {
         Self {
             row_height: 26.0,
             header_height: 46.0,
-            cell_text: 12.5,
+            cell_text: crate::fonts::BODY,
             cell_padding: 10.0,
             scrollbar: 10.0,
         }

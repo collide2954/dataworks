@@ -42,6 +42,11 @@ pub const ICONS: Font = Font {
     ..Font::DEFAULT
 };
 
+/// Interface text size, as in JetBrains IDEs. Most text uses this.
+pub const BODY: f32 = 13.0;
+/// Secondary text: status bar, hints, details next to a primary label.
+pub const SMALL: f32 = 12.0;
+
 /// Advance width of one [`MONO`] glyph as a fraction of the font size.
 pub const MONO_ADVANCE: f32 = 0.6;
 

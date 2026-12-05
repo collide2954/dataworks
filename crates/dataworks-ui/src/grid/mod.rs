@@ -346,17 +346,12 @@ impl<Message> Painter<'_, '_, Message> {
             _ => None,
         };
 
-        if let Some(sel) = self.grid.selected
-            && let Some(x) = self.column_x(sel, gutter)
-        {
-            let w = self.grid.layout_widths.get(sel).copied().unwrap_or(0.0);
-            frame.fill_rectangle(
-                Point::new(x, header),
-                Size::new(w, self.size.height),
-                t.accent_soft,
-            );
-        }
-
+        // The selected column is tinted over the row stripes, so it reads as
+        // one even band.
+        let selected = self.grid.selected.and_then(|sel| {
+            let x = self.column_x(sel, gutter)?;
+            Some((x, self.grid.layout_widths.get(sel).copied().unwrap_or(0.0)))
+        });
         for row in self.layout.visible_rows(view) {
             let y = self.layout.row_y(row, view);
             if row % 2 == 1 {
@@ -368,6 +363,14 @@ impl<Message> Painter<'_, '_, Message> {
                     Size::new(width, rh32),
                     with_alpha(t.bg_hover, 0.8),
                 );
+            }
+            if let Some((x, w)) = selected {
+                frame.fill_rectangle(Point::new(x, y), Size::new(w, rh32), t.accent_soft);
+            }
+            // Text ignores clip regions, so a row cut off by the bottom edge
+            // shows only its background; scrolling reveals its values.
+            if !self.text_fits(y) {
+                continue;
             }
             let cells = self.grid.page.row(row);
             let mut x = gutter + x0;
@@ -407,6 +410,12 @@ impl<Message> Painter<'_, '_, Message> {
                 with_alpha(t.border, 0.55),
             );
         }
+    }
+
+    /// Whether a row starting at `y` is tall enough on screen for its text.
+    fn text_fits(&self, y: f32) -> bool {
+        let m = self.layout.metrics;
+        y + row_center(m) + m.cell_text / 2.0 <= self.size.height
     }
 
     fn column_x(&self, index: usize, gutter: f32) -> Option<f32> {
@@ -470,6 +479,9 @@ impl<Message> Painter<'_, '_, Message> {
         frame.fill_rectangle(Point::new(gutter - 1.0, 0.0), Size::new(1.0, h), t.border);
         for row in self.layout.visible_rows(self.grid.view) {
             let y = self.layout.row_y(row, self.grid.view);
+            if !self.text_fits(y) {
+                continue;
+            }
             frame.fill_text(Text {
                 content: (row + 1).to_string(),
                 position: Point::new(gutter - m.cell_padding, y + row_center(m)),
@@ -544,33 +556,35 @@ impl<Message> Painter<'_, '_, Message> {
         let Some((x, w)) = visible_span(x, w, left, right) else {
             return;
         };
-        let kind_color = tokens.kind_color(col.kind);
         frame.fill_text(Text {
             content: Icon::for_kind(col.kind).codepoint().to_string(),
             position: Point::new(x + metrics.cell_padding, 15.0),
-            color: kind_color,
+            color: tokens.text_faint,
             size: 12.0.into(),
             font: fonts::ICONS,
             align_y: Vertical::Center,
             ..Text::default()
         });
-        let name_chars = max_chars(w - 2.0 * metrics.cell_padding - 18.0, 12.5 * 0.95);
+        let name_chars = max_chars(w - 2.0 * metrics.cell_padding - 18.0, fonts::BODY * 0.95);
         frame.fill_text(Text {
             content: ellipsize(&col.name, name_chars).into_owned(),
             position: Point::new(x + metrics.cell_padding + 18.0, 15.0),
             color: tokens.text,
-            size: 12.5.into(),
-            font: fonts::UI_SEMIBOLD,
+            size: fonts::BODY.into(),
+            font: fonts::UI_MEDIUM,
             align_y: Vertical::Center,
             ..Text::default()
         });
         frame.fill_text(Text {
-            content: ellipsize(&col.dtype, max_chars(w - 2.0 * metrics.cell_padding, 10.5))
-                .into_owned(),
+            content: ellipsize(
+                &col.dtype,
+                max_chars(w - 2.0 * metrics.cell_padding, fonts::SMALL * 0.9),
+            )
+            .into_owned(),
             position: Point::new(x + metrics.cell_padding, 33.0),
-            color: with_alpha(kind_color, 0.75),
-            size: 10.5.into(),
-            font: fonts::MONO,
+            color: tokens.text_faint,
+            size: fonts::SMALL.into(),
+            font: fonts::UI,
             align_y: Vertical::Center,
             ..Text::default()
         });
@@ -589,16 +603,6 @@ impl<Message> Painter<'_, '_, Message> {
             Size::new(1.0, header),
             t.border,
         );
-        frame.fill_text(Text {
-            content: Icon::Table.codepoint().to_string(),
-            position: Point::new(gutter / 2.0, header / 2.0),
-            color: t.text_faint,
-            size: 13.0.into(),
-            font: fonts::ICONS,
-            align_x: TextAlign::Center,
-            align_y: Vertical::Center,
-            ..Text::default()
-        });
     }
 
     fn round_corners(&self, frame: &mut Frame) {

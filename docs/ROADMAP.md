@@ -12,7 +12,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Virtualized GPU data grid (f64 scroll math, placeholder rows, scrollbar drag, smooth wheel scrolling)
 - [x] Subtle motion: eased tweens (120–260 ms), frames only while animating, none in screenshot mode
 - [x] Polars engine: CSV, TSV, Parquet, Arrow IPC, JSON, NDJSON, Excel/ODS; lazy columnar scans
-- [x] Column inspector: completeness, distinct values, stats, histogram, top values
+- [x] Column inspector: nulls, distinct values, stats, histogram, top values
 - [x] DataWorks Engine Protocol v1: messages + sans-IO framing (property-tested)
 
 ## M2: SQL, environments and editor (in this order)

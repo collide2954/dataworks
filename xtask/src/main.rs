@@ -14,7 +14,7 @@ const HELP: &str = "\
 cargo xtask <COMMAND>
 
 COMMANDS:
-    lint-policy    Check SPDX headers and the unsafe-code policy
+    lint-policy    Check SPDX headers, the unsafe-code policy and UI typography rules
     coverage       Run tests under llvm-cov and enforce per-crate thresholds
     ci             lint-policy + fmt + clippy + tests + coverage (what CI runs)
 ";
@@ -139,6 +139,7 @@ fn lint_policy(root: &Path) -> Result<()> {
                 rel(root, f)
             ));
         }
+        problems.extend(ui_text_problems(&rel(root, f), &text));
     }
     let crates = fs::read_dir(root.join("crates")).context("listing crates")?;
     for c in crates.flatten() {
@@ -163,6 +164,41 @@ fn lint_policy(root: &Path) -> Result<()> {
     } else {
         bail!("policy violations:\n  {}", problems.join("\n  "))
     }
+}
+
+/// Interface typography rules: view code takes font sizes from the type
+/// scale (`fonts::BODY`, `fonts::SMALL` or a named constant), and user-facing
+/// text uses plain wording instead of `·` separators.
+fn ui_text_problems(path: &str, text: &str) -> Vec<String> {
+    let path = path.replace('\\', "/");
+    let ui =
+        path.starts_with("crates/dataworks/src/") || path.starts_with("crates/dataworks-ui/src/");
+    let view = path.starts_with("crates/dataworks/src/view/");
+    let mut out = Vec::new();
+    if !ui {
+        return out;
+    }
+    for (i, line) in text.lines().enumerate() {
+        if line.trim_start().starts_with("//") {
+            continue;
+        }
+        if line.contains('\u{b7}') {
+            out.push(format!(
+                "{path}:{}: `·` separator in UI text; use plain wording",
+                i + 1
+            ));
+        }
+        let literal_size = line
+            .match_indices(".size(")
+            .any(|(at, m)| line[at + m.len()..].starts_with(|c: char| c.is_ascii_digit()));
+        if view && literal_size {
+            out.push(format!(
+                "{path}:{}: literal font size; use fonts::BODY, fonts::SMALL or a named constant",
+                i + 1
+            ));
+        }
+    }
+    out
 }
 
 fn rel(root: &Path, p: &Path) -> String {
@@ -307,6 +343,42 @@ mod tests {
         assert!(
             (percent((0, 0)) - 100.0).abs() < f64::EPSILON,
             "empty crate"
+        );
+    }
+
+    #[test]
+    fn ui_typography_rules() {
+        let view = "crates/dataworks/src/view/x.rs";
+        assert!(
+            ui_text_problems(view, "text(a).size(fonts::BODY)").is_empty(),
+            "scale"
+        );
+        assert_eq!(
+            ui_text_problems(view, "text(a).size(12.5)").len(),
+            1,
+            "literal"
+        );
+        assert_eq!(
+            ui_text_problems(view, "\"a \u{b7} b\"").len(),
+            1,
+            "separator"
+        );
+        assert!(
+            ui_text_problems(view, "// a \u{b7} b, .size(3.0)").is_empty(),
+            "comments"
+        );
+        assert!(
+            ui_text_problems("crates/dataworks-ui/src/grid.rs", "size(12.5)").is_empty(),
+            "literal sizes allowed outside views"
+        );
+        assert_eq!(
+            ui_text_problems("crates\\dataworks-ui\\src\\a.rs", "\"\u{b7}\"").len(),
+            1,
+            "windows paths"
+        );
+        assert!(
+            ui_text_problems("docs/a.md", "\u{b7}").is_empty(),
+            "docs exempt"
         );
     }
 

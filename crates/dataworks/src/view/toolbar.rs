@@ -8,10 +8,13 @@ use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{Space, button, container, row, text, tooltip::Position};
 use iced::{Alignment, Border, Color, Length, Theme};
 
-use super::{El, icon_button, interpreter, label, tip};
+use super::{El, TextSize, icon_button, interpreter, label, tip};
 use crate::app::{App, Message};
 use crate::keymap::Command;
 use crate::tools::Tool;
+
+/// Initials inside the 20 px project tile.
+const TILE_TEXT: f32 = 10.0;
 
 /// Tile colors for the project widget, picked by project name.
 const TILE_COLORS: [u32; 6] = [
@@ -51,7 +54,7 @@ pub(super) fn main_toolbar(app: &App) -> El<'_> {
                 app.branch
                     .clone()
                     .unwrap_or_else(|| "Version control".to_owned()),
-                13.0,
+                TextSize::Body,
                 t.text
             ),
             Icon::ChevronDown.view(10.0).color(t.text_faint),
@@ -116,7 +119,7 @@ fn project_widget(app: &App) -> El<'_> {
     let color = tile_color(&name);
     let tile = container(
         text(initials(&name))
-            .size(10.0)
+            .size(TILE_TEXT)
             .font(fonts::UI_SEMIBOLD)
             .color(Color::WHITE),
     )
@@ -134,7 +137,10 @@ fn project_widget(app: &App) -> El<'_> {
         t,
         row![
             tile,
-            text(name).size(13.0).font(fonts::UI_SEMIBOLD).color(t.text),
+            text(name)
+                .size(fonts::BODY)
+                .font(fonts::UI_SEMIBOLD)
+                .color(t.text),
             Icon::ChevronDown.view(10.0).color(t.text_faint),
         ],
         Some(Message::Command(Command::Tool(Tool::Project))),
@@ -150,7 +156,7 @@ fn run_widget(app: &App) -> El<'_> {
             Icon::Box
                 .view(13.0)
                 .color(if has_env { t.success } else { t.text_faint }),
-            label(interpreter(app), 13.0, t.text),
+            label(interpreter(app), TextSize::Body, t.text),
             Icon::ChevronDown.view(10.0).color(t.text_faint),
         ],
         Some(Message::Command(Command::Tool(Tool::Packages))),
@@ -160,14 +166,14 @@ fn run_widget(app: &App) -> El<'_> {
         t,
         container(Icon::Play.view(15.0).color(t.text_faint)).center(30),
         "Run",
-        Some("Python agent arrives in M3".to_owned()),
+        None,
         Position::Bottom,
     );
     let debug = tip(
         t,
         container(Icon::Bug.view(14.0).color(t.text_faint)).center(30),
         "Debug",
-        Some("Python agent arrives in M3".to_owned()),
+        None,
         Position::Bottom,
     );
     row![env, run, debug, icon_button(t, Icon::More, 30.0, None)]
