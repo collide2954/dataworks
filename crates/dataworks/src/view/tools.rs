@@ -8,8 +8,8 @@ use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{Space, button, column, container, row, scrollable, stack, tooltip::Position};
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
-use super::{El, INSET, TextSize, empty_state, hline, icon_button, inspector, label, tip};
-use crate::app::{App, Level, Message};
+use super::{El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, tip};
+use crate::app::{App, Level, Message, TabContent};
 use crate::explorer::Node;
 use crate::keymap::Command;
 use crate::search::IndexedColumn;
@@ -30,6 +30,7 @@ pub(super) fn left_stripe(app: &App) -> El<'_> {
     .spacing(4);
     let bottom = column![
         stripe_button(app, Tool::Console),
+        stripe_button(app, Tool::Results),
         stripe_button(app, Tool::Problems),
         stripe_button(app, Tool::Terminal),
     ]
@@ -132,6 +133,7 @@ pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
         Tool::Database => database(app),
         Tool::Packages => packages(app),
         Tool::Console => console(app),
+        Tool::Results => results(app),
         Tool::Problems => problems(app),
         Tool::Terminal => empty_state(t, "No terminal sessions"),
         Tool::Inspector => inspector::inspector(app),
@@ -331,7 +333,11 @@ fn table_rows<'a>(
             .view(12.0)
             .color(t.text_faint),
             Icon::Table.view(14.0).color(t.accent),
-            label(stem, TextSize::Body, t.text),
+            label(
+                app.sql.view_for(&first.path).map_or(stem, str::to_owned),
+                TextSize::Body,
+                t.text
+            ),
         ],
         false,
         Message::ToggleTable(first.path.clone()),
@@ -410,6 +416,55 @@ fn manifest_view(t: Tokens, m: &PixiManifest) -> El<'_> {
         }),
         hline(t),
         scrollable(column(rows).padding([4, 0])).height(Length::Fill),
+    ]
+    .into()
+}
+
+// ---------------------------------------------------------------- results
+
+fn results(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let Some(active) = app.active_result() else {
+        return empty_state(t, "Run a query in a SQL console to see its results here");
+    };
+    let tabs = app.results.iter().map(|r| {
+        editor::tab_button(
+            t,
+            r,
+            r.id == active.id,
+            Message::SelectResult(r.id),
+            Message::CloseResult(r.id),
+        )
+    });
+    let mut strip = row(tabs).spacing(4).align_y(Alignment::Center);
+    if let TabContent::Table(table) = &active.content {
+        strip = strip.push(Space::new().width(Length::Fill)).push(label(
+            format!("{} rows", super::thousands(table.dataset.row_count())),
+            TextSize::Small,
+            t.text_dim,
+        ));
+    }
+    let body: El<'_> = match &active.content {
+        TabContent::Table(table) => editor::grid(app, active.id, table),
+        TabContent::Failed(e) => scrollable(
+            container(label(e, TextSize::Body, t.danger).font(fonts::MONO)).padding([4.0, INSET]),
+        )
+        .height(Length::Fill)
+        .into(),
+        TabContent::Done(msg) => empty_state(t, msg.as_str()),
+        TabContent::Loading | TabContent::Text(_) | TabContent::Console(_) => {
+            empty_state(t, "Running…")
+        }
+    };
+    column![
+        container(strip.height(32)).padding(Padding {
+            left: INSET - 8.0,
+            right: INSET,
+            top: 0.0,
+            bottom: 4.0,
+        }),
+        hline(t),
+        body,
     ]
     .into()
 }

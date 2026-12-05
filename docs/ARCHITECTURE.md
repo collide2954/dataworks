@@ -1,14 +1,14 @@
 # Architecture
 
 ```
-            ┌──────────────────────── dataworks (app) ────────────────────────┐
-            │  App state ── update(Message) ── view() ── Tasks (spawn_blocking) │
-            └───────┬───────────────┬──────────────────┬──────────────┬────────┘
-                    │               │                  │              │
-           dataworks-ui     dataworks-data     dataworks-protocol   dataworks-platform
-        tokens, fonts, icons   Polars engine       DWP messages      OS chrome conventions
-        title bar, grid,       paging, profiles    sans-IO framing   (only crate allowed FFI)
-        charts
+        ┌──────────────────────────── dataworks (app) ────────────────────────────┐
+        │   App state ── update(Message) ── view() ── Tasks (spawn_blocking)       │
+        └──────┬──────────────┬──────────────┬───────────────┬──────────────┬─────┘
+               │              │              │               │              │
+        dataworks-ui   dataworks-data   dataworks-sql   dataworks-protocol  dataworks-platform
+     tokens, fonts,    Polars engine    DuckDB, views,  DWP messages     OS chrome conventions
+     icons, title bar, paging,          SQL lexer       sans-IO framing  (only crate allowed FFI)
+     grid, charts      profiles
 ```
 
 ## Principles
@@ -24,7 +24,11 @@
 4. **Our own protocol.** IDE ↔ language agents speak DWP ([spec](protocol.md)):
    MessagePack control frames, Arrow IPC data frames. Agents stay thin (execute and
    report live objects); completion and diagnostics are computed in Rust.
-5. **pixi-native.** A DataWorks project is a pixi workspace. Environments will be
+5. **One grid for everything.** SQL results are written to Parquet under
+   `.dataworks/results/` and opened as lazy datasets, so a billion-row query
+   result pages and profiles exactly like a file. Every workspace dataset is a
+   DuckDB view named after its file.
+6. **pixi-native.** A DataWorks project is a pixi workspace. Environments will be
    solved and installed in-process via `rattler` (M2).
 
 ## Window chrome

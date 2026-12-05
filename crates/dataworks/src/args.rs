@@ -21,6 +21,8 @@ pub(crate) struct Args {
     pub appearance: Appearance,
     /// Open Search Everywhere with this query at startup.
     pub search: Option<String>,
+    /// Open a SQL console with this query and run it once DuckDB is ready.
+    pub sql: Option<String>,
     /// Save a PNG screenshot here once loaded, then exit.
     pub screenshot: Option<PathBuf>,
     /// Print usage and exit.
@@ -39,6 +41,7 @@ OPTIONS:
         --chrome <OS>        Preview window chrome: macos | windows | linux
         --light              Start in light appearance
         --search <QUERY>     Open Search Everywhere with QUERY
+        --sql <QUERY>        Open a SQL console with QUERY and run it
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
 ";
@@ -54,6 +57,7 @@ impl Args {
                 "-h" | "--help" => out.help = true,
                 "-w" | "--workspace" => out.workspace = Some(value(&arg)?.into()),
                 "--search" => out.search = Some(value(&arg)?),
+                "--sql" => out.sql = Some(value(&arg)?),
                 "--select" => {
                     let v = value(&arg)?;
                     out.select_column = Some(
@@ -104,6 +108,8 @@ mod tests {
             "--light",
             "--search",
             "fare",
+            "--sql",
+            "SELECT 1",
             "--screenshot",
             "out.png",
             "a.csv",
@@ -116,6 +122,7 @@ mod tests {
         assert_eq!(a.appearance, Appearance::Light, "light");
         assert_eq!(a.screenshot, Some("out.png".into()), "screenshot");
         assert_eq!(a.search.as_deref(), Some("fare"), "search");
+        assert_eq!(a.sql.as_deref(), Some("SELECT 1"), "sql");
         assert_eq!(
             a.open,
             vec![PathBuf::from("a.csv"), "b.parquet".into()],

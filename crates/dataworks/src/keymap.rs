@@ -20,6 +20,7 @@ pub(crate) enum Command {
     GoToFile,
     GoToColumn,
     FindAction,
+    NewConsole,
     Tool(Tool),
     HideAllTools,
     CloseTab,
@@ -30,15 +31,17 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 17] = [
+    pub(crate) const ALL: [Self; 19] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
         Self::FindAction,
+        Self::NewConsole,
         Self::Tool(Tool::Project),
         Self::Tool(Tool::Database),
         Self::Tool(Tool::Packages),
         Self::Tool(Tool::Console),
+        Self::Tool(Tool::Results),
         Self::Tool(Tool::Problems),
         Self::Tool(Tool::Terminal),
         Self::Tool(Tool::Inspector),
@@ -57,11 +60,13 @@ impl Command {
             Self::GoToFile => "Go to File…",
             Self::GoToColumn => "Go to Column…",
             Self::FindAction => "Find Action…",
+            Self::NewConsole => "New SQL Console",
             Self::Tool(tool) => match tool {
                 Tool::Project => "Project Tool Window",
                 Tool::Database => "Database Tool Window",
                 Tool::Packages => "Packages Tool Window",
                 Tool::Console => "Console Tool Window",
+                Tool::Results => "Results Tool Window",
                 Tool::Problems => "Problems Tool Window",
                 Tool::Terminal => "Terminal Tool Window",
                 Tool::Inspector => "Column Inspector Tool Window",
@@ -270,6 +275,8 @@ impl Keymap {
                 (c(Char('4')).logo(), Command::Tool(Tool::Console)),
                 (c(Char('6')).logo(), Command::Tool(Tool::Problems)),
                 (c(Char('7')).logo(), Command::Tool(Tool::Inspector)),
+                (c(Char('8')).logo(), Command::Tool(Tool::Results)),
+                (c(F(10)).shift().logo(), Command::NewConsole),
                 (c(F(12)).alt(), Command::Tool(Tool::Terminal)),
                 (c(F(12)).shift().logo(), Command::HideAllTools),
                 (c(Char('w')).logo(), Command::CloseTab),
@@ -286,6 +293,8 @@ impl Keymap {
                 (c(Char('4')).alt(), Command::Tool(Tool::Console)),
                 (c(Char('6')).alt(), Command::Tool(Tool::Problems)),
                 (c(Char('7')).alt(), Command::Tool(Tool::Inspector)),
+                (c(Char('8')).alt(), Command::Tool(Tool::Results)),
+                (c(F(10)).ctrl().shift(), Command::NewConsole),
                 (c(F(12)).alt(), Command::Tool(Tool::Terminal)),
                 (c(F(12)).ctrl().shift(), Command::HideAllTools),
                 (c(F(4)).ctrl(), Command::CloseTab),

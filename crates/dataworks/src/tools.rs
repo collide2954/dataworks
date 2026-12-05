@@ -21,6 +21,7 @@ pub(crate) enum Tool {
     Database,
     Packages,
     Console,
+    Results,
     Problems,
     Terminal,
     Inspector,
@@ -30,11 +31,12 @@ pub(crate) enum Tool {
 impl Tool {
     /// Every tool window, in stripe order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Project,
         Self::Database,
         Self::Packages,
         Self::Console,
+        Self::Results,
         Self::Problems,
         Self::Terminal,
         Self::Inspector,
@@ -45,7 +47,7 @@ impl Tool {
     pub(crate) const fn side(self) -> Side {
         match self {
             Self::Project | Self::Database | Self::Packages => Side::Left,
-            Self::Console | Self::Problems | Self::Terminal => Side::Bottom,
+            Self::Console | Self::Results | Self::Problems | Self::Terminal => Side::Bottom,
             Self::Inspector | Self::Notifications => Side::Right,
         }
     }
@@ -57,6 +59,7 @@ impl Tool {
             Self::Database => "Database",
             Self::Packages => "Packages",
             Self::Console => "Console",
+            Self::Results => "Results",
             Self::Problems => "Problems",
             Self::Terminal => "Terminal",
             Self::Inspector => "Column Inspector",
@@ -71,6 +74,7 @@ impl Tool {
             Self::Database => Icon::Database,
             Self::Packages => Icon::Package,
             Self::Console => Icon::SquareTerminal,
+            Self::Results => Icon::Table,
             Self::Problems => Icon::AlertTriangle,
             Self::Terminal => Icon::Terminal,
             Self::Inspector => Icon::ChartColumn,
@@ -159,7 +163,7 @@ mod tests {
         }
         let on = |side| Tool::ALL.iter().filter(|t| t.side() == side).count();
         assert_eq!(on(Side::Left), 3, "left stripe");
-        assert_eq!(on(Side::Bottom), 3, "bottom group");
+        assert_eq!(on(Side::Bottom), 4, "bottom group");
         assert_eq!(on(Side::Right), 2, "right stripe");
     }
 

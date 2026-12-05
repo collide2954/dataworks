@@ -12,7 +12,7 @@ use crate::app::{App, Table};
 
 pub(super) fn inspector(app: &App) -> El<'_> {
     let t = app.tokens;
-    match app.active_table() {
+    match app.inspected().map(|(_, table)| table) {
         Some(table) => {
             #[allow(clippy::cast_possible_truncation, reason = "0..=1")]
             let growth = table.grow.value(app.now) as f32;

@@ -19,6 +19,7 @@ publish = false
 dataworks-data = { path = "crates/dataworks-data" }
 dataworks-platform = { path = "crates/dataworks-platform" }
 dataworks-protocol = { path = "crates/dataworks-protocol" }
+dataworks-sql = { path = "crates/dataworks-sql" }
 dataworks-ui = { path = "crates/dataworks-ui" }
 
 # UI
@@ -47,11 +48,23 @@ polars = { version = "0.55", default-features = false, features = [
   "dtype-duration",
   "dtype-time",
   "dtype-categorical",
+  # DuckDB results use these types (`SELECT 1.5` is a DECIMAL).
+  "dtype-decimal",
+  "dtype-i8",
+  "dtype-i16",
+  "dtype-u8",
+  "dtype-u16",
+  "dtype-i128",
+  "dtype-struct",
+  "dtype-array",
   "strings",
   "temporal",
   "fmt",
 ] }
 calamine = "0.39"
+# SQL: DuckDB compiled from source (no system library), with the Parquet and
+# JSON extensions built in so queries work offline.
+duckdb = { version = "1", default-features = false, features = ["bundled", "parquet", "json"] }
 
 # Workspace files (pixi manifests)
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
@@ -137,6 +150,11 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# DuckDB's C++ objects with debug info take ~8 GB per build; we never step
+# into them.
+[profile.dev.package.libduckdb-sys]
+debug = false
 
 [profile.release]
 lto = "thin"

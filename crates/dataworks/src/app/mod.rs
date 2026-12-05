@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Application state and update logic (the Elm architecture).
 
+mod sql;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +27,12 @@ use crate::search::{self, Corpus, Hit, IndexedColumn, IndexedFile, Scope, Target
 use crate::tools::{Tool, ToolWindows};
 use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
+
+pub(crate) use sql::{
+    Completing, Console, SqlEvent, SqlState, Suggestions, console_editor_id, state_dir,
+};
+#[cfg(test)]
+pub(crate) use sql::{execute, start};
 
 /// Rows fetched per page request.
 const PAGE_ROWS: usize = 512;
@@ -56,12 +64,34 @@ pub(crate) struct Table {
     viewport: Size,
 }
 
+impl Table {
+    /// A table showing `page` of `dataset`, scrolled to the top.
+    fn new(dataset: Arc<Dataset>, page: Page, now: Instant) -> Self {
+        let widths = grid::auto_widths(dataset.columns(), &page, Metrics::default());
+        Self {
+            dataset,
+            widths,
+            page,
+            view: View::default(),
+            selected: None,
+            profile: None,
+            scroll: Tween::settled(0.0, now),
+            grow: Tween::settled(1.0, now),
+            pending_page: None,
+            viewport: Size::new(1200.0, 800.0),
+        }
+    }
+}
+
 /// Content of a tab.
 #[derive(Debug, Clone)]
 pub(crate) enum TabContent {
     Loading,
     Table(Box<Table>),
     Text(Arc<str>),
+    Console(Box<Console>),
+    /// A statement finished without rows.
+    Done(String),
     Failed(String),
 }
 
@@ -140,14 +170,17 @@ pub(crate) enum Message {
     Opened(TabId, Result<Opened, String>),
     SelectTab(TabId),
     CloseTab(TabId),
-    Scrolled(View),
+    Scrolled(TabId, View),
     /// A mouse-wheel notch: scroll smoothly to this view.
-    Wheel(View),
+    Wheel(TabId, View),
     /// An animation frame.
     Frame(Instant),
     Resized(Size),
     PageLoaded(TabId, Result<Page, String>),
-    SelectColumn(usize),
+    SelectColumn(TabId, usize),
+    SelectResult(TabId),
+    CloseResult(TabId),
+    Sql(SqlEvent),
     Profiled(TabId, usize, Result<ColumnProfile, String>),
     Indexed(Result<Vec<IndexedColumn>, String>),
     Key(KeyPress),
@@ -174,6 +207,12 @@ pub(crate) struct App {
     pub branch: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: Option<TabId>,
+    /// Query results, shown in the Results tool window.
+    pub results: Vec<Tab>,
+    pub active_result: Option<TabId>,
+    /// The grid last interacted with; the inspector follows it.
+    pub focus: Option<TabId>,
+    pub sql: SqlState,
     pub tools: ToolWindows,
     pub popup: Option<SearchPopup>,
     pub log: Vec<LogLine>,
@@ -223,6 +262,10 @@ impl App {
             columns: Vec::new(),
             tabs: Vec::new(),
             active: None,
+            results: Vec::new(),
+            active_result: None,
+            focus: None,
+            sql: SqlState::default(),
             tools: ToolWindows::default(),
             popup: args.search.map(|query| SearchPopup {
                 query,
@@ -246,6 +289,10 @@ impl App {
         app.welcome();
         let mut tasks: Vec<_> = args.open.into_iter().map(|p| app.open(p)).collect();
         tasks.push(app.index_columns());
+        tasks.push(app.start_sql(state_dir(root.as_deref())));
+        if let Some(sql) = &args.sql {
+            tasks.push(app.console_with(sql));
+        }
         if app.popup.is_some() {
             tasks.push(iced::widget::operation::focus(SEARCH_INPUT));
         }
@@ -340,23 +387,79 @@ impl App {
     }
 
     /// The active tab's table, if it shows one.
+    #[cfg(test)]
     pub(crate) fn active_table(&self) -> Option<&Table> {
-        match &self.active_tab()?.content {
+        self.table(self.active?)
+    }
+
+    /// The result shown in the Results tool window.
+    pub(crate) fn active_result(&self) -> Option<&Tab> {
+        self.results
+            .iter()
+            .find(|t| Some(t.id) == self.active_result)
+    }
+
+    /// The table the inspector shows: the grid last clicked, if it is still
+    /// open, else the active tab's.
+    pub(crate) fn inspected(&self) -> Option<(TabId, &Table)> {
+        let visible = [
+            self.focus.filter(|f| {
+                Some(*f) == self.active
+                    || (Some(*f) == self.active_result && self.tools.is_open(Tool::Results))
+            }),
+            self.active,
+            // A console has no table of its own: show its result.
+            self.active_result
+                .filter(|_| self.tools.is_open(Tool::Results)),
+        ];
+        visible
+            .into_iter()
+            .flatten()
+            .find_map(|id| self.table(id).map(|t| (id, t)))
+    }
+
+    /// An editor tab or result tab.
+    pub(crate) fn tab(&self, id: TabId) -> Option<&Tab> {
+        self.tabs.iter().chain(&self.results).find(|t| t.id == id)
+    }
+
+    fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
+        self.tabs
+            .iter_mut()
+            .chain(&mut self.results)
+            .find(|t| t.id == id)
+    }
+
+    /// The table shown by tab `id`.
+    pub(crate) fn table(&self, id: TabId) -> Option<&Table> {
+        match &self.tab(id)?.content {
             TabContent::Table(t) => Some(t),
             _ => None,
         }
     }
 
-    fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
-        self.tabs.iter_mut().find(|t| t.id == id)
-    }
-
-    fn active_table_mut(&mut self) -> Option<(TabId, &mut Table)> {
-        let id = self.active?;
+    fn table_mut(&mut self, id: TabId) -> Option<&mut Table> {
         match &mut self.tab_mut(id)?.content {
-            TabContent::Table(t) => Some((id, t)),
+            TabContent::Table(t) => Some(t),
             _ => None,
         }
+    }
+
+    /// Every table, in editor tabs and results.
+    fn tables_mut(&mut self) -> impl Iterator<Item = &mut Table> {
+        self.tabs
+            .iter_mut()
+            .chain(&mut self.results)
+            .filter_map(|t| match &mut t.content {
+                TabContent::Table(t) => Some(&mut **t),
+                _ => None,
+            })
+    }
+
+    /// Fetches missing pages for every visible grid.
+    fn ensure_visible_pages(&mut self) -> Task<Message> {
+        let ids = [self.active, self.active_result];
+        Task::batch(ids.into_iter().flatten().map(|id| self.ensure_page(id)))
     }
 
     /// Opens `path` in a tab (or focuses it if already open).
@@ -423,18 +526,23 @@ impl App {
                 self.close_tab(id);
                 Task::none()
             }
-            Message::Scrolled(view) => self.scrolled(view),
-            Message::Wheel(view) => self.wheel(view),
+            Message::Scrolled(id, view) => self.scrolled(id, view),
+            Message::Wheel(id, view) => self.wheel(id, view),
             Message::Frame(now) => self.frame(now),
             Message::Resized(size) => {
-                let Some((_, table)) = self.active_table_mut() else {
-                    return Task::none();
-                };
-                table.viewport = size;
-                self.ensure_page()
+                for t in self.tables_mut() {
+                    t.viewport = size;
+                }
+                self.ensure_visible_pages()
             }
             Message::PageLoaded(id, result) => self.page_loaded(id, result),
-            Message::SelectColumn(col) => self.select_column(col),
+            Message::SelectColumn(id, col) => self.select_column(id, col),
+            Message::SelectResult(id) => self.select_result(id),
+            Message::CloseResult(id) => {
+                self.close_result(id);
+                Task::none()
+            }
+            Message::Sql(event) => self.sql_event(event),
             Message::Profiled(id, col, result) => self.profiled(id, col, result),
             Message::Indexed(result) => self.indexed(result),
             Message::Key(press) => self.key(&press),
@@ -487,7 +595,7 @@ impl App {
         if let Some(e) = failed {
             self.log(Level::Error, e);
         }
-        self.ensure_page()
+        self.ensure_page(id)
     }
 
     fn indexed(&mut self, result: Result<Vec<IndexedColumn>, String>) -> Task<Message> {
@@ -585,6 +693,7 @@ impl App {
             Command::GoToFile => self.open_popup(Scope::Files),
             Command::GoToColumn => self.open_popup(Scope::Columns),
             Command::FindAction => self.open_popup(Scope::Actions),
+            Command::NewConsole => self.new_console(),
             Command::Tool(tool) => {
                 self.tools.toggle(tool);
                 Task::none()
@@ -636,9 +745,9 @@ impl App {
             Target::File(path) => self.open(path),
             Target::Column { path, index } => {
                 self.tools.show(Tool::Inspector);
-                if let Some(tab) = self.tabs.iter().find(|t| t.path == path) {
-                    self.active = Some(tab.id);
-                    self.select_column(index)
+                if let Some(id) = self.tabs.iter().find(|t| t.path == path).map(|t| t.id) {
+                    self.active = Some(id);
+                    self.select_column(id, index)
                 } else {
                     self.pending_select = Some(index);
                     self.open(path)
@@ -658,8 +767,9 @@ impl App {
         } else {
             (i + n - 1) % n
         };
-        self.active = Some(self.tabs[next].id);
-        self.ensure_page()
+        let id = self.tabs[next].id;
+        self.active = Some(id);
+        self.ensure_page(id)
     }
 
     fn window_action(&mut self, action: titlebar::Action) -> Task<Message> {
@@ -693,7 +803,6 @@ impl App {
                 page,
                 elapsed,
             }) => {
-                let widths = grid::auto_widths(dataset.columns(), &page, Metrics::default());
                 let line = format!(
                     "Opened {} ({} rows, {} columns) in {} ms",
                     tab.title,
@@ -701,18 +810,7 @@ impl App {
                     dataset.columns().len(),
                     elapsed.as_millis(),
                 );
-                let table = Table {
-                    dataset,
-                    widths,
-                    page,
-                    view: View::default(),
-                    selected: None,
-                    profile: None,
-                    scroll: Tween::settled(0.0, now),
-                    grow: Tween::settled(1.0, now),
-                    pending_page: None,
-                    viewport: Size::new(1200.0, 800.0),
-                };
+                let table = Table::new(dataset, page, now);
                 (TabContent::Table(Box::new(table)), (Level::Info, line))
             }
             Ok(Opened::Text(text)) => {
@@ -725,7 +823,7 @@ impl App {
         let is_table = matches!(tab.content, TabContent::Table(_));
         self.log(line.0, line.1);
         match select {
-            Some(col) if is_table => self.select_column(col),
+            Some(col) if is_table => self.select_column(id, col),
             _ => self.maybe_capture(),
         }
     }
@@ -780,47 +878,49 @@ impl App {
         }
     }
 
-    fn scrolled(&mut self, view: View) -> Task<Message> {
-        if let Some((_, t)) = self.active_table_mut() {
+    fn scrolled(&mut self, id: TabId, view: View) -> Task<Message> {
+        if let Some(t) = self.table_mut(id) {
             t.view = view;
             t.scroll.jump(view.y);
         }
-        self.ensure_page()
+        self.ensure_page(id)
     }
 
     /// Eases towards a wheel notch's destination; horizontal moves are
     /// immediate.
-    fn wheel(&mut self, view: View) -> Task<Message> {
+    fn wheel(&mut self, id: TabId, view: View) -> Task<Message> {
         let (now, motion) = (self.tick(), self.motion);
-        if let Some((_, t)) = self.active_table_mut() {
+        if let Some(t) = self.table_mut(id) {
             t.view.x = view.x;
             ease(&mut t.scroll, view.y, now, motion::FAST, motion);
             t.view.y = t.scroll.value(now);
         }
-        self.ensure_page()
+        self.ensure_page(id)
     }
 
     /// Advances every animation to `now`.
     fn frame(&mut self, now: Instant) -> Task<Message> {
         self.now = now;
-        for tab in &mut self.tabs {
-            if let TabContent::Table(t) = &mut tab.content {
-                t.view.y = t.scroll.value(now);
-            }
+        for t in self.tables_mut() {
+            t.view.y = t.scroll.value(now);
         }
-        self.ensure_page()
+        self.ensure_visible_pages()
     }
 
     /// Whether any transition is still moving, so frames are needed.
     pub(crate) fn is_animating(&self) -> bool {
         self.motion
             && (self.popup_fade.is_animating(self.now)
-                || self.tabs.iter().any(|tab| match &tab.content {
-                    TabContent::Table(t) => {
-                        t.scroll.is_animating(self.now) || t.grow.is_animating(self.now)
-                    }
-                    _ => false,
-                }))
+                || self
+                    .tabs
+                    .iter()
+                    .chain(&self.results)
+                    .any(|tab| match &tab.content {
+                        TabContent::Table(t) => {
+                            t.scroll.is_animating(self.now) || t.grow.is_animating(self.now)
+                        }
+                        _ => false,
+                    }))
     }
 
     /// Brings `now` up to date before starting a transition.
@@ -830,8 +930,8 @@ impl App {
     }
 
     /// Fetches the page covering the viewport if it is not loaded yet.
-    fn ensure_page(&mut self) -> Task<Message> {
-        let Some((id, t)) = self.active_table_mut() else {
+    fn ensure_page(&mut self, id: TabId) -> Task<Message> {
+        let Some(t) = self.table_mut(id) else {
             return Task::none();
         };
         let layout = Layout {
@@ -856,13 +956,17 @@ impl App {
         )
     }
 
-    fn select_column(&mut self, col: usize) -> Task<Message> {
-        let Some((id, t)) = self.active_table_mut() else {
-            return Task::none();
-        };
-        if col >= t.dataset.columns().len() {
+    fn select_column(&mut self, id: TabId, col: usize) -> Task<Message> {
+        if self
+            .table(id)
+            .is_none_or(|t| col >= t.dataset.columns().len())
+        {
             return Task::none();
         }
+        self.focus = Some(id);
+        let Some(t) = self.table_mut(id) else {
+            return Task::none();
+        };
         t.selected = Some(col);
         t.profile = None;
         let ds = Arc::clone(&t.dataset);
@@ -876,6 +980,11 @@ impl App {
     fn maybe_capture(&self) -> Task<Message> {
         let busy = self.pending_select.is_some()
             || self.indexing
+            || self.sql.is_waiting()
+            || self
+                .results
+                .iter()
+                .any(|t| matches!(t.content, TabContent::Loading))
             || self
                 .tabs
                 .iter()
@@ -1099,10 +1208,13 @@ pub(crate) mod tests {
             table(&a).pending_page.is_none(),
             "first page already loaded"
         );
-        let _task = a.update(Message::Scrolled(View {
-            y: 26.0 * 1_500.0,
-            x: 0.0,
-        }));
+        let _task = a.update(Message::Scrolled(
+            id,
+            View {
+                y: 26.0 * 1_500.0,
+                x: 0.0,
+            },
+        ));
         let offset = table(&a).pending_page.expect("page requested");
         assert_eq!(offset, 1_500 - PAGE_LEAD, "lead rows above viewport");
         let page = table(&a).dataset.page(offset, PAGE_ROWS).unwrap();
@@ -1130,9 +1242,9 @@ pub(crate) mod tests {
         assert!(table(&a).profile.is_some(), "profile stored");
         let _task = a.update(Message::Profiled(id, 0, Err("stale".into())));
         assert!(a.notice.is_none(), "stale profiles ignored");
-        let _task = a.update(Message::SelectColumn(99));
+        let _task = a.update(Message::SelectColumn(id, 99));
         assert_eq!(table(&a).selected, Some(1), "out of range ignored");
-        let _task = a.update(Message::SelectColumn(0));
+        let _task = a.update(Message::SelectColumn(id, 0));
         assert!(table(&a).profile.is_none(), "profile reset while loading");
         let _task = a.update(Message::Profiled(id, 0, Err("boom".into())));
         assert_eq!(a.notice.as_deref(), Some("boom"), "profile errors surface");
@@ -1145,7 +1257,7 @@ pub(crate) mod tests {
         let id = open_now(&mut a, d.path().join("t.csv"));
         assert!(a.motion, "motion on outside screenshot mode");
         assert!(!a.is_animating(), "idle after opening");
-        let _task = a.update(Message::Wheel(View { y: 260.0, x: 12.0 }));
+        let _task = a.update(Message::Wheel(id, View { y: 260.0, x: 12.0 }));
         assert!(a.is_animating(), "wheel starts a transition");
         assert!(
             (table(&a).view.x - 12.0).abs() < 1e-6,
@@ -1163,7 +1275,7 @@ pub(crate) mod tests {
         let _task = a.update(Message::Frame(start + motion::FAST));
         assert!((table(&a).view.y - 260.0).abs() < 1e-9, "lands exactly");
         assert!(!a.is_animating(), "frames stop when settled");
-        let _task = a.update(Message::Scrolled(View { y: 52.0, x: 0.0 }));
+        let _task = a.update(Message::Scrolled(id, View { y: 52.0, x: 0.0 }));
         assert!(
             (table(&a).scroll.target() - 52.0).abs() < 1e-9,
             "drags retarget instantly"
@@ -1171,7 +1283,7 @@ pub(crate) mod tests {
         let _task = a.update(Message::Frame(a.now + motion::FAST));
         assert!((table(&a).view.y - 52.0).abs() < 1e-9, "frames keep drags");
         let profile = table(&a).dataset.profile(1).unwrap();
-        let _task = a.update(Message::SelectColumn(1));
+        let _task = a.update(Message::SelectColumn(id, 1));
         let _task = a.update(Message::Profiled(id, 1, Ok(profile)));
         assert!(a.is_animating(), "charts grow in");
         assert!(table(&a).grow.value(a.now) < 1.0, "starts small");
@@ -1207,7 +1319,7 @@ pub(crate) mod tests {
         });
         assert!(!a.motion, "no motion while capturing");
         let id = open_now(&mut a, d.path().join("t.csv"));
-        let _task = a.update(Message::Wheel(View { y: 130.0, x: 0.0 }));
+        let _task = a.update(Message::Wheel(id, View { y: 130.0, x: 0.0 }));
         assert!((table(&a).view.y - 130.0).abs() < 1e-9, "wheel jumps");
         let _task = a.update(Message::Command(Command::SearchEverywhere));
         assert!(
@@ -1215,7 +1327,7 @@ pub(crate) mod tests {
             "popup appears"
         );
         let profile = table(&a).dataset.profile(0).unwrap();
-        let _task = a.update(Message::SelectColumn(0));
+        let _task = a.update(Message::SelectColumn(id, 0));
         let _task = a.update(Message::Profiled(id, 0, Ok(profile)));
         assert!(
             (table(&a).grow.value(a.now) - 1.0).abs() < 1e-9,

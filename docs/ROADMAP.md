@@ -16,8 +16,9 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] DataWorks Engine Protocol v1: messages + sans-IO framing (property-tested)
 
 ## M2: SQL, environments and editor (in this order)
-- [ ] DuckDB SQL console tabs (iced `text_editor` with SQL highlighting and Rust-side table/column completion until the custom editor lands); every workspace dataset auto-registered as a view named after its file (`trips.parquet` → `trips`), refreshed on change; `.duckdb` / `.sqlite` attach
-- [ ] SQL results as tabs in the bottom island (DataGrip-style), same grid and inspector
+- [x] DuckDB SQL console tabs (iced `text_editor` with SQL highlighting and Rust-side table/column completion until the custom editor lands); every workspace dataset auto-registered as a view named after its file (`trips.parquet` → `trips`)
+- [x] SQL results as tabs in the bottom island (DataGrip-style), same grid and inspector
+- [ ] Views refreshed when files change; `.duckdb` / `.sqlite` attach; consoles saved in `.dataworks/`
 - [ ] DataGrip-style WHERE / ORDER BY bar above every grid (DuckDB), header clicks cycle sort
 - [ ] Resizable island splitters, remembered per project
 - [ ] Per-project state in `.dataworks/workspace.toml` (auto-gitignored); shared settings in `[tool.dataworks]`

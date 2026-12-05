@@ -324,9 +324,100 @@ mod tests {
     fn profile_all(a: &mut App, id: crate::app::TabId) {
         for col in [0, 1] {
             let p = a.active_table().unwrap().dataset.profile(col).unwrap();
-            let _task = a.update(Message::SelectColumn(col));
+            let _task = a.update(Message::SelectColumn(id, col));
             let _task = a.update(Message::Profiled(id, col, Ok(p)));
             render(a); // numeric and categorical inspector
+        }
+    }
+
+    /// Renders a SQL console and every kind of query result.
+    #[test]
+    fn renders_sql_consoles_and_results() {
+        use crate::app::{Completing, SqlEvent, TabContent, execute, start, state_dir};
+        let d = workspace();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        render(&a); // console before the engine starts
+        let started = start(&state_dir(Some(d.path())), &[d.path().join("t.csv")]);
+        let _task = a.update(Message::Sql(SqlEvent::Started(started)));
+        let _task = a.update(Message::Command(Command::NewConsole));
+        let console = a.active.unwrap();
+        let _task = a.update(Message::Command(Command::Tool(Tool::Results)));
+        render(&a); // console, empty results
+        for sql in ["SELECT * FROM t", "CREATE TABLE z AS SELECT 1", "SELECT ("] {
+            let _task = a.update(Message::Sql(SqlEvent::Run(console)));
+            let id = a.active_result.unwrap();
+            render(&a); // running
+            let engine_result = a
+                .sql_engine_for_tests()
+                .map_or_else(|| Err("no engine".to_owned()), |e| execute(&e, sql));
+            let _task = a.update(Message::Sql(SqlEvent::Done(id, engine_result)));
+            render(&a); // rows, done, or error
+        }
+        assert!(
+            a.results
+                .iter()
+                .any(|r| matches!(r.content, TabContent::Table(_))),
+            "a table result rendered"
+        );
+        let _task = a.update(Message::Sql(SqlEvent::Complete(console, Completing::Open)));
+        render(&a); // completion popup
+        for _ in 0..12 {
+            let _task = a.update(Message::Sql(SqlEvent::Complete(console, Completing::Down)));
+        }
+        render(&a); // popup scrolled to the selection
+        a.sql.failed = true;
+        let _task = a.update(Message::Command(Command::NewConsole));
+        render(&a); // engine unavailable
+        let mut starting = app(Args::default());
+        let _task = starting.update(Message::Command(Command::NewConsole));
+        let _task = starting.update(Message::Command(Command::ToggleTheme));
+        render(&starting); // starting, light
+    }
+
+    /// Pins the SQL completion popup's pixels and placement under the word.
+    /// Compared on Linux only; delete the file and rerun to accept a change.
+    #[test]
+    fn completion_popup_matches_golden() {
+        use crate::app::{SqlEvent, start, state_dir};
+        use iced::widget::text_editor::{Action, Edit};
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("demo");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("trips.csv"), "id,fare,fee\n1,2.5,0.5\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(root.clone()),
+            chrome: Some(Platform::Linux),
+            ..Args::default()
+        });
+        let started = start(&state_dir(Some(&root)), &[root.join("trips.csv")]);
+        let _task = a.update(Message::Sql(SqlEvent::Started(started)));
+        let _task = a.update(Message::Command(Command::Tool(Tool::Console)));
+        let _task = a.update(Message::Command(Command::NewConsole));
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Sql(SqlEvent::Edit(id, Action::SelectAll)));
+        for ch in "SELECT *\nFROM trips\nWHERE f".chars() {
+            let _task = a.update(Message::Sql(SqlEvent::Edit(
+                id,
+                Action::Edit(Edit::Insert(ch)),
+            )));
+        }
+        let settings = iced::Settings {
+            default_font: fonts::UI,
+            fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
+            ..iced::Settings::default()
+        };
+        let mut ui = Simulator::with_size(settings, iced::Size::new(1100.0, 640.0), view(&a));
+        let snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+        if cfg!(target_os = "linux") {
+            let golden =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/completion");
+            assert!(
+                snap.matches_hash(golden).unwrap(),
+                "completion pixels changed; see tests/snapshots"
+            );
         }
     }
 
@@ -387,7 +478,7 @@ mod tests {
                 });
                 render(&a); // welcome screen, empty inspector
                 let id = open_now(&mut a, d.path().join("t.csv"));
-                let _task = a.update(Message::SelectColumn(0));
+                let _task = a.update(Message::SelectColumn(id, 0));
                 render(&a); // profiling in progress
                 profile_all(&mut a, id);
                 a.log(crate::app::Level::Warning, "careful".into());

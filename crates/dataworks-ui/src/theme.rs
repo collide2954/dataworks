@@ -63,6 +63,23 @@ pub struct Tokens {
     pub danger: Color,
 }
 
+/// Code colors for the editor, after the JetBrains default schemes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Syntax {
+    /// Reserved words.
+    pub keyword: Color,
+    /// String literals.
+    pub string: Color,
+    /// Numeric literals.
+    pub number: Color,
+    /// Comments.
+    pub comment: Color,
+    /// Names the engine knows: tables and views.
+    pub table: Color,
+    /// Everything else.
+    pub plain: Color,
+}
+
 #[allow(
     clippy::cast_precision_loss,
     reason = "8-bit channels are exact in f32"
@@ -204,6 +221,29 @@ impl Tokens {
         }
     }
 
+    /// Editor code colors for this appearance.
+    #[must_use]
+    pub const fn syntax(&self) -> Syntax {
+        match self.appearance {
+            Appearance::Dark => Syntax {
+                keyword: rgb(0xCF_8E_6D),
+                string: rgb(0x6A_AB_73),
+                number: rgb(0x2A_AC_B8),
+                comment: rgb(0x8C_90_96),
+                table: rgb(0xC7_7D_BB),
+                plain: self.text,
+            },
+            Appearance::Light => Syntax {
+                keyword: rgb(0x00_33_B3),
+                string: rgb(0x06_7D_17),
+                number: rgb(0x17_50_EB),
+                comment: rgb(0x6E_6E_6E),
+                table: rgb(0x87_10_94),
+                plain: self.text,
+            },
+        }
+    }
+
     /// An iced [`Theme`] derived from these tokens, so stock widgets match.
     #[must_use]
     pub fn iced_theme(&self) -> Theme {
@@ -262,6 +302,28 @@ mod tests {
     fn contrast(a: Color, b: Color) -> f32 {
         let (l1, l2) = (luminance(a), luminance(b));
         (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
+    }
+
+    #[test]
+    fn code_colors_are_readable() {
+        for t in [Tokens::DARK, Tokens::LIGHT] {
+            let s = t.syntax();
+            for (name, c) in [
+                ("keyword", s.keyword),
+                ("string", s.string),
+                ("number", s.number),
+                ("comment", s.comment),
+                ("table", s.table),
+                ("plain", s.plain),
+            ] {
+                assert!(
+                    contrast(c, t.bg_base) >= 4.5,
+                    "{name} on {:?}: {:.2}",
+                    t.appearance,
+                    contrast(c, t.bg_base)
+                );
+            }
+        }
     }
 
     #[test]

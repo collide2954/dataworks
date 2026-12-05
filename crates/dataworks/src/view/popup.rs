@@ -232,6 +232,7 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::GoToFile => Icon::File,
         Command::GoToColumn => Icon::Table,
         Command::FindAction => Icon::Command,
+        Command::NewConsole => Icon::Database,
         Command::Tool(tool) => tool.icon(),
         Command::HideAllTools => Icon::Maximize,
         Command::CloseTab => Icon::Close,

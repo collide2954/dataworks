@@ -21,4 +21,4 @@ pub mod theme;
 pub mod titlebar;
 
 pub use icon::Icon;
-pub use theme::{Appearance, Tokens};
+pub use theme::{Appearance, Syntax, Tokens};

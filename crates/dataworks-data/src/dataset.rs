@@ -292,6 +292,25 @@ impl Dataset {
         Ok(Page { offset, rows })
     }
 
+    /// Writes every row to a Parquet file at `path`, for engines that read
+    /// Parquet but not this dataset's own format.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the rows cannot be read or the file cannot be written.
+    pub fn write_parquet(&self, path: &Path) -> crate::Result<()> {
+        let mut df = match &self.source {
+            Source::Eager(df) => df.clone(),
+            Source::Lazy(lf) => lf.clone().collect()?,
+        };
+        let file = File::create(path).map_err(|source| DataError::Io {
+            path: path.into(),
+            source,
+        })?;
+        ParquetWriter::new(file).finish(&mut df)?;
+        Ok(())
+    }
+
     /// Computes summary statistics for one column.
     ///
     /// # Errors
@@ -405,6 +424,25 @@ mod tests {
         assert!(
             ds.page(100, 10).unwrap().rows.is_empty(),
             "past the end is empty"
+        );
+    }
+
+    #[test]
+    fn round_trips_through_parquet() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = write(&dir, "a.csv", b"x,y\n1,a\n2,b\n3,c\n");
+        let out = dir.path().join("a.parquet");
+        Dataset::open(&src).unwrap().write_parquet(&out).unwrap();
+        let back = Dataset::open(&out).unwrap();
+        assert_eq!(back.row_count(), 3, "every row written");
+        assert_eq!(back.columns()[1].name, "y", "schema kept");
+        let lazy = dir.path().join("b.parquet");
+        back.write_parquet(&lazy).unwrap();
+        assert_eq!(Dataset::open(&lazy).unwrap().row_count(), 3, "lazy source");
+        assert!(
+            back.write_parquet(&dir.path().join("missing/x.parquet"))
+                .is_err(),
+            "unwritable path"
         );
     }
 

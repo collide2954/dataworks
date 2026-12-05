@@ -26,6 +26,11 @@
   in, wheel scrolling glides, and profile charts grow into place.
 - **See your data immediately.** Click a column to profile it: nulls,
   distinct values, mean/median/std, a histogram, or the most frequent values.
+- **SQL over every file.** Open a console (Ctrl+Shift+F10, ⇧⌘F10 on macOS) and
+  query any dataset by its file name: `trips.parquet` is the view `trips`. DuckDB
+  runs in-process, and results open as tabs in the bottom island with the same grid
+  and inspector, however many rows they hold. Completion knows your tables,
+  columns and aliases.
 - **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace
   (coming in M2: environments managed in-process via `rattler`).
 - **Its own engine protocol.** No LSP and no Jupyter. Language agents speak the
@@ -38,6 +43,8 @@
 | ![macOS](docs/screenshots/macos-light.png) | ![Windows](docs/screenshots/windows-dark.png) | ![Linux](docs/screenshots/linux-dark.png) |
 
 ![Search Everywhere finds columns across every dataset in the workspace](docs/screenshots/search-everywhere.png)
+
+![A SQL console joining two workspace files, with results in the bottom island](docs/screenshots/sql-console.png)
 
 ## Formats
 

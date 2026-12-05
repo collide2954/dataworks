@@ -9,4 +9,4 @@ too-many-arguments-threshold = 6
 type-complexity-threshold = 200
 max-fn-params-bools = 2
 avoid-breaking-exported-api = false
-doc-valid-idents = ["DataWorks", "MessagePack", "OpenDocument", "JetBrains", "WebGPU", "..", "macOS", "iOS"]
+doc-valid-idents = ["DataWorks", "DuckDB", "MessagePack", "OpenDocument", "JetBrains", "WebGPU", "..", "macOS", "iOS"]

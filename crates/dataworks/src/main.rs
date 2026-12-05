@@ -10,6 +10,7 @@ mod capture;
 mod explorer;
 mod keymap;
 mod search;
+mod sql_editor;
 mod tools;
 mod view;
 mod workspace;

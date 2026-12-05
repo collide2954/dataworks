@@ -1,20 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The editor island: tabs and the active tab's content.
 
+use std::sync::Arc;
+
 use dataworks_data::Dataset;
+use dataworks_platform::Platform;
+use dataworks_sql::complete::ItemKind;
 use dataworks_ui::grid::DataGrid;
 use dataworks_ui::{Icon, Tokens, fonts, style};
-use iced::widget::{button, column, container, row, scrollable};
-use iced::{Alignment, Length, Padding};
+use iced::keyboard::{Key, key::Named};
+use iced::widget::text_editor::{self, Binding};
+use iced::widget::{Space, button, column, container, row, scrollable, tooltip::Position};
+use iced::{Alignment, Color, Length, Padding, Theme};
 
-use super::{El, INSET, TextSize, empty_state, hline, label, thousands};
+use super::{El, INSET, TextSize, empty_state, hline, label, thousands, tip};
+use crate::app::{
+    App, Completing, Console, Message, SqlEvent, Suggestions, Tab, TabContent, TabId, Table,
+    console_editor_id,
+};
+use crate::keymap::Command;
+use crate::sql_editor;
+use crate::tools::Tool;
 
 /// Inner horizontal padding of a tab; the strip is inset so the first tab's
 /// icon starts on the shared [`INSET`] line.
 const TAB_PAD: f32 = 8.0;
-use crate::app::{App, Message, Tab, TabContent, Table};
-use crate::keymap::Command;
-use crate::tools::Tool;
+
+/// Space above the first line of a console.
+const EDITOR_PAD_TOP: f32 = 10.0;
+/// Line height of a console, relative to its font size.
+const LINE_HEIGHT: f32 = 1.4;
+/// Width of the completion popup, its padding, and its rows' layout.
+const SUGGESTIONS_WIDTH: f32 = 380.0;
+const CARD_PAD: f32 = 4.0;
+const ROW_PAD: f32 = 8.0;
+const ICON_GAP: f32 = 8.0;
 
 pub(super) fn editor(app: &App) -> El<'_> {
     let t = app.tokens;
@@ -24,36 +44,55 @@ pub(super) fn editor(app: &App) -> El<'_> {
     let body: El<'_> = match &tab.content {
         TabContent::Loading => empty_state(t, "Loading…"),
         TabContent::Failed(e) => empty_state(t, format!("Cannot open file: {e}")),
+        TabContent::Done(msg) => empty_state(t, msg.as_str()),
         TabContent::Text(s) => text_preview(t, s),
-        TabContent::Table(table) => table_view(app, table),
+        TabContent::Table(table) => column![
+            toolbar(t, &table.dataset),
+            hline(t),
+            grid(app, tab.id, table)
+        ]
+        .into(),
+        TabContent::Console(c) => console_view(app, tab.id, c),
     };
     column![tab_strip(app), body].width(Length::Fill).into()
 }
 
 fn tab_strip(app: &App) -> El<'_> {
-    let tabs = app.tabs.iter().map(|tab| tab_button(app, tab));
+    let tabs = app.tabs.iter().map(|tab| {
+        tab_button(
+            app.tokens,
+            tab,
+            app.active == Some(tab.id),
+            Message::SelectTab(tab.id),
+            Message::CloseTab(tab.id),
+        )
+    });
     container(row(tabs).spacing(4).height(34).align_y(Alignment::Center))
         .width(Length::Fill)
         .padding([2.0, INSET - TAB_PAD])
         .into()
 }
 
-fn tab_button<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
-    let t = app.tokens;
-    let active = app.active == Some(tab.id);
+/// A closable tab, for the editor and the Results tool window.
+pub(super) fn tab_button(
+    t: Tokens,
+    tab: &Tab,
+    active: bool,
+    select: Message,
+    close: Message,
+) -> El<'_> {
     let format = dataworks_data::Format::from_path(&tab.path);
+    let (icon, color) = match (&tab.content, format) {
+        (TabContent::Console(_), _) => (Icon::Database, t.accent),
+        (_, Some(f)) => (Icon::for_file(Some(f)), t.accent),
+        (_, None) => (Icon::for_file(None), t.text_dim),
+    };
     let close = button(Icon::Close.view(12.0))
         .padding(3)
         .style(style::ghost(t, false))
-        .on_press(Message::CloseTab(tab.id));
+        .on_press(close);
     let inner = row![
-        Icon::for_file(format)
-            .view(14.0)
-            .color(if format.is_some() {
-                t.accent
-            } else {
-                t.text_dim
-            }),
+        icon.view(14.0).color(color),
         label(&tab.title, TextSize::Body, t.text),
         close,
     ]
@@ -64,13 +103,14 @@ fn tab_button<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
         .height(28)
         .padding(0)
         .style(style::tab(t, active))
-        .on_press(Message::SelectTab(tab.id))
+        .on_press(select)
         .into()
 }
 
-fn table_view<'a>(app: &'a App, table: &'a Table) -> El<'a> {
+/// The data grid for `table`, shown by tab `id`.
+pub(super) fn grid<'a>(app: &'a App, id: TabId, table: &'a Table) -> El<'a> {
     let t = app.tokens;
-    let grid = DataGrid::new(
+    DataGrid::new(
         table.dataset.columns(),
         &table.widths,
         table.dataset.row_count(),
@@ -79,14 +119,169 @@ fn table_view<'a>(app: &'a App, table: &'a Table) -> El<'a> {
     )
     .view(table.view)
     .selected(table.selected)
-    .on_scroll(Message::Scrolled)
-    .on_wheel(Message::Wheel)
+    .on_scroll(move |v| Message::Scrolled(id, v))
+    .on_wheel(move |v| Message::Wheel(id, v))
     .scroll_target(Some(table.scroll.target()))
-    .on_select(Message::SelectColumn)
+    .on_select(move |c| Message::SelectColumn(id, c))
     .rounded_bottom(style::RADIUS_ISLAND, t.bg_canvas)
-    .into_element();
-    let main = column![toolbar(t, &table.dataset), hline(t), grid];
-    main.width(Length::Fill).into()
+    .into_element()
+}
+
+/// A SQL console: a run button over the editor.
+fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
+    let t = app.tokens;
+    let run_key = if app.platform() == Platform::MacOs {
+        "⌘↩"
+    } else {
+        "Ctrl+Enter"
+    };
+    let run = tip(
+        t,
+        button(Icon::Play.view(14.0).color(t.success))
+            .padding(6)
+            .style(style::ghost(t, false))
+            .on_press(Message::Sql(SqlEvent::Run(id))),
+        "Execute",
+        Some(run_key.to_owned()),
+        Position::Bottom,
+    );
+    let status = if app.sql.is_ready() {
+        "DuckDB"
+    } else if app.sql.failed {
+        "DuckDB is not available"
+    } else {
+        "Starting DuckDB…"
+    };
+    let bar = row![
+        run,
+        Space::new().width(Length::Fill),
+        label(status, TextSize::Small, t.text_faint),
+    ]
+    .align_y(Alignment::Center)
+    .padding(Padding {
+        left: INSET - 6.0,
+        right: INSET,
+        top: 0.0,
+        bottom: 0.0,
+    })
+    .height(32);
+    let settings = sql_editor::Settings {
+        syntax: t.syntax(),
+        tables: Arc::clone(&app.sql.tables),
+    };
+    let suggesting = console.completion.is_some();
+    let editor = iced::widget::TextEditor::new(&console.editor)
+        .id(console_editor_id(id))
+        .on_action(move |a| Message::Sql(SqlEvent::Edit(id, a)))
+        .font(fonts::MONO)
+        .size(fonts::BODY)
+        .padding([EDITOR_PAD_TOP, INSET])
+        .line_height(LINE_HEIGHT)
+        .height(Length::Fill)
+        .key_binding(move |press| {
+            let named = match &press.key {
+                Key::Named(n) => Some(*n),
+                _ => None,
+            };
+            let complete = |c| Some(Binding::Custom(Message::Sql(SqlEvent::Complete(id, c))));
+            match named {
+                Some(Named::Enter) if press.modifiers.command() => {
+                    Some(Binding::Custom(Message::Sql(SqlEvent::Run(id))))
+                }
+                Some(Named::Space) if press.modifiers.control() => complete(Completing::Open),
+                Some(Named::ArrowUp) if suggesting => complete(Completing::Up),
+                Some(Named::ArrowDown) if suggesting => complete(Completing::Down),
+                Some(Named::Enter | Named::Tab) if suggesting => complete(Completing::Accept),
+                Some(Named::Escape) if suggesting => complete(Completing::Close),
+                _ => Binding::from_key_press(press),
+            }
+        })
+        .style(move |_: &Theme, _| text_editor::Style {
+            background: Color::TRANSPARENT.into(),
+            border: iced::Border::default(),
+            placeholder: t.text_faint,
+            value: t.text,
+            selection: t.accent_soft,
+        })
+        .highlight_with::<sql_editor::Sql>(settings, sql_editor::format);
+    let body: El<'a> = match &console.completion {
+        Some(s) => iced::widget::stack![editor, suggestions(t, id, s)].into(),
+        None => editor.into(),
+    };
+    column![bar, hline(t), body].into()
+}
+
+/// Rows of the completion popup shown at once.
+const SUGGESTIONS_SHOWN: usize = 10;
+
+/// The completion popup, placed under the word being completed.
+fn suggestions(t: Tokens, id: TabId, s: &Suggestions) -> El<'_> {
+    let first = s
+        .selected
+        .saturating_sub(SUGGESTIONS_SHOWN - 1)
+        .min(s.items.len().saturating_sub(SUGGESTIONS_SHOWN));
+    let rows = s
+        .items
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(SUGGESTIONS_SHOWN)
+        .map(|(i, item)| {
+            let icon = match item.kind {
+                ItemKind::Column(kind) => Icon::for_kind(kind),
+                ItemKind::Table => Icon::Table,
+                ItemKind::Keyword => Icon::Code,
+            };
+            button(
+                row![
+                    icon.view(fonts::BODY).color(t.text_faint),
+                    label(item.label.as_str(), TextSize::Body, t.text).font(fonts::MONO),
+                    Space::new().width(Length::Fill),
+                    label(item.detail.as_str(), TextSize::Small, t.text_faint),
+                ]
+                .spacing(ICON_GAP)
+                .align_y(Alignment::Center),
+            )
+            .padding([3.0, ROW_PAD])
+            .width(Length::Fill)
+            .style(style::ghost(t, i == s.selected))
+            .on_press(Message::Sql(SqlEvent::Complete(id, Completing::Pick(i))))
+            .into()
+        });
+    let card = container(column(rows).spacing(1))
+        .width(SUGGESTIONS_WIDTH)
+        .padding(CARD_PAD)
+        .style(move |_: &Theme| container::Style {
+            background: Some(t.bg_raised.into()),
+            border: iced::Border {
+                color: t.border,
+                width: 1.0,
+                radius: style::RADIUS_MD.into(),
+            },
+            shadow: iced::Shadow {
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.3),
+                offset: iced::Vector::new(0.0, 4.0),
+                blur_radius: 12.0,
+            },
+            ..container::Style::default()
+        });
+    // The editor font is monospaced, so the word starts `column` advances in.
+    // The popup is shifted left so the suggestion text lines up with it.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "line and column counts are small"
+    )]
+    let (column, line) = (s.column as f32, s.line as f32);
+    let text_start = CARD_PAD + ROW_PAD + fonts::BODY + ICON_GAP;
+    let x = INSET + column * fonts::MONO_ADVANCE * fonts::BODY - text_start;
+    let y = EDITOR_PAD_TOP + (line + 1.0) * fonts::BODY * LINE_HEIGHT + 2.0;
+    container(iced::widget::opaque(card))
+        .padding(Padding {
+            left: x.max(0.0),
+            top: y,
+            ..Padding::ZERO
+        })
+        .into()
 }
 
 fn toolbar(t: Tokens, ds: &Dataset) -> El<'_> {
