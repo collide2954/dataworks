@@ -201,7 +201,8 @@ fn lint_policy(root: &Path) -> Result<()> {
 
 /// Interface typography rules: view code takes font sizes from the type
 /// scale (`fonts::BODY`, `fonts::SMALL` or a named constant), and user-facing
-/// text uses plain wording instead of `·` separators.
+/// text uses plain wording: no `·` separators, no dashes between clauses and
+/// no sentences joined with semicolons.
 fn ui_text_problems(path: &str, text: &str) -> Vec<String> {
     let path = path.replace('\\', "/");
     let ui =
@@ -221,6 +222,23 @@ fn ui_text_problems(path: &str, text: &str) -> Vec<String> {
                 i + 1
             ));
         }
+        for lit in literals(line) {
+            if lit.contains(['\u{2014}', '\u{2013}']) {
+                out.push(format!(
+                    "{path}:{}: dash in UI text; use a period, comma or hyphen",
+                    i + 1
+                ));
+            }
+            let joined = lit
+                .match_indices("; ")
+                .any(|(at, m)| lit[at + m.len()..].starts_with(|c: char| c.is_ascii_lowercase()));
+            if joined && !line.contains("reason =") {
+                out.push(format!(
+                    "{path}:{}: sentences joined with `;` in UI text; split them",
+                    i + 1
+                ));
+            }
+        }
         let literal_size = line
             .match_indices(".size(")
             .any(|(at, m)| line[at + m.len()..].starts_with(|c: char| c.is_ascii_digit()));
@@ -229,6 +247,27 @@ fn ui_text_problems(path: &str, text: &str) -> Vec<String> {
                 "{path}:{}: literal font size; use fonts::BODY, fonts::SMALL or a named constant",
                 i + 1
             ));
+        }
+    }
+    out
+}
+
+/// The contents of the string literals on one line of Rust.
+fn literals(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = None;
+    let mut escaped = false;
+    for (at, c) in line.char_indices() {
+        match (start, c) {
+            (Some(_), _) if escaped => escaped = false,
+            (Some(_), '\\') => escaped = true,
+            (Some(from), '"') => {
+                out.push(&line[from..at]);
+                start = None;
+            }
+            (None, '"') => start = Some(at + 1),
+            (None, '/') if line[at..].starts_with("//") => break,
+            _ => {}
         }
     }
     out
@@ -416,6 +455,34 @@ mod tests {
             ui_text_problems("docs/a.md", "\u{b7}").is_empty(),
             "docs exempt"
         );
+        assert_eq!(
+            ui_text_problems(view, "f(\"a \u{2014} b\")").len(),
+            1,
+            "dash"
+        );
+        assert!(
+            ui_text_problems(view, "f(x); // a \u{2014} b").is_empty(),
+            "dash in a trailing comment"
+        );
+        assert_eq!(
+            ui_text_problems(view, "\"saved; try again\"").len(),
+            1,
+            "semicolon"
+        );
+        assert!(
+            ui_text_problems(view, "\"SELECT 1; DROP x\"; let a = b; c").is_empty(),
+            "SQL and code"
+        );
+        assert!(
+            ui_text_problems(view, "#[allow(x, reason = \"a; b\")]").is_empty(),
+            "lint reasons"
+        );
+    }
+
+    #[test]
+    fn finds_string_literals() {
+        assert_eq!(literals(r#"f("a", "b\"c") // "d""#), ["a", r#"b\"c"#]);
+        assert!(literals("no strings").is_empty(), "none");
     }
 
     #[test]

@@ -564,7 +564,7 @@ impl App {
     /// Window title.
     pub(crate) fn title(&self) -> String {
         match self.active_tab() {
-            Some(t) => format!("{} — DataWorks", t.title),
+            Some(t) => format!("{} - DataWorks", t.title),
             None => "DataWorks".to_owned(),
         }
     }
@@ -1335,12 +1335,17 @@ impl App {
         {
             line = Some(match result {
                 Ok(p) => {
-                    let text = format!(
-                        "Profiled {title}.{}: {} distinct, {} nulls",
-                        p.name,
-                        p.distinct.map_or_else(|| "—".to_owned(), thousands),
-                        thousands(p.nulls)
-                    );
+                    let text = match p.distinct {
+                        Some(d) => format!(
+                            "Profiled {title}.{}: {} distinct, {} nulls",
+                            p.name,
+                            thousands(d),
+                            thousands(p.nulls)
+                        ),
+                        None => {
+                            format!("Profiled {title}.{}: {} nulls", p.name, thousands(p.nulls))
+                        }
+                    };
                     t.profile = Some(p);
                     t.grow = Tween::settled(0.0, now);
                     ease(&mut t.grow, 1.0, now, motion::EMPHASIZED, motion);
@@ -1686,7 +1691,7 @@ packages:
         });
         assert_eq!(a.title(), "DataWorks", "no tab");
         let id = open_now(&mut a, d.path().join("t.csv"));
-        assert_eq!(a.title(), "t.csv — DataWorks", "title follows tab");
+        assert_eq!(a.title(), "t.csv - DataWorks", "title follows tab");
         assert_eq!(table(&a).dataset.row_count(), 2_000, "rows");
         assert_eq!(table(&a).widths.len(), 2, "widths per column");
         let _task = a.update(Message::Open(d.path().join("t.csv")));

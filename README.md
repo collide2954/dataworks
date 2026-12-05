@@ -4,7 +4,7 @@
 
 # DataWorks
 
-**A fast, visual data science IDE, written in Rust with [iced](https://iced.rs).**
+A data science IDE for SQL and Python, written in Rust with [iced](https://iced.rs).
 
 [![CI](https://github.com/collide2954/dataworks/actions/workflows/ci.yml/badge.svg)](https://github.com/collide2954/dataworks/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -42,56 +42,52 @@ The builds are not signed yet, so each OS asks once:
 
 Every file is listed with its SHA-256 in `SHA256SUMS`.
 
-## Why DataWorks
+## What it does
 
-- **Instant on big data.** Parquet and Arrow files are scanned lazily: a 1M-row,
-  11-column Parquet file opens in ~30 ms because only the rows on screen are read.
-  The grid is GPU-drawn and virtualized, and its scroll math is pixel-exact past 50M rows.
-- **Feels like a JetBrains IDE.** Islands layout, tool windows on both stripes,
-  the JetBrains keymap, and **Search Everywhere** (press Shift twice) across files,
-  every dataset's columns, and actions. Motion is short and subtle: popups fade
-  in, wheel scrolling glides, and profile charts grow into place.
-- **See your data immediately.** Click a column to profile it: nulls,
-  distinct values, mean/median/std, a histogram, or the most frequent values.
-- **SQL over every file.** Open a console (Ctrl+Shift+F10, ⇧⌘F10 on macOS) and
-  query any dataset by its file name: `trips.parquet` is the view `trips`. DuckDB
-  runs in-process, and results open as tabs in the bottom island with the same grid
-  and inspector, however many rows they hold. Completion knows your tables,
-  columns and aliases. Every grid has a WHERE / ORDER BY bar, as in DataGrip,
-  and header arrows sort a column. A small grouped result (a text column and a
-  number, up to 50 rows) can switch to a bar chart with one click, and any
-  result exports to CSV or Parquet or copies as cells for a spreadsheet. DuckDB database files in the project are
-  attached too (`warehouse.duckdb` → `warehouse.<table>`), and everything
-  refreshes when files change on disk.
-- **Yours to tune.** Settings (Ctrl+Alt+S, ⌘, on macOS) preview changes live and
-  save to a hand-editable `settings.toml`. Dark, Light and two high-contrast themes
-  are built in; add your own as small TOML files (below). Motion follows the OS's
-  reduce-motion preference unless you choose otherwise.
-- **A code editor built for big files.** DataWorks draws its own editor: a rope
-  buffer and tree-sitter, laying out only what is on screen. A 100 MB,
-  million-line file opens in ~50 ms and typing in it takes under a millisecond.
-  Multiple carets (Alt+Shift+click, Alt+J to add the next occurrence), folding
-  (Ctrl+- / Ctrl+=, or the gutter's chevrons), grouped undo, line numbers and
-  JetBrains editing keys, the same in files and SQL consoles.
-- **Files edit in place.** Python, SQL and other text files open in editor tabs
-  with highlighting, and save themselves the JetBrains way: no Save prompt.
-  Changes are written within seconds, when the tab closes, or at once with
-  Ctrl+S (⌘S). A file changed on disk reloads unless you have unwritten edits.
-- **Run with the project's environment.** Shift+F10 (⌃R on macOS) runs the open
-  Python file with the pixi environment's interpreter, in the project folder.
-  Output streams into the Run tool window, with errors in red. Ctrl+F2 (⌘F2) stops it.
-  SQL files run in DuckDB instead, with results in the Results window; Ctrl+Enter
-  (⌘Enter) runs just the statement under the cursor, or the selection, as in DataGrip.
-  pixi tasks from `pixi.toml` are listed in the Packages window, each with a ▶ that
-  runs it (after its `depends-on` tasks) in the same Run window.
-- **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace.
-  The Packages tool window shows what `pixi.lock` pins and what is installed. It
-  solves `pixi.toml` into `pixi.lock` and installs the environment exactly as
-  locked, in-process with `rattler`, sharing pixi's package cache.
-- **Its own engine protocol.** No LSP and no Jupyter. Language agents speak the
-  [DataWorks Engine Protocol](docs/protocol.md) (MessagePack control, Arrow IPC data),
-  and language intelligence is computed in Rust.
-- **At home on every OS.** Custom title bars that follow each platform's conventions:
+### Tables
+
+CSV, TSV, Parquet, Arrow, JSON, NDJSON, Excel and ODS files open as tables.
+Parquet and Arrow are read lazily, so only the rows on screen are loaded: the demo's
+1,000,000-row Parquet file opens in about 30 ms. Click a column header to see its
+nulls, distinct values, summary statistics and a histogram or top values. Type
+after WHERE or ORDER BY above any grid to filter or sort it with DuckDB.
+
+### SQL
+
+A SQL console (Ctrl+Shift+F10, or ⇧⌘F10 on macOS) can query every file in the
+project by name: `trips.parquet` is the view `trips`. DuckDB and SQLite databases
+in the project are attached as well (`warehouse.duckdb` becomes
+`warehouse.<table>`). Ctrl+Enter runs the statement at the caret, and the result
+opens in the Results window, where it can be charted, exported to CSV or Parquet,
+or copied into a spreadsheet. Completion covers tables, columns and aliases.
+
+### Editor
+
+Python, SQL and other text files open in DataWorks's own editor, which uses a
+rope buffer and tree-sitter and lays out only the visible lines. A 100 MB file
+opens in about 50 ms. It has multiple carets, folding, find and replace, and the
+JetBrains editing keys. Files are saved automatically, as in JetBrains IDEs.
+
+### Running code
+
+Shift+F10 (⌃R on macOS) runs the open Python file with the project's pixi
+environment. Output goes to the Run window, and traceback lines link back to the
+source. The tasks in `pixi.toml` are listed in the Packages window and run from
+there.
+
+### Environments
+
+Each project is a [pixi](https://pixi.sh) workspace. The Packages window shows
+what `pixi.toml` declares, what `pixi.lock` pins and what is installed. DataWorks
+can update the lock file and install the environment itself, using `rattler` and
+pixi's package cache.
+
+### Layout and keys
+
+The layout follows the JetBrains Islands design, with tool windows on both sides
+and the JetBrains keymap. Search Everywhere (press Shift twice) finds files,
+columns and actions. Settings (Ctrl+Alt+S, or ⌘, on macOS) are written to a
+`settings.toml` you can edit by hand. Each OS gets its own title bar:
 
 | macOS | Windows | Linux |
 |---|---|---|
@@ -144,8 +140,8 @@ Tokens: `bg_canvas`, `bg_base`, `bg_panel`, `bg_raised`, `bg_hover`, `bg_stripe`
 
 ## Formats
 
-CSV · TSV · Parquet · Arrow IPC / Feather · JSON · NDJSON · Excel / ODS. DuckDB and
-SQLite databases are coming in M2.
+CSV, TSV, Parquet, Arrow IPC (Feather), JSON, NDJSON, Excel and ODS open as
+tables. DuckDB and SQLite database files are attached to the SQL consoles.
 
 ## Build from source
 
@@ -169,22 +165,29 @@ task), `--line N` (select line N of the first file), `--tool NAME` (open a tool
 window), `--settings`, `--help-page PAGE`, `--config DIR`, `--screenshot out.png`.
 `cargo xtask package` builds the installers for the machine it runs on.
 
-Shortcuts follow the JetBrains default keymap: Double Shift (Search Everywhere),
-Ctrl+Shift+A / ⇧⌘A (Find Action), Ctrl+Shift+N / ⇧⌘O (Go to File),
-Ctrl+F / ⌘F (Find), F3 / ⌘G (Find Next), Ctrl+R / ⌘R (Replace),
-Ctrl+G / ⌘L (Go to Line:Column), Ctrl+/ / ⌘/ (Comment Line), Ctrl+D / ⌘D (Duplicate Line),
-Alt+Shift+↑/↓ / ⌥⇧↑/↓ (Move Line), Ctrl+Y / ⌘⌫ (Delete Line), Ctrl+Z / ⌘Z (Undo), Ctrl+Shift+Z / ⇧⌘Z (Redo),
-Alt+J / ⌃G (Add Next Occurrence), Ctrl+Alt+Shift+J / ⌃⌘G (Select All Occurrences),
-Alt+Shift+click / ⌥⇧click (Add Caret), Ctrl+- / ⌘- and Ctrl+= / ⌘= (Fold, Unfold; with Shift, all),
-Shift+F10 / ⌃R (Run), Ctrl+F2 / ⌘F2 (Stop), Ctrl+S / ⌘S (Save All),
-Alt+1 / ⌘1 (Project), Alt+4 / ⌘4 (Console), Alt+7 / ⌘7 (Column Inspector),
-Ctrl+Shift+F12 / ⇧⌘F12 (Hide All Tool Windows), F1 (Help).
+Shortcuts follow the JetBrains default keymap. Help (F1) lists them all; the
+common ones are:
+
+| Action | Windows and Linux | macOS |
+|---|---|---|
+| Search Everywhere | Shift Shift | ⇧⇧ |
+| Find Action | Ctrl+Shift+A | ⇧⌘A |
+| Go to File | Ctrl+Shift+N | ⇧⌘O |
+| Go to Line:Column | Ctrl+G | ⌘L |
+| Find, Replace | Ctrl+F, Ctrl+R | ⌘F, ⌘R |
+| Add Next Occurrence | Alt+J | ⌃G |
+| Comment Line | Ctrl+/ | ⌘/ |
+| Run, Stop | Shift+F10, Ctrl+F2 | ⌃R, ⌘F2 |
+| Run SQL statement | Ctrl+Enter | ⌘⏎ |
+| Project, Console, Inspector | Alt+1, Alt+4, Alt+7 | ⌘1, ⌘4, ⌘7 |
+| Hide All Tool Windows | Ctrl+Shift+F12 | ⇧⌘F12 |
+| Settings | Ctrl+Alt+S | ⌘, |
 
 ## Engineering standards
 
-DataWorks enforces its quality bar in CI rather than by convention: pedantic clippy
-with everything denied, `#![forbid(unsafe_code)]` outside one quarantined FFI crate,
-≥90% per-crate line coverage, mutation testing, golden-pixel UI tests, `cargo deny`,
+CI checks the code on every push: pedantic clippy with all warnings denied,
+`#![forbid(unsafe_code)]` outside one quarantined FFI crate, at least 90% line
+coverage per crate, mutation testing, golden-pixel UI tests, `cargo deny`,
 and SPDX headers. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/STANDARDS.md](docs/STANDARDS.md).
 
 ## Architecture

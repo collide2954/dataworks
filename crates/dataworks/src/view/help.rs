@@ -118,16 +118,18 @@ fn getting_started(app: &App) -> El<'_> {
         (
             Icon::FolderOpen,
             "Open a folder",
-            "CSV, Parquet, Excel, JSON and Arrow files open as tables of any size. \
-             Click a column to profile it; type a WHERE or ORDER BY above the grid to filter and sort."
+            "CSV, Parquet, Excel, JSON and Arrow files open as tables. Click a column \
+             header to profile the column. Type after WHERE or ORDER BY above the grid \
+             to filter or sort."
                 .to_owned(),
         ),
         (
             Icon::Database,
             "Ask with SQL",
             format!(
-                "{} opens a SQL console where every table in the folder is a view. \
-                 {run_statement} runs the statement at the caret; results open below.",
+                "{} opens a SQL console. Each table in the folder is a view there. \
+                 {run_statement} runs the statement at the caret, and the results \
+                 open below.",
                 key(Command::NewConsole)
             ),
         ),
@@ -144,7 +146,7 @@ fn getting_started(app: &App) -> El<'_> {
             Icon::Search,
             "Find anything",
             format!(
-                "{} searches files, columns and actions; {} finds any action by name.",
+                "{} searches files, columns and actions. {} searches actions only.",
                 key(Command::SearchEverywhere),
                 key(Command::FindAction)
             ),
@@ -166,11 +168,7 @@ fn getting_started(app: &App) -> El<'_> {
         .into()
     });
     column![
-        heading(t, "Welcome to DataWorks"),
-        hint(
-            t,
-            "A fast, visual place to explore data with SQL and Python."
-        ),
+        heading(t, "Getting started"),
         Space::new().height(8),
         column(cards).spacing(18),
         Space::new().height(8),
@@ -273,8 +271,8 @@ fn report<'a>(app: &'a App, crashes: &'a [std::path::PathBuf]) -> El<'a> {
     let mut out = column![
         heading(t, "Report a problem"),
         label(
-            "Something broken, slow or confusing? Open an issue on GitHub; \
-             the version and OS are filled in for you to check before sending.",
+            "Open an issue on GitHub to report a bug or ask for a change. The \
+             version and OS are filled in. Check them before you submit.",
             TextSize::Body,
             t.text_dim
         ),
@@ -286,8 +284,8 @@ fn report<'a>(app: &'a App, crashes: &'a [std::path::PathBuf]) -> El<'a> {
     if crashes.is_empty() {
         out = out.push(hint(
             t,
-            "None. If DataWorks ever quits unexpectedly, it saves a report on this \
-             computer and offers to send it here.",
+            "No crash reports. If DataWorks quits unexpectedly, it saves a report \
+             on this computer and lists it here.",
         ));
     }
     for path in crashes.iter().take(5) {
@@ -309,8 +307,9 @@ fn report<'a>(app: &'a App, crashes: &'a [std::path::PathBuf]) -> El<'a> {
     }
     out = out.push(hint(
         t,
-        "Nothing is sent automatically. A report holds the version, the OS, the \
-         error and where in DataWorks it happened, never your data.",
+        "Reports stay on this computer until you send one. A report has the \
+         version, the OS, the error message and where in the code it happened. \
+         Use Show to read it before you send it.",
     ));
     out.into()
 }
@@ -325,7 +324,7 @@ fn about(app: &App) -> El<'_> {
             .color(t.text),
         label(crash::build_line(), TextSize::Body, t.text_dim),
         label(
-            "A fast, visual data science IDE.",
+            "An IDE for working with data in SQL and Python.",
             TextSize::Body,
             t.text_dim
         ),

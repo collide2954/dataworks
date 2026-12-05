@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use polars::prelude::*;
 
-use crate::cell::{Cell, format_value};
+use crate::cell::{Cell, align_decimals, format_value};
 use crate::error::DataError;
 use crate::excel;
 use crate::format::Format;
@@ -282,13 +282,18 @@ impl Dataset {
             }
         };
         let cols = df.columns();
-        let rows = (0..df.height())
+        let mut rows: Vec<Vec<Cell>> = (0..df.height())
             .map(|r| {
                 cols.iter()
                     .map(|c| c.get(r).ok().as_ref().and_then(format_value))
                     .collect()
             })
             .collect();
+        for (i, c) in cols.iter().enumerate() {
+            if c.dtype().is_float() {
+                align_decimals(&mut rows, i);
+            }
+        }
         Ok(Page { offset, rows })
     }
 

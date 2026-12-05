@@ -170,8 +170,13 @@ fn appearance<'a>(app: &'a App, d: &'a SettingsDialog) -> El<'a> {
     .wrap()
     .vertical_spacing(12);
     let folder = app.config.as_ref().map_or_else(
-        || "Add your own themes as TOML files in the config folder's themes/ folder.".to_owned(),
-        |c| format!("Add your own as TOML files in {}", c.join(THEMES).display()),
+        || "To add a theme, save a TOML file in the themes folder of the config folder.".to_owned(),
+        |c| {
+            format!(
+                "To add a theme, save a TOML file in {}",
+                super::welcome::tilde(&c.join(THEMES))
+            )
+        },
     );
     let system = match app.system_motion() {
         Some(true) => "The system asks for reduced motion.",
@@ -303,7 +308,7 @@ fn keymap<'a>(app: &'a App, query: &str) -> El<'a> {
                 .padding([2.0, 6.0])
                 .style(style::badge(t.text_dim))
                 .into(),
-            None => label("—", TextSize::Small, t.text_faint).into(),
+            None => Space::new().into(),
         };
         row![
             label(c.label(), TextSize::Body, t.text),

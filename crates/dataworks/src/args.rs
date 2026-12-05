@@ -54,7 +54,7 @@ pub(crate) enum StartDialog {
 }
 
 pub(crate) const USAGE: &str = "\
-DataWorks: a fast, visual data science IDE
+DataWorks, an IDE for data science
 
 USAGE:
     dataworks [OPTIONS] [FILE]...

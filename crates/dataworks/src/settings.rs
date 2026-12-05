@@ -239,7 +239,9 @@ pub(crate) fn themes(config: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
 /// Reads a user theme with id `id` from TOML, starting from one of `bases`.
 fn parse_theme(id: &str, text: &str, bases: &[Theme]) -> Result<Theme, String> {
     if bases.iter().any(|b| b.id == id) {
-        return Err(format!("\"{id}\" is a built-in theme; rename the file"));
+        return Err(format!(
+            "\"{id}\" is the name of a built-in theme. Rename the file."
+        ));
     }
     let table: toml::Table = text
         .parse()

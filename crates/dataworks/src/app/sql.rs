@@ -291,7 +291,7 @@ impl SqlState {
         if self.failed {
             "DuckDB is not available"
         } else {
-            "DuckDB is still starting; try again in a moment"
+            "DuckDB is still starting. Try again in a moment."
         }
     }
 

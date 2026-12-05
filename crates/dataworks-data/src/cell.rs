@@ -33,6 +33,46 @@ pub fn format_float(v: f64) -> String {
     }
 }
 
+/// Pads the decimals of column `col` in `rows` with zeros so every plain
+/// number in it shows as many decimals as the longest one (`2.2` and `2.69`
+/// become `2.20` and `2.69`), which lines the decimal points up.
+/// Scientific notation, `NaN` and infinities are left as they are.
+pub(crate) fn align_decimals(rows: &mut [Vec<Cell>], col: usize) {
+    let decimals = |s: &str| -> Option<usize> {
+        let plain = s
+            .strip_prefix('-')
+            .unwrap_or(s)
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b'.');
+        plain.then(|| s.find('.').map_or(0, |dot| s.len() - dot - 1))
+    };
+    let most = rows
+        .iter()
+        .filter_map(|r| r.get(col)?.as_deref().and_then(decimals))
+        .max()
+        .unwrap_or(0);
+    if most == 0 {
+        return;
+    }
+    for row in rows {
+        let Some(Some(cell)) = row.get_mut(col) else {
+            continue;
+        };
+        let Some(have) = decimals(cell) else {
+            continue;
+        };
+        if have < most {
+            let mut padded = String::with_capacity(cell.len() + most - have + 1);
+            padded.push_str(cell);
+            if have == 0 {
+                padded.push('.');
+            }
+            padded.extend(std::iter::repeat_n('0', most - have));
+            *cell = padded.into_boxed_str();
+        }
+    }
+}
+
 /// Formats one value for display.
 pub(crate) fn format_value(v: &AnyValue<'_>) -> Cell {
     let text = match v {
@@ -69,6 +109,37 @@ mod tests {
         for (v, want) in cases {
             assert_eq!(format_float(v), want, "{v}");
         }
+    }
+
+    #[test]
+    fn lines_up_decimal_points() {
+        let cell = |s: &str| Some(Box::<str>::from(s));
+        let mut rows = vec![
+            vec![cell("2.2"), cell("x")],
+            vec![cell("2.69"), None],
+            vec![cell("-4"), cell("y")],
+            vec![None, cell("z")],
+            vec![cell("1.500e20"), cell("w")],
+            vec![cell("NaN")],
+        ];
+        align_decimals(&mut rows, 0);
+        let col: Vec<_> = rows.iter().map(|r| r[0].as_deref()).collect();
+        assert_eq!(
+            col,
+            [
+                Some("2.20"),
+                Some("2.69"),
+                Some("-4.00"),
+                None,
+                Some("1.500e20"),
+                Some("NaN")
+            ],
+            "padded"
+        );
+        let mut whole = vec![vec![cell("3")], vec![cell("12")]];
+        align_decimals(&mut whole, 0);
+        assert_eq!(whole[0][0].as_deref(), Some("3"), "integers stay");
+        align_decimals(&mut whole, 5);
     }
 
     #[test]

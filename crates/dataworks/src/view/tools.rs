@@ -11,7 +11,8 @@ use iced::widget::{
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::{
-    El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, thousands, tip,
+    El, INSET, TextSize, editor, empty_state, fitted, hline, icon_button, inspector, label,
+    thousands, tip,
 };
 use crate::app::{
     App, EnvEvent, EnvJob, ExportEvent, Level, Message, Run, RunEvent, RunStatus, TabContent,
@@ -555,19 +556,21 @@ fn package_row<'a>(
         Some(build) => tip(t, version, build, None, Position::Left),
         None => version.into(),
     };
-    row![
-        Icon::Package.view(13.0).color(t.text_faint),
+    let mut r = row![
+        Icon::Package.view(14.0).color(t.text_faint),
         container(label(&p.name, TextSize::Body, t.text))
             .width(Length::Fill)
             .clip(true),
         version,
-        label(state.0, TextSize::Small, state.1),
-    ]
-    .spacing(GAP)
-    .align_y(Alignment::Center)
-    .height(24)
-    .padding([0.0, INSET])
-    .into()
+    ];
+    if !state.0.is_empty() {
+        r = r.push(label(state.0, TextSize::Small, state.1));
+    }
+    r.spacing(GAP)
+        .align_y(Alignment::Center)
+        .height(26)
+        .padding([0.0, INSET])
+        .into()
 }
 
 fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
@@ -590,7 +593,7 @@ fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
         if !origin.is_empty() {
             r = r.push(Space::new().width(Length::Fill)).push(label(
                 origin.join(", "),
-                TextSize::Body,
+                TextSize::Small,
                 t.text_faint,
             ));
         }
@@ -624,7 +627,7 @@ fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
         body = body.push(hline(t)).push(locked);
     }
     column![
-        container(label(summary, TextSize::Small, t.text_dim)).padding(Padding {
+        container(fitted(summary, TextSize::Small, t.text_dim)).padding(Padding {
             left: INSET,
             right: INSET,
             top: 0.0,
@@ -652,17 +655,12 @@ fn tasks_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
         let mut r = row![
             tip(t, play, "Run Task", None, Position::Right),
             label(&task.name, TextSize::Body, t.text),
-            container(
-                label(what, TextSize::Body, t.text_faint)
-                    .wrapping(iced::widget::text::Wrapping::None)
-            )
-            .width(Length::Fill)
-            .clip(true),
+            fitted(what, TextSize::Body, t.text_faint),
         ]
         .spacing(GAP)
         .align_y(Alignment::Center);
         if let Some(f) = &task.feature {
-            r = r.push(label(f, TextSize::Body, t.text_faint));
+            r = r.push(label(f, TextSize::Small, t.text_faint));
         }
         let r: El<'a> = r
             .height(26)

@@ -76,7 +76,8 @@ fn profile_view<'a>(t: Tokens, p: &'a ColumnProfile, dtype: &'a str, growth: f32
                 ("Nulls", nulls),
                 (
                     "Distinct",
-                    p.distinct.map_or_else(|| "—".to_owned(), thousands)
+                    p.distinct
+                        .map_or_else(|| "Not counted".to_owned(), thousands)
                 ),
             ],
         ),

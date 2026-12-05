@@ -138,6 +138,31 @@ fn label<'a>(s: impl text::IntoFragment<'a>, size: TextSize, color: Color) -> te
     text(s).size(size.px()).color(color).font(fonts::UI)
 }
 
+/// One line of `s` that ends in `…` where it would overflow its space,
+/// instead of being cut off mid-letter.
+fn fitted<'a>(s: String, size: TextSize, color: Color) -> El<'a> {
+    let line = container(iced::widget::responsive(move |area| {
+        // Inter averages about 0.55 em per character; err on the short side.
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a small, non-negative character count"
+        )]
+        let max = (area.width / (size.px() * 0.58)).floor().max(0.0) as usize;
+        label(
+            dataworks_ui::grid::ellipsize(&s, max).into_owned(),
+            size,
+            color,
+        )
+        .wrapping(text::Wrapping::None)
+        .into()
+    }));
+    line.height(size.px() * LINE).into()
+}
+
+/// Line height of [`fitted`] text, in ems.
+const LINE: f32 = 1.4;
+
 /// A small square icon button.
 fn icon_button<'a>(t: Tokens, icon: Icon, size: f32, msg: Option<Message>) -> El<'a> {
     let b = button(container(icon.view(14.0)).center(Length::Fill))
@@ -719,7 +744,7 @@ mod tests {
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/completion");
             assert!(
                 snap.matches_hash(golden).unwrap(),
-                "completion pixels changed; see tests/snapshots"
+                "completion pixels changed (see tests/snapshots)"
             );
         }
     }
@@ -757,7 +782,7 @@ mod tests {
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/popup");
             assert!(
                 snap.matches_hash(golden).unwrap(),
-                "popup pixels changed; see tests/snapshots"
+                "popup pixels changed (see tests/snapshots)"
             );
         }
     }

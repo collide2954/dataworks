@@ -459,19 +459,53 @@ impl<Message> Painter<'_, '_, Message> {
                 x += w;
             }
         }
-        // Column separators.
+        self.separators(frame, (cols, x0), gutter, header);
+    }
+
+    /// Whether a row starting at `y` is tall enough on screen for its text.
+    /// Column separators down to the last row, and a note when there are no
+    /// rows at all.
+    fn separators(
+        &self,
+        frame: &mut Frame,
+        (cols, x0): (std::ops::Range<usize>, f32),
+        gutter: f32,
+        header: f32,
+    ) {
+        let t = *self.t();
+        let view = self.grid.view;
+        let width = self.size.width;
+        #[allow(clippy::cast_possible_truncation, reason = "row height is small")]
+        let rh32 = self.layout.metrics.row_height as f32;
+        // Column separators, down to the last row.
+        let bottom = self
+            .layout
+            .row_y(self.layout.rows, view)
+            .clamp(header, self.size.height);
         let mut x = gutter + x0;
         for c in cols {
             x += self.grid.layout_widths.get(c).copied().unwrap_or(0.0);
             frame.fill_rectangle(
                 Point::new(x - 1.0, header),
-                Size::new(1.0, self.size.height),
+                Size::new(1.0, bottom - header),
                 with_alpha(t.border, 0.55),
             );
         }
+        if self.layout.rows == 0 {
+            let m = self.layout.metrics;
+            frame.fill_text(Text {
+                content: "No rows".to_owned(),
+                position: Point::new(gutter + (width - gutter) / 2.0, header + rh32 * 1.5),
+                color: t.text_faint,
+                size: m.cell_text.into(),
+                font: fonts::UI,
+                align_x: TextAlign::Center,
+                align_y: Vertical::Center,
+                ..Text::default()
+            });
+        }
     }
 
-    /// Whether a row starting at `y` is tall enough on screen for its text.
     fn text_fits(&self, y: f32) -> bool {
         let m = self.layout.metrics;
         y + row_center(m) + m.cell_text / 2.0 <= self.size.height

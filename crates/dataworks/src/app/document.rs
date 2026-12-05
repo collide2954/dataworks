@@ -190,7 +190,7 @@ impl App {
             return true;
         }
         if doc.has_edits() {
-            let line = format!("{} changed on disk; keeping your edits", tab.title);
+            let line = format!("{} changed on disk. Your edits were kept.", tab.title);
             self.log(Level::Warning, line);
             return true;
         }
@@ -295,7 +295,7 @@ mod tests {
         assert!(a.reload_document(id, "w = 3\n"), "handled");
         assert_eq!(doc(&a, id).editor.text(), "#z = 2\n", "edits kept");
         assert!(
-            a.log.last().unwrap().text.contains("keeping your edits"),
+            a.log.last().unwrap().text.contains("Your edits were kept"),
             "and said so"
         );
         assert!(!a.reload_document(999, ""), "no such tab");
