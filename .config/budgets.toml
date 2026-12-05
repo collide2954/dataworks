@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# Performance budgets, enforced by `cargo xtask budgets` and CI.
+#
+# Each operation runs `runs` times on a generated table of `rows` rows (a
+# ~200 MB Parquet file); its median must stay within the budget, in
+# milliseconds. Measured in the dev profile, where dependencies (Polars,
+# DuckDB) are optimized and our crates are not, so release builds only get
+# faster. Budgets may only ever be lowered.
+rows = 10_000_000
+runs = 5
+
+[budgets]
+# Open the file and read the rows of the first screen.
+open_first_screen = 50
+# Read one screen from the middle of the table (scrolling).
+page_mid_table = 50
+# Profile a column for the Column Inspector.
+profile_numeric = 4000
+profile_text = 3000
+# SQL over the file: an aggregate, and a WHERE / ORDER BY filter.
+sql_group_by = 300
+sql_filter_sort = 2000

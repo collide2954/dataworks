@@ -37,7 +37,8 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Run the current Python file with the default environment (Shift+F10), output streamed to a Run tool window, Stop
 - [x] pixi tasks: listed in the Packages tool window and run with their `depends-on` tasks, in the system shell (pixi's `deno_task_shell` syntax is not emulated)
 - [ ] Custom rope-based editor widget, phase 1 (tree-sitter highlighting, selection, undo)
-- [ ] Performance budgets enforced in CI: cold start < 300 ms, 1 GB Parquet first screen < 1 s, frame < 8 ms, idle RAM < 150 MB
+- [x] Performance budgets enforced in CI for the data paths: first screen of a 10M-row Parquet file, paging, profiling, SQL (`.config/budgets.toml`)
+- [ ] Budgets for the window: cold start < 300 ms, frame < 8 ms, idle RAM < 150 MB
 - [ ] Windows 11 Snap Layouts (quarantined FFI in `dataworks-platform`)
 - [x] Settings: JetBrains-style searchable dialog (Ctrl+Alt+S / ⌘,) saved to a hand-editable `settings.toml`
 - [x] Themes: Islands Dark/Light plus high-contrast variants; user themes as TOML token files, WCAG-checked on load

@@ -16,6 +16,7 @@ cargo xtask <COMMAND>
 COMMANDS:
     lint-policy    Check SPDX headers, the unsafe-code policy and UI typography rules
     coverage       Run tests under llvm-cov and enforce per-crate thresholds
+    budgets        Time the data paths and enforce .config/budgets.toml
     ci             lint-policy + fmt + clippy + tests + coverage (what CI runs)
 ";
 
@@ -27,6 +28,7 @@ fn main() -> ExitCode {
     let result = match cmd.as_str() {
         "lint-policy" => lint_policy(&root()),
         "coverage" => coverage(&root()),
+        "budgets" => budgets(&root()),
         "ci" => ci(&root()),
         _ => {
             let _ignored = std::io::stdout().write_all(HELP.as_bytes());
@@ -86,6 +88,26 @@ fn ci(root: &Path) -> Result<()> {
         ],
     )?;
     coverage(root)
+}
+
+/// Builds the workspace as the tests do (so nothing rebuilds) and checks
+/// the performance budgets.
+fn budgets(root: &Path) -> Result<()> {
+    run(
+        root,
+        "cargo",
+        &["build", "--workspace", "--all-targets", "--locked"],
+    )?;
+    let target =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
+    let bin = target
+        .join("debug")
+        .join(format!("budgets{}", std::env::consts::EXE_SUFFIX));
+    run(
+        root,
+        &bin.to_string_lossy(),
+        &[&root.join(".config/budgets.toml").to_string_lossy()],
+    )
 }
 
 // ---------------------------------------------------------------- policy

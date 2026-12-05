@@ -1780,6 +1780,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dataworks-bench"
+version = "0.1.0"
+dependencies = [
+ "dataworks-data",
+ "dataworks-sql",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "dataworks-data"
 version = "0.1.0"
 dependencies = [

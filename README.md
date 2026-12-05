@@ -134,7 +134,8 @@ and SPDX headers. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/STANDARDS.md]
 | `dataworks-data` | Data engine: format detection, lazy scans, paging, profiling (Polars) |
 | `dataworks-protocol` | DataWorks Engine Protocol: messages and sans-IO framing |
 | `dataworks-platform` | OS conventions and the only crate allowed native FFI |
-| `xtask` | Repository automation: policy, coverage gates |
+| `dataworks-bench` | Performance budgets: times the data paths against `.config/budgets.toml` |
+| `xtask` | Repository automation: policy, coverage and performance gates |
 
 More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

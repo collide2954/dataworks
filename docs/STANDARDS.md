@@ -13,7 +13,7 @@ Each gate runs in CI; each can be run locally with one command.
 | Test quality | Mutation testing: no surviving mutants in a PR's diff; nightly full run ≥ 90% caught | `cargo mutants`, `.cargo/mutants.toml` |
 | UI | Golden pixel hashes for widgets (tiny-skia, Linux); full-window render tests for every app state | `iced_test` simulator |
 | Typography | Two text sizes (`fonts::BODY` 13 px, `fonts::SMALL` 12 px), regular weight, semibold only for titles; no `·` separators, roadmap promises or decorative pills in UI copy | `TextSize` enum in views, `cargo xtask lint-policy` |
-| Performance | Criterion benchmarks on the scroll and profile paths; budgets in [ROADMAP](ROADMAP.md) M2 | `cargo bench` |
+| Performance | Time budgets on the data paths (first screen of a 10M-row Parquet file, paging, profiling, SQL), medians of 5 runs; budgets never increase. Criterion benchmarks on the scroll and profile paths | `cargo xtask budgets`, `.config/budgets.toml`; `cargo bench` |
 | Supply chain | Allowed licenses, RustSec advisories, no unknown registries or git sources, no OpenSSL | `cargo deny check` |
 | Legal | SPDX header on every source file; DCO sign-off | `cargo xtask lint-policy`, DCO check |
 | History | Conventional Commits; generated changelog | PR title check, `git-cliff` |

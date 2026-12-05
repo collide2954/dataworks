@@ -34,6 +34,7 @@ cargo xtask ci
 | Policy | `cargo xtask lint-policy` | SPDX header on every source file; `#![forbid(unsafe_code)]` in every crate except `dataworks-platform` |
 | Tests | `cargo nextest run --workspace` | Windows, macOS and Linux |
 | Coverage | `cargo xtask coverage` | Per-crate line coverage minimums in `.config/coverage.toml` (≥90% everywhere today); thresholds only go up |
+| Performance | `cargo xtask budgets` | Data-path medians (first screen of a 10M-row Parquet file, paging, profiling, SQL) within `.config/budgets.toml`; budgets only go down |
 | Mutation | `cargo mutants --in-diff <(git diff origin/main)` | **No surviving mutants** in changed code |
 | Visual | golden hashes in `crates/*/tests/snapshots` | UI pixel output must match on Linux |
 | Supply chain | `cargo deny check` | Licenses, advisories, bans and sources |
