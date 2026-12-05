@@ -11,8 +11,8 @@
 
 </div>
 
-> **Status: early development (milestone 1).** The data explorer works today;
-> DuckDB SQL consoles, pixi environments and the editor are next. See the
+> **Status: early development (milestone 2).** The data explorer and DuckDB SQL
+> consoles work today; pixi environments and the editor are next. See the
 > [roadmap](docs/ROADMAP.md).
 
 ## Why DataWorks
@@ -30,7 +30,8 @@
   query any dataset by its file name: `trips.parquet` is the view `trips`. DuckDB
   runs in-process, and results open as tabs in the bottom island with the same grid
   and inspector, however many rows they hold. Completion knows your tables,
-  columns and aliases.
+  columns and aliases. Every grid has a WHERE / ORDER BY bar, as in DataGrip,
+  and header arrows sort a column.
 - **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace
   (coming in M2: environments managed in-process via `rattler`).
 - **Its own engine protocol.** No LSP and no Jupyter. Language agents speak the
@@ -45,6 +46,8 @@
 ![Search Everywhere finds columns across every dataset in the workspace](docs/screenshots/search-everywhere.png)
 
 ![A SQL console joining two workspace files, with results in the bottom island](docs/screenshots/sql-console.png)
+
+![A WHERE clause above the grid filters a million-row Parquet file through DuckDB](docs/screenshots/filter-bar.png)
 
 ## Formats
 

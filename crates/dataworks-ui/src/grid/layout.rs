@@ -205,6 +205,13 @@ impl Layout {
         })
     }
 
+    /// The x coordinate (viewport space) where `column` ends, if it exists.
+    #[must_use]
+    pub fn column_end(&self, column: usize, view: View) -> Option<f32> {
+        let through: f32 = self.widths.get(..=column)?.iter().sum();
+        Some(self.gutter_width() + through - view.x)
+    }
+
     /// What lies at viewport point `(px, py)`.
     #[must_use]
     #[allow(
@@ -258,7 +265,7 @@ pub fn auto_widths(columns: &[Column], sample: &Page, metrics: Metrics) -> Vec<f
         .iter()
         .enumerate()
         .map(|(i, c)| {
-            let header = c.name.chars().count().max(c.dtype.chars().count()) as f32 * 7.4 + 22.0;
+            let header = c.name.chars().count().max(c.dtype.chars().count()) as f32 * 7.4 + 38.0;
             let cells = sample
                 .rows
                 .iter()
@@ -267,7 +274,7 @@ pub fn auto_widths(columns: &[Column], sample: &Page, metrics: Metrics) -> Vec<f
                 .max()
                 .unwrap_or(4) as f32
                 * char_w;
-            (header.max(cells) + 2.0 * metrics.cell_padding).clamp(72.0, 320.0)
+            (header.max(cells) + 2.0 * metrics.cell_padding).clamp(84.0, 320.0)
         })
         .collect()
 }
@@ -429,6 +436,14 @@ mod tests {
         assert_eq!(l.hit(1.0, 1.0, v), Hit::Corner, "corner");
         assert_eq!(l.hit(g + 5.0, 10.0, v), Hit::Header(0), "first header");
         assert_eq!(l.hit(g + 105.0, 10.0, v), Hit::Header(1), "second header");
+        let first = l.widths[0];
+        assert_eq!(l.column_end(0, v), Some(g + first), "first column end");
+        assert_eq!(
+            l.column_end(0, View { y: 0.0, x: 4.0 }),
+            Some(g + first - 4.0),
+            "scrolled column end"
+        );
+        assert_eq!(l.column_end(99, v), None, "no such column");
         assert_eq!(l.hit(5.0, 46.0 + 27.0, v), Hit::Gutter(1), "gutter row 1");
         assert_eq!(l.hit(g + 5.0, 46.0 + 1.0, v), Hit::Cell(0, 0), "cell");
         let scrolled = View {
@@ -487,7 +502,7 @@ mod tests {
             ],
         };
         let w = auto_widths(&cols, &page, Metrics::default());
-        assert!((w[0] - 72.0).abs() < f32::EPSILON, "minimum width");
+        assert!((w[0] - 84.0).abs() < f32::EPSILON, "minimum width");
         assert!((w[1] - 320.0).abs() < f32::EPSILON, "maximum width");
         assert_eq!(ellipsize("hello", 10), "hello", "fits");
         assert_eq!(ellipsize("hello", 3), "he…", "cut");

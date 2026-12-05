@@ -3,20 +3,21 @@
 
 use std::sync::Arc;
 
-use dataworks_data::Dataset;
 use dataworks_platform::Platform;
 use dataworks_sql::complete::ItemKind;
 use dataworks_ui::grid::DataGrid;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Binding};
-use iced::widget::{Space, button, column, container, row, scrollable, tooltip::Position};
+use iced::widget::{
+    Space, button, column, container, row, scrollable, text_input, tooltip::Position,
+};
 use iced::{Alignment, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, empty_state, hline, label, thousands, tip};
 use crate::app::{
-    App, Completing, Console, Message, SqlEvent, Suggestions, Tab, TabContent, TabId, Table,
-    console_editor_id,
+    App, Completing, Console, FilterEvent, FilterField, Message, SqlEvent, Suggestions, Tab,
+    TabContent, TabId, Table, console_editor_id,
 };
 use crate::keymap::Command;
 use crate::sql_editor;
@@ -47,7 +48,7 @@ pub(super) fn editor(app: &App) -> El<'_> {
         TabContent::Done(msg) => empty_state(t, msg.as_str()),
         TabContent::Text(s) => text_preview(t, s),
         TabContent::Table(table) => column![
-            toolbar(t, &table.dataset),
+            filter_bar(t, tab.id, table),
             hline(t),
             grid(app, tab.id, table)
         ]
@@ -110,7 +111,7 @@ pub(super) fn tab_button(
 /// The data grid for `table`, shown by tab `id`.
 pub(super) fn grid<'a>(app: &'a App, id: TabId, table: &'a Table) -> El<'a> {
     let t = app.tokens;
-    DataGrid::new(
+    let grid = DataGrid::new(
         table.dataset.columns(),
         &table.widths,
         table.dataset.row_count(),
@@ -119,12 +120,18 @@ pub(super) fn grid<'a>(app: &'a App, id: TabId, table: &'a Table) -> El<'a> {
     )
     .view(table.view)
     .selected(table.selected)
+    .sort(table.filter.sort)
     .on_scroll(move |v| Message::Scrolled(id, v))
     .on_wheel(move |v| Message::Wheel(id, v))
     .scroll_target(Some(table.scroll.target()))
     .on_select(move |c| Message::SelectColumn(id, c))
-    .rounded_bottom(style::RADIUS_ISLAND, t.bg_canvas)
-    .into_element()
+    .rounded_bottom(style::RADIUS_ISLAND, t.bg_canvas);
+    if table.filter.is_available() {
+        grid.on_sort(move |c| Message::Filter(FilterEvent::Sort(id, c)))
+            .into_element()
+    } else {
+        grid.into_element()
+    }
 }
 
 /// A SQL console: a run button over the editor.
@@ -284,18 +291,81 @@ fn suggestions(t: Tokens, id: TabId, s: &Suggestions) -> El<'_> {
         .into()
 }
 
-fn toolbar(t: Tokens, ds: &Dataset) -> El<'_> {
-    let columns = ds.columns().len();
-    let summary = format!(
-        "{} rows, {columns} {}",
-        thousands(ds.row_count()),
-        if columns == 1 { "column" } else { "columns" }
-    );
-    container(label(summary, TextSize::Small, t.text_dim))
-        .height(32)
-        .center_y(32)
-        .padding([0.0, INSET])
-        .into()
+/// The bar above a table: DataGrip-style `WHERE` and `ORDER BY` fields that
+/// re-query its file, and the row count.
+pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
+    let f = &table.filter;
+    let ds = &table.dataset;
+    let summary = if f.running {
+        "Filtering…".to_owned()
+    } else if f.is_applied() {
+        format!(
+            "{} of {} rows",
+            thousands(ds.row_count()),
+            thousands(f.total)
+        )
+    } else {
+        let columns = ds.columns().len();
+        format!(
+            "{} rows, {columns} {}",
+            thousands(ds.row_count()),
+            if columns == 1 { "column" } else { "columns" }
+        )
+    };
+    let count = label(summary, TextSize::Small, t.text_dim);
+    if !f.is_available() {
+        return container(count)
+            .height(32)
+            .center_y(32)
+            .padding([0.0, INSET])
+            .into();
+    }
+    let field = |keyword: &'static str, value: &str, which: FilterField, share: u16| {
+        row![
+            label(keyword, TextSize::Small, t.syntax().keyword).font(fonts::MONO),
+            text_input("", value)
+                .on_input(move |s| Message::Filter(FilterEvent::Edit(id, which, s)))
+                .on_submit(Message::Filter(FilterEvent::Apply(id)))
+                .font(fonts::MONO)
+                .size(fonts::BODY)
+                .padding([4.0, 0.0])
+                .style(move |_: &Theme, _| text_input::Style {
+                    background: Color::TRANSPARENT.into(),
+                    border: iced::Border::default(),
+                    icon: t.text_faint,
+                    placeholder: t.text_faint,
+                    value: t.text,
+                    selection: t.accent_soft,
+                }),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .width(Length::FillPortion(share))
+    };
+    let divider = container(Space::new().width(1).height(18)).style(style::divider(t));
+    let bar = row![
+        field("WHERE", &f.condition, FilterField::Condition, 3),
+        divider,
+        field("ORDER BY", &f.order, FilterField::Order, 2),
+        count,
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center)
+    .padding([0.0, INSET])
+    .height(32);
+    match f.error.as_deref().and_then(|e| e.lines().next()) {
+        Some(e) => column![
+            bar,
+            container(label(e, TextSize::Small, t.danger).font(fonts::MONO)).padding(Padding {
+                left: INSET,
+                right: INSET,
+                top: 0.0,
+                bottom: 8.0,
+            })
+        ]
+        .into(),
+        None => bar.into(),
+    }
 }
 
 fn text_preview(t: Tokens, s: &str) -> El<'_> {

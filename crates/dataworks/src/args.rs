@@ -23,6 +23,8 @@ pub(crate) struct Args {
     pub search: Option<String>,
     /// Open a SQL console with this query and run it once DuckDB is ready.
     pub sql: Option<String>,
+    /// Filter the first table with this `WHERE` clause once DuckDB is ready.
+    pub filter: Option<String>,
     /// Save a PNG screenshot here once loaded, then exit.
     pub screenshot: Option<PathBuf>,
     /// Print usage and exit.
@@ -42,6 +44,7 @@ OPTIONS:
         --light              Start in light appearance
         --search <QUERY>     Open Search Everywhere with QUERY
         --sql <QUERY>        Open a SQL console with QUERY and run it
+        --where <CONDITION>  Filter the first table with CONDITION
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
 ";
@@ -58,6 +61,7 @@ impl Args {
                 "-w" | "--workspace" => out.workspace = Some(value(&arg)?.into()),
                 "--search" => out.search = Some(value(&arg)?),
                 "--sql" => out.sql = Some(value(&arg)?),
+                "--where" => out.filter = Some(value(&arg)?),
                 "--select" => {
                     let v = value(&arg)?;
                     out.select_column = Some(
@@ -110,6 +114,8 @@ mod tests {
             "fare",
             "--sql",
             "SELECT 1",
+            "--where",
+            "x > 1",
             "--screenshot",
             "out.png",
             "a.csv",
@@ -123,6 +129,7 @@ mod tests {
         assert_eq!(a.screenshot, Some("out.png".into()), "screenshot");
         assert_eq!(a.search.as_deref(), Some("fare"), "search");
         assert_eq!(a.sql.as_deref(), Some("SELECT 1"), "sql");
+        assert_eq!(a.filter.as_deref(), Some("x > 1"), "where");
         assert_eq!(
             a.open,
             vec![PathBuf::from("a.csv"), "b.parquet".into()],

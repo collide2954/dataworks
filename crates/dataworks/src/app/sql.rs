@@ -239,6 +239,20 @@ impl SqlState {
         self.engine.is_some()
     }
 
+    /// The engine, once started.
+    pub(super) fn engine(&self) -> Option<SharedEngine> {
+        self.engine.clone()
+    }
+
+    /// Why queries cannot run yet.
+    pub(super) const fn unavailable(&self) -> &'static str {
+        if self.failed {
+            "DuckDB is not available"
+        } else {
+            "DuckDB is still starting; try again in a moment"
+        }
+    }
+
     /// Whether a console is waiting for the engine to start.
     pub(crate) const fn is_waiting(&self) -> bool {
         self.run_when_ready.is_some()
@@ -333,7 +347,10 @@ impl App {
                 self.sql_started(result);
                 match self.sql.run_when_ready.take() {
                     Some(id) if self.sql.is_ready() => self.run_console(id),
-                    _ => self.maybe_capture(),
+                    _ => {
+                        let filter = self.filter_when_ready();
+                        Task::batch([filter, self.maybe_capture()])
+                    }
                 }
             }
             SqlEvent::Edit(id, action) => {
@@ -440,12 +457,7 @@ impl App {
         self.active_result = Some(result);
         self.tools.show(Tool::Results);
         let Some(engine) = self.sql.engine.clone() else {
-            let why = if self.sql.failed {
-                "DuckDB is not available"
-            } else {
-                "DuckDB is still starting; run again in a moment"
-            };
-            self.query_done(result, Err(why.to_owned()));
+            self.query_done(result, Err(self.sql.unavailable().to_owned()));
             return Task::none();
         };
         Task::perform(blocking(move || execute(&engine, &sql)), move |r| {

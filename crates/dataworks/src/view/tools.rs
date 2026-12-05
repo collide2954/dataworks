@@ -436,16 +436,14 @@ fn results(app: &App) -> El<'_> {
             Message::CloseResult(r.id),
         )
     });
-    let mut strip = row(tabs).spacing(4).align_y(Alignment::Center);
-    if let TabContent::Table(table) = &active.content {
-        strip = strip.push(Space::new().width(Length::Fill)).push(label(
-            format!("{} rows", super::thousands(table.dataset.row_count())),
-            TextSize::Small,
-            t.text_dim,
-        ));
-    }
+    let strip = row(tabs).spacing(4).align_y(Alignment::Center);
     let body: El<'_> = match &active.content {
-        TabContent::Table(table) => editor::grid(app, active.id, table),
+        TabContent::Table(table) => column![
+            editor::filter_bar(t, active.id, table),
+            hline(t),
+            editor::grid(app, active.id, table)
+        ]
+        .into(),
         TabContent::Failed(e) => scrollable(
             container(label(e, TextSize::Body, t.danger).font(fonts::MONO)).padding([4.0, INSET]),
         )

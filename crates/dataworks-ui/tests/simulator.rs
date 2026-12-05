@@ -17,7 +17,7 @@ use dataworks_data::polars::prelude::*;
 use dataworks_data::{Dataset, Page};
 use dataworks_platform::{ButtonLayout, Chrome, Platform};
 use dataworks_ui::chart::Histogram;
-use dataworks_ui::grid::{self, DataGrid, Metrics, View};
+use dataworks_ui::grid::{self, DataGrid, Layout, Metrics, SortOrder, View};
 use dataworks_ui::titlebar::{Action, TitleBar};
 use dataworks_ui::{Tokens, fonts};
 use iced::mouse::{self, ScrollDelta};
@@ -29,6 +29,7 @@ enum Msg {
     Scrolled(View),
     Wheel(View),
     Selected(usize),
+    Sorted(usize),
     Bar(Action),
 }
 
@@ -205,6 +206,55 @@ fn grid_ignores_noop_scrolls() {
         ui.into_messages().count(),
         0,
         "nothing to scroll, gutter is inert"
+    );
+}
+
+#[test]
+fn grid_sorts_from_header_buttons() {
+    let fx = GridFixture::new(1_000, 20);
+    let size = Size::new(640.0, 200.0);
+    let layout = Layout {
+        metrics: Metrics::default(),
+        widths: fx.widths.clone(),
+        rows: fx.ds.row_count(),
+        width: size.width,
+        height: size.height,
+    };
+    let name_end = layout.column_end(1, View::default()).unwrap();
+    let grid = DataGrid::new(
+        fx.ds.columns(),
+        &fx.widths,
+        fx.ds.row_count(),
+        &fx.page,
+        Tokens::DARK,
+    )
+    .sort(Some((2, SortOrder::Descending)))
+    .on_select(Msg::Selected)
+    .on_sort(Msg::Sorted)
+    .into_element();
+    let mut ui = sim(size, grid);
+    // Hover the sort button of `name`, then click it and then its title.
+    let button = Point::new(name_end - 10.0, 20.0);
+    ui.point_at(button);
+    ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: button })]);
+    let snap = ui.snapshot(&Tokens::DARK.iced_theme()).unwrap();
+    if cfg!(target_os = "linux") {
+        assert!(
+            snap.matches_hash(golden("grid-sort")).unwrap(),
+            "sorted grid pixels changed; see tests/snapshots"
+        );
+    }
+    ui.simulate(iced_test::simulator::click());
+    let title = Point::new(name_end - 60.0, 20.0);
+    ui.point_at(title);
+    ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: title })]);
+    ui.simulate(iced_test::simulator::click());
+    ui.simulate([Event::Mouse(mouse::Event::CursorLeft)]);
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert_eq!(
+        msgs,
+        [Msg::Sorted(1), Msg::Selected(1)],
+        "the arrow sorts, the title selects"
     );
 }
 

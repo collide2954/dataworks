@@ -23,6 +23,21 @@ use crate::theme::{Tokens, with_alpha};
 /// Lines scrolled per wheel notch.
 const LINES_PER_NOTCH: f64 = 3.0;
 
+/// Width of the sort button at the right end of each column header.
+const SORT_ZONE: f32 = 24.0;
+
+/// Room the column name leaves for the sort button.
+const SORT_ROOM: f32 = SORT_ZONE - 8.0;
+
+/// The direction a column is sorted in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortOrder {
+    /// Smallest first.
+    Ascending,
+    /// Largest first.
+    Descending,
+}
+
 /// Everything the grid needs to draw one frame.
 pub struct DataGrid<'a, Message> {
     columns: &'a [Column],
@@ -40,6 +55,8 @@ pub struct DataGrid<'a, Message> {
     /// Where an in-flight smooth scroll is heading; wheel notches add to it.
     scroll_target: Option<f64>,
     on_select: Option<Box<dyn Fn(usize) -> Message + 'a>>,
+    sort: Option<(usize, SortOrder)>,
+    on_sort: Option<Box<dyn Fn(usize) -> Message + 'a>>,
 }
 
 impl<'a, Message: 'a> DataGrid<'a, Message> {
@@ -67,6 +84,8 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
             on_wheel: None,
             scroll_target: None,
             on_select: None,
+            sort: None,
+            on_sort: None,
         }
     }
 
@@ -124,6 +143,29 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
         self
     }
 
+    /// Marks the column the rows are sorted by.
+    #[must_use]
+    pub const fn sort(mut self, sort: Option<(usize, SortOrder)>) -> Self {
+        self.sort = sort;
+        self
+    }
+
+    /// Message produced when the user clicks the sort button at the right
+    /// end of a column header. Without it, headers show no sort button.
+    #[must_use]
+    pub fn on_sort(mut self, f: impl Fn(usize) -> Message + 'a) -> Self {
+        self.on_sort = Some(Box::new(f));
+        self
+    }
+
+    /// Whether viewport point `(px, py)` is on the sort button of `column`.
+    fn on_sort_button(&self, layout: &Layout, column: usize, px: f32) -> bool {
+        self.on_sort.is_some()
+            && layout
+                .column_end(column, self.view)
+                .is_some_and(|end| px >= end - SORT_ZONE && px < end)
+    }
+
     fn layout(&self, size: Size) -> Layout {
         Layout {
             metrics: self.metrics,
@@ -147,6 +189,43 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
         .into()
     }
 
+    /// Scrolls by a wheel or touchpad `delta`.
+    fn wheel(&self, layout: &Layout, delta: ScrollDelta) -> Option<Action<Message>> {
+        let (dx, dy, notch) = match delta {
+            ScrollDelta::Lines { x, y } => (
+                f64::from(x) * self.metrics.row_height * LINES_PER_NOTCH,
+                f64::from(y) * self.metrics.row_height * LINES_PER_NOTCH,
+                true,
+            ),
+            ScrollDelta::Pixels { x, y } => (f64::from(x), f64::from(y), false),
+        };
+        let smooth = notch && self.on_wheel.is_some();
+        let base = if smooth {
+            self.scroll_target.unwrap_or(self.view.y)
+        } else {
+            self.view.y
+        };
+        #[allow(clippy::cast_possible_truncation, reason = "pixel deltas are small")]
+        let next = layout.clamp(View {
+            y: base - dy,
+            x: self.view.x - dx as f32,
+        });
+        if next
+            == (View {
+                y: base,
+                ..self.view
+            })
+        {
+            None
+        } else if smooth {
+            self.on_wheel
+                .as_ref()
+                .map(|f| Action::publish(f(next)).and_capture())
+        } else {
+            self.scrolled(next)
+        }
+    }
+
     fn scrolled(&self, next: View) -> Option<Action<Message>> {
         self.on_scroll
             .as_ref()
@@ -166,6 +245,8 @@ pub struct State {
     hover: Option<Hit>,
     /// Offset between the cursor and the thumb top while dragging.
     dragging: Option<f32>,
+    /// Whether the cursor is on a header's sort button.
+    on_sort: bool,
 }
 
 impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
@@ -182,39 +263,7 @@ impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
         let local = cursor.position_in(bounds);
         match event {
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if local.is_some() => {
-                let (dx, dy, notch) = match *delta {
-                    ScrollDelta::Lines { x, y } => (
-                        f64::from(x) * self.metrics.row_height * LINES_PER_NOTCH,
-                        f64::from(y) * self.metrics.row_height * LINES_PER_NOTCH,
-                        true,
-                    ),
-                    ScrollDelta::Pixels { x, y } => (f64::from(x), f64::from(y), false),
-                };
-                let smooth = notch && self.on_wheel.is_some();
-                let base = if smooth {
-                    self.scroll_target.unwrap_or(self.view.y)
-                } else {
-                    self.view.y
-                };
-                #[allow(clippy::cast_possible_truncation, reason = "pixel deltas are small")]
-                let next = layout.clamp(View {
-                    y: base - dy,
-                    x: self.view.x - dx as f32,
-                });
-                if next
-                    == (View {
-                        y: base,
-                        ..self.view
-                    })
-                {
-                    None
-                } else if smooth {
-                    self.on_wheel
-                        .as_ref()
-                        .map(|f| Action::publish(f(next)).and_capture())
-                } else {
-                    self.scrolled(next)
-                }
+                self.wheel(&layout, *delta)
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if let (Some(grab), Some(p)) = (state.dragging, cursor.position()) {
@@ -222,14 +271,23 @@ impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
                     return self.scrolled(next);
                 }
                 let hover = local.map(|p| layout.hit(p.x, p.y, self.view));
-                (hover != state.hover).then(|| {
+                let on_sort = match (hover, local) {
+                    (Some(Hit::Header(c)), Some(p)) => self.on_sort_button(&layout, c, p.x),
+                    _ => false,
+                };
+                (hover != state.hover || on_sort != state.on_sort).then(|| {
                     state.hover = hover;
+                    state.on_sort = on_sort;
                     Action::request_redraw()
                 })
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let p = local?;
                 match layout.hit(p.x, p.y, self.view) {
+                    Hit::Header(c) if self.on_sort_button(&layout, c, p.x) => self
+                        .on_sort
+                        .as_ref()
+                        .map(|f| Action::publish(f(c)).and_capture()),
                     Hit::Header(c) | Hit::Cell(_, c) => self.select(c),
                     Hit::VerticalScrollbar => {
                         let (top, h) = layout.vertical_thumb(self.view)?;
@@ -249,6 +307,7 @@ impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
                 state.dragging.take().map(|_| Action::request_redraw())
             }
             Event::Mouse(mouse::Event::CursorLeft) => {
+                state.on_sort = false;
                 state.hover.take().map(|_| Action::request_redraw())
             }
             _ => None,
@@ -565,7 +624,11 @@ impl<Message> Painter<'_, '_, Message> {
             align_y: Vertical::Center,
             ..Text::default()
         });
-        let name_chars = max_chars(w - 2.0 * metrics.cell_padding - 18.0, fonts::BODY * 0.95);
+        let sort_room = self.sort_button(frame, index, (x, w));
+        let name_chars = max_chars(
+            w - 2.0 * metrics.cell_padding - 18.0 - sort_room,
+            fonts::BODY * 0.95,
+        );
         frame.fill_text(Text {
             content: ellipsize(&col.name, name_chars).into_owned(),
             position: Point::new(x + metrics.cell_padding + 18.0, 15.0),
@@ -588,6 +651,56 @@ impl<Message> Painter<'_, '_, Message> {
             align_y: Vertical::Center,
             ..Text::default()
         });
+    }
+
+    /// Draws the sort arrow of column `index` ending at `x + w`: the
+    /// direction when sorted, a faint hint on hover. Returns the width the
+    /// column name must leave free.
+    fn sort_button(&self, frame: &mut Frame, index: usize, (x, w): (f32, f32)) -> f32 {
+        let tokens = *self.t();
+        let sorted = self.grid.sort.filter(|(c, _)| *c == index).map(|(_, o)| o);
+        let hovered = self.state.hover == Some(Hit::Header(index));
+        let (icon, color) = match sorted {
+            Some(SortOrder::Ascending) => (Icon::ArrowUp, tokens.accent),
+            Some(SortOrder::Descending) => (Icon::ArrowDown, tokens.accent),
+            None if hovered && self.grid.on_sort.is_some() => (
+                Icon::ArrowUpDown,
+                if self.state.on_sort {
+                    tokens.text
+                } else {
+                    tokens.text_faint
+                },
+            ),
+            None => {
+                return if self.grid.on_sort.is_some() {
+                    SORT_ROOM
+                } else {
+                    0.0
+                };
+            }
+        };
+        let center = Point::new(x + w - SORT_ZONE / 2.0 - 2.0, 15.0);
+        if self.state.on_sort && hovered {
+            frame.fill(
+                &Path::rounded_rectangle(
+                    Point::new(center.x - 10.0, center.y - 10.0),
+                    Size::new(20.0, 20.0),
+                    4.0.into(),
+                ),
+                with_alpha(tokens.text, 0.1),
+            );
+        }
+        frame.fill_text(Text {
+            content: icon.codepoint().to_string(),
+            position: center,
+            color,
+            size: 12.0.into(),
+            font: fonts::ICONS,
+            align_x: TextAlign::Center,
+            align_y: Vertical::Center,
+            ..Text::default()
+        });
+        SORT_ROOM
     }
 
     fn corner(&self, frame: &mut Frame, gutter: f32, header: f32) {

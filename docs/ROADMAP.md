@@ -19,7 +19,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] DuckDB SQL console tabs (iced `text_editor` with SQL highlighting and Rust-side table/column completion until the custom editor lands); every workspace dataset auto-registered as a view named after its file (`trips.parquet` → `trips`)
 - [x] SQL results as tabs in the bottom island (DataGrip-style), same grid and inspector
 - [ ] Views refreshed when files change; `.duckdb` / `.sqlite` attach; consoles saved in `.dataworks/`
-- [ ] DataGrip-style WHERE / ORDER BY bar above every grid (DuckDB), header clicks cycle sort
+- [x] DataGrip-style WHERE / ORDER BY bar above every grid (DuckDB), header clicks cycle sort
 - [x] Resizable island splitters, remembered per project
 - [x] Per-project state in `.dataworks/workspace.toml` (auto-gitignored): island sizes and open tool windows
 - [ ] Shared project settings in `[tool.dataworks]`; open tabs restored

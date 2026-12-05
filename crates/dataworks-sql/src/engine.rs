@@ -222,6 +222,17 @@ impl Engine {
         fs::rename(&partial, path).map_err(|e| SqlError::io(path, e))
     }
 
+    /// Rows of the file at `path` matching `condition` (a `WHERE` clause),
+    /// sorted by `order` (an `ORDER BY` clause); either may be empty.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read or DuckDB rejects the clauses.
+    pub fn filter(&mut self, path: &Path, condition: &str, order: &str) -> Result<Run> {
+        let source = self.reader(path)?;
+        self.run(&filtered(&source, condition, order))
+    }
+
     /// A DuckDB table expression reading the file at `path`.
     fn reader(&self, path: &Path) -> Result<String> {
         let format = Format::from_path(path).ok_or_else(|| SqlError::Unsupported(path.into()))?;
@@ -260,6 +271,19 @@ impl Engine {
         }
         Ok(out)
     }
+}
+
+/// `SELECT * FROM source`, with the clauses that are not blank. A trailing
+/// semicolon is dropped, as people often type one.
+fn filtered(source: &str, condition: &str, order: &str) -> String {
+    let clean = |c: &str| c.trim().trim_end_matches(';').trim().to_owned();
+    let mut sql = format!("SELECT * FROM {source}");
+    for (keyword, clause) in [("WHERE", clean(condition)), ("ORDER BY", clean(order))] {
+        if !clause.is_empty() {
+            sql = format!("{sql} {keyword} {clause}");
+        }
+    }
+    sql
 }
 
 /// Whether the grid can read a column of DuckDB type `dtype` from Parquet.
@@ -464,6 +488,40 @@ mod tests {
         for i in 0..ds.columns().len() {
             let _profile = ds.profile(i).unwrap();
         }
+    }
+
+    #[test]
+    fn filters_files() {
+        let mut fx = Fixture::new();
+        let csv = fx.file("trips.csv", "id,fare\n1,2.5\n2,4.0\n3,1.0\n");
+        let run = fx
+            .engine
+            .filter(&csv, "fare > 1.5 ", " fare DESC;")
+            .unwrap();
+        let Outcome::Rows { path, rows } = run.outcome else {
+            panic!("rows expected");
+        };
+        assert_eq!(rows, 2, "filtered");
+        let ds = Dataset::open(path).unwrap();
+        assert_eq!(
+            ds.page(0, 1).unwrap().rows[0][1].as_deref(),
+            Some("4"),
+            "sorted"
+        );
+        let all = fx.engine.filter(&csv, "", "  ").unwrap();
+        assert!(
+            matches!(all.outcome, Outcome::Rows { rows: 3, .. }),
+            "blank clauses keep every row"
+        );
+        assert!(
+            fx.engine.filter(&csv, "nope > 1", "").is_err(),
+            "bad clause"
+        );
+        assert_eq!(
+            filtered("t", "a = 1;", ""),
+            "SELECT * FROM t WHERE a = 1",
+            "trailing semicolon dropped"
+        );
     }
 
     #[test]

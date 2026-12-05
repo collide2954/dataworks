@@ -275,6 +275,9 @@ fn percent((covered, total): (u64, u64)) -> f64 {
 
 fn coverage(root: &Path) -> Result<()> {
     let out = root.join("target/coverage.json");
+    if let Some(dir) = out.parent() {
+        fs::create_dir_all(dir).context("creating target/")?;
+    }
     run(
         root,
         "cargo",

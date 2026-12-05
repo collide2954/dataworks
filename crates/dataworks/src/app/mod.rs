@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Application state and update logic (the Elm architecture).
 
+mod filter;
 mod sql;
 
 use std::collections::HashSet;
@@ -29,6 +30,7 @@ use crate::tools::{Side, Tool, ToolWindows};
 use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
 
+pub(crate) use filter::{FilterEvent, FilterField};
 pub(crate) use sql::{
     Completing, Console, SqlEvent, SqlState, Suggestions, console_editor_id, state_dir,
 };
@@ -61,6 +63,8 @@ pub(crate) struct Table {
     pub scroll: Tween,
     /// Profile charts growing in (`0..=1`).
     pub grow: Tween,
+    /// The WHERE / ORDER BY bar.
+    pub filter: filter::Filter,
     pending_page: Option<u64>,
     viewport: Size,
 }
@@ -70,6 +74,7 @@ impl Table {
     fn new(dataset: Arc<Dataset>, page: Page, now: Instant) -> Self {
         let widths = grid::auto_widths(dataset.columns(), &page, Metrics::default());
         Self {
+            filter: filter::Filter::over(&dataset),
             dataset,
             widths,
             page,
@@ -182,6 +187,7 @@ pub(crate) enum Message {
     SelectResult(TabId),
     CloseResult(TabId),
     Sql(SqlEvent),
+    Filter(FilterEvent),
     Profiled(TabId, usize, Result<ColumnProfile, String>),
     Indexed(Result<Vec<IndexedColumn>, String>),
     Key(KeyPress),
@@ -245,6 +251,8 @@ pub(crate) struct App {
     indexing: bool,
     next_id: TabId,
     pending_select: Option<usize>,
+    /// A `--where` clause for the first table, applied once DuckDB is ready.
+    pending_filter: Option<String>,
     screenshot: Option<PathBuf>,
 }
 
@@ -302,6 +310,7 @@ impl App {
             indexing: false,
             next_id: 0,
             pending_select: args.select_column,
+            pending_filter: args.filter,
             screenshot: args.screenshot,
         };
         app.welcome();
@@ -462,6 +471,17 @@ impl App {
             TabContent::Table(t) => Some(t),
             _ => None,
         }
+    }
+
+    /// Every table, in editor tabs and results.
+    fn tables(&self) -> impl Iterator<Item = &Table> {
+        self.tabs
+            .iter()
+            .chain(&self.results)
+            .filter_map(|t| match &t.content {
+                TabContent::Table(t) => Some(&**t),
+                _ => None,
+            })
     }
 
     /// Every table, in editor tabs and results.
@@ -630,10 +650,35 @@ impl App {
                 Task::none()
             }
             Message::Sql(event) => self.sql_event(event),
+            Message::Filter(event) => self.filter_event(event),
             Message::Profiled(id, col, result) => self.profiled(id, col, result),
             Message::Indexed(result) => self.indexed(result),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
+            Message::SearchInput(_)
+            | Message::SearchScope(_)
+            | Message::SearchPick(_)
+            | Message::SearchClose => self.search_message(message),
+            Message::DismissNotification(index) => {
+                if index < self.notifications.len() {
+                    self.notifications.remove(index);
+                }
+                Task::none()
+            }
+            Message::CaptureNow => window::latest()
+                .and_then(window::screenshot)
+                .map(Message::Captured),
+            Message::Captured(shot) => self.save_screenshot(&shot),
+            Message::Split(..) | Message::SplitDone | Message::Saved(_) => {
+                self.layout_event(message);
+                Task::none()
+            }
+        }
+    }
+
+    /// Search Everywhere: typing, scopes, picking and closing.
+    fn search_message(&mut self, message: Message) -> Task<Message> {
+        match message {
             Message::SearchInput(query) => {
                 if let Some(p) = &mut self.popup {
                     p.query = query;
@@ -653,20 +698,7 @@ impl App {
                 self.popup = None;
                 Task::none()
             }
-            Message::DismissNotification(index) => {
-                if index < self.notifications.len() {
-                    self.notifications.remove(index);
-                }
-                Task::none()
-            }
-            Message::CaptureNow => window::latest()
-                .and_then(window::screenshot)
-                .map(Message::Captured),
-            Message::Captured(shot) => self.save_screenshot(&shot),
-            Message::Split(..) | Message::SplitDone | Message::Saved(_) => {
-                self.layout_event(message);
-                Task::none()
-            }
+            _ => Task::none(),
         }
     }
 
@@ -915,7 +947,10 @@ impl App {
         self.log(line.0, line.1);
         match select {
             Some(col) if is_table => self.select_column(id, col),
-            _ => self.maybe_capture(),
+            _ => {
+                let filter = self.filter_when_ready();
+                Task::batch([filter, self.maybe_capture()])
+            }
         }
     }
 
@@ -928,6 +963,7 @@ impl App {
         let (now, motion) = (self.tick(), self.motion);
         let mut line = None;
         if let Some(Tab {
+            title,
             content: TabContent::Table(t),
             ..
         }) = self.tab_mut(id)
@@ -936,8 +972,7 @@ impl App {
             line = Some(match result {
                 Ok(p) => {
                     let text = format!(
-                        "Profiled {}.{}: {} distinct, {} nulls",
-                        t.dataset.name(),
+                        "Profiled {title}.{}: {} distinct, {} nulls",
                         p.name,
                         p.distinct.map_or_else(|| "—".to_owned(), thousands),
                         thousands(p.nulls)
@@ -1070,6 +1105,8 @@ impl App {
     /// In screenshot mode, waits for rendering to settle, then captures.
     fn maybe_capture(&self) -> Task<Message> {
         let busy = self.pending_select.is_some()
+            || self.pending_filter.is_some()
+            || self.tables().any(|t| t.filter.running)
             || self.indexing
             || self.sql.is_waiting()
             || self
@@ -1425,7 +1462,10 @@ pub(crate) mod tests {
         let _task = a.update(Message::Command(Command::Tool(Tool::Project)));
         assert_eq!(a.saved.tools, a.tools, "tool windows saved too");
         let _task = a.update(Message::Saved(Err("disk full".into())));
-        assert!(a.log.last().unwrap().text.contains("disk full"), "save failures logged");
+        assert!(
+            a.log.last().unwrap().text.contains("disk full"),
+            "save failures logged"
+        );
 
         // A new session restores what was saved.
         a.saved.save(&a.state_dir).unwrap();
@@ -1435,7 +1475,11 @@ pub(crate) mod tests {
             screenshot: Some(d.path().join("s.png")),
             ..ws()
         });
-        assert_eq!(shot.layout, project::Layout::default(), "screenshots ignore saved state");
+        assert_eq!(
+            shot.layout,
+            project::Layout::default(),
+            "screenshots ignore saved state"
+        );
         fs::write(a.state_dir.join(project::FILE), "[[").unwrap();
         let broken = app(ws());
         assert!(
