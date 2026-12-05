@@ -27,13 +27,22 @@ pub(super) fn dialog(app: &App) -> El<'_> {
         return Space::new().into();
     };
     let t = app.tokens;
-    let header = container(
+    // The same height and close button as the Help window's header.
+    let header = row![
         text("Settings")
             .size(fonts::BODY + 1.0)
             .font(fonts::UI_SEMIBOLD)
             .color(t.text),
-    )
-    .padding([12.0, INSET]);
+        Space::new().width(Length::Fill),
+        super::icon_button(
+            t,
+            Icon::Close,
+            24.0,
+            Some(Message::Settings(SettingsEvent::Cancel))
+        ),
+    ]
+    .align_y(Alignment::Center)
+    .padding([10.0, INSET]);
     let pages: Vec<SettingsPage> = SettingsPage::ALL
         .into_iter()
         .filter(|p| p.matches(&d.query))
@@ -326,10 +335,7 @@ fn keymap<'a>(app: &'a App, query: &str) -> El<'a> {
     });
     column![
         heading(t, "JetBrains keymap"),
-        hint(
-            t,
-            "Double Shift opens Search Everywhere. Editing shortcuts comes later."
-        ),
+        hint(t, "Shortcuts can't be changed yet."),
         Space::new().height(4),
         column(rows),
     ]
