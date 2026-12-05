@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Export a table (a query result or an open file) to CSV or Parquet:
 //! the system save panel picks the file, and its extension the format.
+//! Or copy its first rows to the clipboard as tab-separated text, which
+//! pastes into spreadsheets as cells.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use dataworks_data::Dataset;
 use iced::Task;
 
 use super::{App, Level, Message, TabId};
@@ -19,6 +22,34 @@ pub(crate) enum ExportEvent {
     To(TabId, Option<PathBuf>),
     /// The rows written and where, or why not.
     Done(Result<(PathBuf, u64), String>),
+    /// Copy table `id` to the clipboard as tab-separated text.
+    Copy(TabId),
+}
+
+/// Rows copied to the clipboard at most.
+pub(crate) const COPY_LIMIT: usize = 10_000;
+
+/// The first `limit` rows of `dataset` as tab-separated text with a header
+/// row, and how many rows that is. Tabs and line breaks inside values
+/// become spaces; nulls are empty.
+pub(crate) fn tsv(dataset: &Dataset, limit: usize) -> Result<(String, usize), String> {
+    let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+    let rows = usize::try_from(dataset.row_count())
+        .unwrap_or(usize::MAX)
+        .min(limit);
+    let page = dataset.page(0, rows).map_err(|e| e.to_string())?;
+    let header: Vec<String> = dataset.columns().iter().map(|c| clean(&c.name)).collect();
+    let mut out = header.join("\t");
+    for row in &page.rows {
+        out.push('\n');
+        let cells: Vec<String> = row
+            .iter()
+            .map(|c| c.as_deref().map_or_else(String::new, clean))
+            .collect();
+        out.push_str(&cells.join("\t"));
+    }
+    out.push('\n');
+    Ok((out, page.rows.len()))
 }
 
 /// The file name a table exports to by default: its tab title as CSV.
@@ -84,6 +115,33 @@ impl App {
                 self.log(Level::Error, format!("Export failed: {e}"));
                 Task::none()
             }
+            ExportEvent::Copy(id) => {
+                let Some(dataset) = self.table(id).map(|t| Arc::clone(&t.dataset)) else {
+                    return Task::none();
+                };
+                match tsv(&dataset, COPY_LIMIT) {
+                    Ok((text, rows)) => {
+                        let total = dataset.row_count();
+                        let of = if (rows as u64) < total {
+                            format!(" (the first of {})", thousands(total))
+                        } else {
+                            String::new()
+                        };
+                        self.log(
+                            Level::Info,
+                            format!(
+                                "Copied {} rows{of} as tab-separated text",
+                                thousands(rows as u64)
+                            ),
+                        );
+                        iced::clipboard::write(text)
+                    }
+                    Err(e) => {
+                        self.log(Level::Error, format!("Copy failed: {e}"));
+                        Task::none()
+                    }
+                }
+            }
         }
     }
 }
@@ -99,6 +157,19 @@ mod tests {
         assert_eq!(suggested_name("Result 1"), "Result_1.csv", "spaces");
         assert_eq!(suggested_name("trips.parquet"), "trips_parquet.csv", "dots");
         assert_eq!(suggested_name("  "), "result.csv", "nothing usable");
+    }
+
+    #[test]
+    fn copies_tab_separated_text() {
+        use dataworks_data::polars::prelude::*;
+        let df = df!("a b" => ["x\ty", "z"], "n" => [Some(1_i64), None]).unwrap();
+        let ds = Dataset::from_frame("r", df).unwrap();
+        assert_eq!(
+            tsv(&ds, 10).unwrap(),
+            ("a b\tn\nx y\t1\nz\t\n".to_owned(), 2),
+            "header, cleaned values, empty nulls"
+        );
+        assert_eq!(tsv(&ds, 1).unwrap().1, 1, "limited");
     }
 
     #[test]
@@ -125,5 +196,12 @@ mod tests {
         );
         let _task = a.update(Message::Export(ExportEvent::Done(Err("disk full".into()))));
         assert!(a.notice.as_deref().unwrap().contains("disk full"), "shown");
+        let _task = a.update(Message::Export(ExportEvent::Copy(id)));
+        assert!(
+            a.log.last().unwrap().text.starts_with("Copied 2 rows as"),
+            "{}",
+            a.log.last().unwrap().text
+        );
+        let _task = a.update(Message::Export(ExportEvent::Copy(999)));
     }
 }

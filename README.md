@@ -34,7 +34,7 @@
   columns and aliases. Every grid has a WHERE / ORDER BY bar, as in DataGrip,
   and header arrows sort a column. A small grouped result (a text column and a
   number, up to 50 rows) can switch to a bar chart with one click, and any
-  result exports to CSV or Parquet. DuckDB database files in the project are
+  result exports to CSV or Parquet or copies as cells for a spreadsheet. DuckDB database files in the project are
   attached too (`warehouse.duckdb` → `warehouse.<table>`), and everything
   refreshes when files change on disk.
 - **Yours to tune.** Settings (Ctrl+Alt+S, ⌘, on macOS) preview changes live and

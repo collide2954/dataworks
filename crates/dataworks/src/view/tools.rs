@@ -687,6 +687,56 @@ fn tasks_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
     .into()
 }
 
+/// Copy, export and chart buttons for result `id`.
+fn result_actions(t: Tokens, id: crate::app::TabId, table: &crate::app::Table) -> El<'static> {
+    let action = |icon: Icon, color, active, message, title: &'static str| {
+        tip(
+            t,
+            button(icon.view(14.0).color(color))
+                .padding(4)
+                .style(style::ghost(t, active))
+                .on_press(message),
+            title,
+            None,
+            Position::Left,
+        )
+    };
+    let mut actions = row![
+        action(
+            Icon::Restore,
+            t.text_dim,
+            false,
+            Message::Export(ExportEvent::Copy(id)),
+            "Copy as Tab-Separated Text",
+        ),
+        action(
+            Icon::FileSpreadsheet,
+            t.text_dim,
+            false,
+            Message::Export(ExportEvent::Start(id)),
+            "Export to CSV or Parquet…",
+        ),
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center);
+    if crate::app::bars(table).is_some() {
+        let color = if table.chart { t.accent } else { t.text_dim };
+        let title = if table.chart {
+            "Show Table"
+        } else {
+            "Show Chart"
+        };
+        actions = actions.push(action(
+            Icon::ChartColumn,
+            color,
+            table.chart,
+            Message::ToggleChart(id),
+            title,
+        ));
+    }
+    actions.into()
+}
+
 // ---------------------------------------------------------------- results
 
 fn results(app: &App) -> El<'_> {
@@ -704,37 +754,21 @@ fn results(app: &App) -> El<'_> {
         )
     });
     let mut strip = row(tabs).spacing(4).align_y(Alignment::Center);
-    if matches!(active.content, TabContent::Table(_)) {
-        strip = strip.push(Space::new().width(Length::Fill)).push(tip(
-            t,
-            button(Icon::FileSpreadsheet.view(14.0).color(t.text_dim))
-                .padding(4)
-                .style(style::ghost(t, false))
-                .on_press(Message::Export(ExportEvent::Start(active.id))),
-            "Export to CSV or Parquet…",
-            None,
-            Position::Left,
-        ));
-    }
-    if let TabContent::Table(table) = &active.content
-        && crate::app::bars(table).is_some()
-    {
-        let color = if table.chart { t.accent } else { t.text_dim };
-        strip = strip.push(tip(
-            t,
-            button(Icon::ChartColumn.view(14.0).color(color))
-                .padding(4)
-                .style(style::ghost(t, table.chart))
-                .on_press(Message::ToggleChart(active.id)),
-            if table.chart {
-                "Show Table"
-            } else {
-                "Show Chart"
-            },
-            None,
-            Position::Left,
-        ));
-    }
+    let TabContent::Table(table) = &active.content else {
+        return results_body(app, active, strip);
+    };
+    strip = strip
+        .push(Space::new().width(Length::Fill))
+        .push(result_actions(t, active.id, table));
+    results_body(app, active, strip)
+}
+
+fn results_body<'a>(
+    app: &'a App,
+    active: &'a crate::app::Tab,
+    strip: iced::widget::Row<'a, Message>,
+) -> El<'a> {
+    let t = app.tokens;
     let body: El<'_> = match &active.content {
         TabContent::Table(table) if table.chart => match crate::app::bars(table) {
             Some(b) => chart_view(t, b),
