@@ -182,6 +182,11 @@ impl App {
     pub(super) fn run_event(&mut self, event: RunEvent) -> Task<Message> {
         match event {
             RunEvent::Start => {
+                if let Some(tab) = self.active_tab()
+                    && matches!(&tab.content, TabContent::Document(d) if d.language == Language::Sql)
+                {
+                    return self.run_console(tab.id);
+                }
                 let file = self.active_tab().and_then(|t| match &t.content {
                     TabContent::Document(d) if d.language == Language::Python => {
                         Some(t.path.clone())
@@ -189,7 +194,10 @@ impl App {
                     _ => None,
                 });
                 let Some(file) = file else {
-                    self.log(Level::Info, "Run: open a Python file to run it".to_owned());
+                    self.log(
+                        Level::Info,
+                        "Run: open a Python or SQL file to run it".to_owned(),
+                    );
                     return Task::none();
                 };
                 self.start_run(file)
@@ -367,7 +375,10 @@ mod tests {
         let _task = a.update(Message::Opened(id, text));
         let _task = a.update(Message::Run(RunEvent::Start));
         assert!(a.run.is_none(), "not Python");
-        assert!(a.log.last().unwrap().text.contains("Python file"), "hint");
+        assert!(
+            a.log.last().unwrap().text.contains("Python or SQL file"),
+            "hint"
+        );
 
         let _task = a.update(Message::Open(script.clone()));
         let id = a.active.unwrap();
@@ -436,5 +447,22 @@ mod tests {
         let id = a.active.unwrap();
         let _task = a.update(Message::Opened(id, super::super::load(&script)));
         assert_eq!(a.run.as_ref().unwrap().file, script, "started");
+    }
+
+    #[test]
+    fn sql_files_run_in_duckdb() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("q.sql");
+        fs::write(&file, "select 42 as answer\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Open(file.clone()));
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Opened(id, super::super::load(&file)));
+        let _task = a.update(Message::Run(RunEvent::Start));
+        assert!(a.sql.is_waiting(), "queued for DuckDB");
+        assert!(a.run.is_none(), "not a process");
     }
 }

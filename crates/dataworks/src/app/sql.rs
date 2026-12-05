@@ -13,7 +13,7 @@ use dataworks_sql::{Engine, Outcome};
 use iced::Task;
 use iced::widget::text_editor::{self, Action, Cursor, Edit, Position};
 
-use super::{App, Level, Message, Opened, Tab, TabContent, TabId, blocking, load};
+use super::{App, Language, Level, Message, Opened, Tab, TabContent, TabId, blocking, load};
 use crate::tools::Tool;
 
 /// A shared handle to the engine; queries run on blocking threads.
@@ -588,19 +588,22 @@ impl App {
         ))
     }
 
-    fn run_console(&mut self, id: TabId) -> Task<Message> {
-        let Some(Tab {
-            content: TabContent::Console(c),
-            ..
-        }) = self.tab(id)
-        else {
-            return Task::none();
+    /// Runs the selection, or all of it, of console or SQL file `id`.
+    pub(super) fn run_console(&mut self, id: TabId) -> Task<Message> {
+        let editor = match self.tab(id).map(|t| &t.content) {
+            Some(TabContent::Console(c)) => &c.editor,
+            Some(TabContent::Document(d)) if d.language == Language::Sql => &d.editor,
+            _ => return Task::none(),
         };
-        let sql = c
-            .editor
+        let sql = editor
             .selection()
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| c.editor.text());
+            .unwrap_or_else(|| editor.text());
+        if !self.sql.is_ready() && !self.sql.failed {
+            // Runs as soon as DuckDB is up.
+            self.sql.run_when_ready = Some(id);
+            return Task::none();
+        }
         self.sql.queries += 1;
         let result = self.next_id;
         self.next_id += 1;
@@ -1128,11 +1131,8 @@ mod tests {
         let mut a = app(Args::default());
         let id = console(&mut a);
         let _task = a.update(Message::Sql(SqlEvent::Run(id)));
-        let result = a.active_result.unwrap();
-        assert!(
-            matches!(&a.tab(result).unwrap().content, TabContent::Failed(m) if m.contains("starting")),
-            "explains the wait"
-        );
+        assert!(a.sql.is_waiting(), "queued until DuckDB is up");
+        assert!(a.results.is_empty(), "no result yet");
         a.sql.failed = true;
         let _task = a.update(Message::Sql(SqlEvent::Run(id)));
         let result = a.active_result.unwrap();

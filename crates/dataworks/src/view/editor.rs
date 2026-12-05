@@ -370,8 +370,15 @@ pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
 /// An open text file, highlighted by language.
 fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
     let t = app.tokens;
+    let sql = doc.language == Language::Sql;
     let editor = iced::widget::TextEditor::new(&doc.editor)
         .on_action(move |a| Message::Edit(id, a))
+        .key_binding(move |press| match &press.key {
+            Key::Named(Named::Enter) if sql && press.modifiers.command() => {
+                Some(Binding::Custom(Message::Sql(SqlEvent::Run(id))))
+            }
+            _ => Binding::from_key_press(press),
+        })
         .font(fonts::MONO)
         .size(fonts::BODY)
         .padding([EDITOR_PAD_TOP, INSET])

@@ -167,8 +167,8 @@ fn run_widget(app: &App) -> El<'_> {
         ],
         Some(Message::Command(Command::Tool(Tool::Packages))),
     );
-    let python = app.active_tab().is_some_and(
-        |tab| matches!(&tab.content, TabContent::Document(d) if d.language == Language::Python),
+    let runnable = app.active_tab().is_some_and(
+        |tab| matches!(&tab.content, TabContent::Document(d) if d.language != Language::Plain),
     );
     let run = tip(
         t,
@@ -176,13 +176,13 @@ fn run_widget(app: &App) -> El<'_> {
             container(
                 Icon::Play
                     .view(15.0)
-                    .color(if python { t.success } else { t.text_faint }),
+                    .color(if runnable { t.success } else { t.text_faint }),
             )
             .center(22),
         )
         .padding(4)
         .style(style::ghost(t, false))
-        .on_press_maybe(python.then_some(Message::Run(RunEvent::Start))),
+        .on_press_maybe(runnable.then_some(Message::Run(RunEvent::Start))),
         "Run Current File",
         app.keymap.shortcut(Command::Run),
         Position::Bottom,
