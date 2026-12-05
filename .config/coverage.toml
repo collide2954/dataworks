@@ -9,4 +9,5 @@ dataworks-env = 90.0
 dataworks-platform = 90.0
 dataworks-bench = 90.0
 dataworks-ui = 95.0
+dataworks-editor = 95.0
 dataworks = 95.0

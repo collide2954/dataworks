@@ -5,11 +5,9 @@
 //! case unless Match Case (Aa, Alt+C) is on. Replace (Ctrl+R, ⌘R) adds a second row that replaces the selected
 //! match, or every match at once.
 
-use std::sync::Arc;
-
+use dataworks_editor::Action;
 use iced::Task;
 use iced::widget::Id;
-use iced::widget::text_editor::{Action, Edit};
 
 use super::{App, Message, TabContent, TabId, document};
 
@@ -90,31 +88,6 @@ pub(crate) fn find_all(text: &str, query: &str, match_case: bool) -> Vec<Match> 
         }
     }
     out
-}
-
-/// `text` with every match of `query` replaced by `with`, and how many
-/// there were.
-pub(crate) fn replace_all_in(
-    text: &str,
-    query: &str,
-    with: &str,
-    match_case: bool,
-) -> (String, usize) {
-    if query.is_empty() {
-        return (text.to_owned(), 0);
-    }
-    let hay = fold(text, match_case);
-    let needle = fold(query, match_case);
-    let mut out = String::with_capacity(text.len());
-    let (mut from, mut count) = (0, 0);
-    while let Some(i) = hay[from..].find(needle.as_ref()) {
-        out.push_str(&text[from..from + i]);
-        out.push_str(with);
-        from += i + needle.len();
-        count += 1;
-    }
-    out.push_str(&text[from..]);
-    (out, count)
 }
 
 /// Where the cursor ends up after `with` is typed at `line`, `column`.
@@ -267,7 +240,7 @@ impl App {
             return Task::none();
         };
         doc.select(m.line, m.start, m.end);
-        doc.perform(Action::Edit(Edit::Paste(Arc::new(with.clone()))));
+        doc.perform(Action::Insert(with.clone()));
         self.refresh_matches();
         let next = after(m.line, m.start, &with);
         let Some(find) = &mut self.find else {
@@ -299,13 +272,11 @@ impl App {
         let Some(doc) = self.active_document() else {
             return Task::none();
         };
-        let (text, count) = replace_all_in(&doc.editor.text(), &query, &with, case);
-        if count > 0 {
-            let line = doc.editor.cursor().position.line;
-            doc.perform(Action::SelectAll);
-            doc.perform(Action::Edit(Edit::Paste(Arc::new(text))));
-            doc.go_to(line + 1, None);
-        }
+        let ranges = find_all(&doc.text(), &query, case)
+            .iter()
+            .map(|m| doc.char_at(m.line, m.start)..doc.char_at(m.line, m.end))
+            .collect();
+        doc.dirty |= doc.editor.replace_all(ranges, &with);
         self.refresh_matches();
         Task::none()
     }
@@ -371,8 +342,8 @@ mod tests {
         );
         let selected = |a: &App| match &a.active_tab().unwrap().content {
             TabContent::Document(doc) => {
-                let c = doc.editor.cursor();
-                (c.position.line, c.selection.map(|s| s.column))
+                let (head, anchor) = doc.cursor();
+                (head.0, anchor.map(|a| a.1))
             }
             _ => unreachable!("a document"),
         };
@@ -399,10 +370,7 @@ mod tests {
         let _task = a.update(Message::Find(FindEvent::Next));
 
         // Edits find again; the selection restarts.
-        let _task = a.update(Message::Edit(
-            a.active.unwrap(),
-            Action::Edit(Edit::Insert('y')),
-        ));
+        let _task = a.update(Message::Edit(a.active.unwrap(), Action::Insert("y".into())));
         let find = a.find.as_ref().unwrap();
         assert_eq!(find.matches.len(), 2, "the selected x was replaced");
         assert_eq!(find.current, None, "selection restarts");
@@ -417,22 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn replaces_text() {
-        assert_eq!(
-            replace_all_in("Fare fare\nFARE", "fare", "tip", false),
-            ("tip tip\ntip".to_owned(), 3),
-            "case ignored"
-        );
-        assert_eq!(
-            replace_all_in("Fare fare", "fare", "tip", true),
-            ("Fare tip".to_owned(), 1),
-            "case matched"
-        );
-        assert_eq!(
-            replace_all_in("abc", "", "x", false),
-            ("abc".to_owned(), 0),
-            "empty"
-        );
+    fn places_the_caret_after_a_replacement() {
         assert_eq!(after(2, 3, "ab"), (2, 5), "same line");
         assert_eq!(after(2, 3, "a\nb\ncd"), (4, 2), "new lines");
     }

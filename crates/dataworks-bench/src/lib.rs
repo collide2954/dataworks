@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Performance budgets for the data paths a person waits on: opening a
-//! large Parquet file to its first screen, paging, profiling a column,
-//! and SQL over the file.
+//! Performance budgets for what a person waits on: opening a large
+//! Parquet file to its first screen, paging, profiling a column, SQL over
+//! the file, and the code editor on a 100 MB, million-line file.
 //!
 //! The budgets live in `.config/budgets.toml`, in milliseconds, and may
 //! only ever be lowered. Each operation runs several times on generated,
@@ -15,16 +15,22 @@ use std::time::{Duration, Instant};
 
 use dataworks_data::Dataset;
 use dataworks_data::polars::prelude::*;
+use dataworks_editor::{Action, Editor, Language, MAX_BYTES, Motion};
 use dataworks_sql::{Engine, Outcome};
 
 /// Rows the first screen shows, and a page holds.
 const PAGE: usize = 512;
+
+/// Rows the editor shows on a screen.
+const SCREEN_LINES: usize = 60;
 
 /// What `budgets.toml` asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Budgets {
     /// Rows in the generated table.
     pub rows: usize,
+    /// Lines in the generated source file for the editor.
+    pub lines: usize,
     /// Timed runs per operation; the median counts.
     pub runs: usize,
     /// Operation names and their limits, in file order.
@@ -66,6 +72,7 @@ pub fn parse(text: &str) -> Result<Budgets, String> {
         .collect::<Result<_, _>>()?;
     Ok(Budgets {
         rows: count("rows", None)?,
+        lines: count("lines", Some(1_000_000))?,
         runs: count("runs", Some(5))?,
         limits,
     })
@@ -105,6 +112,98 @@ fn trips(rows: usize) -> PolarsResult<DataFrame> {
     )
 }
 
+/// Python source of `lines` lines, about 100 bytes each.
+fn source(lines: usize) -> String {
+    let mut out = String::with_capacity(lines * 100);
+    for i in 0..lines {
+        let line = match i % 4 {
+            0 => format!("def trip_{i}(fare, distance):  # pricing rule {i:08}, kept in sync\n"),
+            1 => format!(
+                "    total = fare * 1.0825 + distance * 0.35 + {i} / 1000.0  # tax and fees\n"
+            ),
+            2 => "    return round(total, 2) if total > 0 else 0.0  # never negative, rounded\n"
+                .to_owned(),
+            _ => format!(
+                "TRIPS_{i} = [trip_{i}(fare, 2.5) for fare in range(10)]  # sample rows here\n"
+            ),
+        };
+        out.push_str(&line);
+    }
+    out
+}
+
+/// Times the editor on `lines` lines of Python: opening it, typing in the
+/// middle (and drawing the screen there), jumping to the end, and in the
+/// biggest file still highlighted, a keystroke (with its first slice of
+/// parsing) and all the parsing it takes to catch up.
+fn measure_editor(lines: usize, runs: usize) -> Result<Vec<(String, Duration)>, String> {
+    let text = source(lines);
+    let mut out = Vec::new();
+    out.push((
+        "editor_open".to_owned(),
+        median(runs, || Ok(Editor::new(&text, Language::Python)))?,
+    ));
+    let mut editor = Editor::new(&text, Language::Python);
+    let middle = editor.position(lines / 2, 4);
+    out.push((
+        "editor_type".to_owned(),
+        median(runs, || {
+            editor.select(middle..middle);
+            editor.apply(Action::Insert("x".into()));
+            Ok(screen(&editor, lines / 2))
+        })?,
+    ));
+    out.push((
+        "editor_jump_end".to_owned(),
+        median(runs, || {
+            editor.apply(Action::Move(Motion::DocumentStart, false));
+            editor.apply(Action::Move(Motion::DocumentEnd, false));
+            Ok(screen(
+                &editor,
+                editor.line_count().saturating_sub(SCREEN_LINES),
+            ))
+        })?,
+    ));
+    // The largest file that is still highlighted.
+    let small = &text[..text.floor_char_boundary(MAX_BYTES - 1)];
+    let small = &small[..small.rfind('\n').map_or(0, |i| i + 1)];
+    let mut editor = Editor::new(small, Language::Python);
+    while editor.is_parsing() {
+        editor.apply(Action::Parse);
+    }
+    let middle_line = editor.line_count() / 2;
+    let middle = editor.position(middle_line, 4);
+    out.push((
+        "editor_type_highlighted".to_owned(),
+        median(runs, || {
+            editor.select(middle..middle);
+            editor.apply(Action::Insert("x".into()));
+            Ok(screen(&editor, middle_line))
+        })?,
+    ));
+    // Then the slices that bring the highlights up to date.
+    out.push((
+        "editor_reparse".to_owned(),
+        median(runs, || {
+            editor.select(middle..middle);
+            editor.apply(Action::Insert("x".into()));
+            while editor.is_parsing() {
+                editor.apply(Action::Parse);
+            }
+            Ok(screen(&editor, middle_line))
+        })?,
+    ));
+    Ok(out)
+}
+
+/// What drawing a screen from line `top` needs: its text and highlights.
+fn screen(editor: &Editor, top: usize) -> usize {
+    let end = (top + SCREEN_LINES).min(editor.line_count());
+    let spans: usize = editor.highlight(top..end).iter().map(Vec::len).sum();
+    let text: usize = (top..end).map(|l| editor.line(l).len()).sum();
+    spans + text
+}
+
 /// The median of `runs` timings of `f`.
 fn median<T>(runs: usize, mut f: impl FnMut() -> Result<T, String>) -> Result<Duration, String> {
     let mut times = Vec::with_capacity(runs);
@@ -120,12 +219,14 @@ fn median<T>(runs: usize, mut f: impl FnMut() -> Result<T, String>) -> Result<Du
         .ok_or_else(|| "no runs".to_owned())
 }
 
-/// Generates the table under `dir` and times each operation `runs` times.
+/// Generates the table under `dir` and the editor's source, and times
+/// each operation `runs` times.
 ///
 /// # Errors
 ///
 /// Fails when the data cannot be written or an operation fails.
-pub fn measure(dir: &Path, rows: usize, runs: usize) -> Result<Vec<(String, Duration)>, String> {
+pub fn measure(dir: &Path, budgets: &Budgets) -> Result<Vec<(String, Duration)>, String> {
+    let (rows, runs) = (budgets.rows, budgets.runs);
     let err = |e: &dyn std::fmt::Display| e.to_string();
     let path = dir.join("trips.parquet");
     let mut frame = trips(rows).map_err(|e| err(&e))?;
@@ -175,6 +276,7 @@ pub fn measure(dir: &Path, rows: usize, runs: usize) -> Result<Vec<(String, Dura
             rows_of(run.outcome)
         })?,
     ));
+    out.extend(measure_editor(budgets.lines, runs)?);
     Ok(out)
 }
 
@@ -199,8 +301,9 @@ pub struct Report {
 #[must_use]
 pub fn check(budgets: &Budgets, measured: &[(String, Duration)]) -> Report {
     let mut text = format!(
-        "{} rows, median of {} runs\n\noperation              median     budget\n",
-        budgets.rows, budgets.runs
+        "{} rows, {} lines, median of {} runs\n\n\
+         operation                  median     budget\n",
+        budgets.rows, budgets.lines, budgets.runs
     );
     let mut failures = Vec::new();
     for (name, took) in measured {
@@ -218,7 +321,7 @@ pub fn check(budgets: &Budgets, measured: &[(String, Duration)]) -> Report {
         };
         let _ok = writeln!(
             text,
-            "{name:<20} {:>7.1} ms {:>7} ms  {verdict}",
+            "{name:<24} {:>7.1} ms {:>7} ms  {verdict}",
             took.as_secs_f64() * 1e3,
             limit.map_or_else(|| "-".to_owned(), |l| l.as_millis().to_string()),
         );
@@ -240,7 +343,7 @@ pub fn run(path: &Path) -> Result<Report, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let budgets = parse(&text)?;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let measured = measure(dir.path(), budgets.rows, budgets.runs)?;
+    let measured = measure(dir.path(), &budgets)?;
     Ok(check(&budgets, &measured))
 }
 
@@ -248,20 +351,19 @@ pub fn run(path: &Path) -> Result<Report, String> {
 mod tests {
     use super::*;
 
-    const BUDGETS: &str = "rows = 3000\nruns = 1\n\n[budgets]\n\
+    const BUDGETS: &str = "rows = 3000\nlines = 400\nruns = 1\n\n[budgets]\n\
         open_first_screen = 60000\npage_mid_table = 60000\nprofile_numeric = 60000\n\
-        profile_text = 60000\nsql_group_by = 60000\nsql_filter_sort = 60000\n";
+        profile_text = 60000\nsql_group_by = 60000\nsql_filter_sort = 60000\n\
+        editor_open = 60000\neditor_type = 60000\neditor_jump_end = 60000\n\
+        editor_type_highlighted = 60000\neditor_reparse = 60000\n";
 
     #[test]
     fn parses_budgets() {
         let b = parse(BUDGETS).unwrap();
-        assert_eq!((b.rows, b.runs), (3000, 1), "sizes");
-        assert_eq!(b.limits.len(), 6, "every operation");
-        assert_eq!(
-            parse("rows = 1\n[budgets]\n").unwrap().runs,
-            5,
-            "default runs"
-        );
+        assert_eq!((b.rows, b.lines, b.runs), (3000, 400, 1), "sizes");
+        assert_eq!(b.limits.len(), 11, "every operation");
+        let defaults = parse("rows = 1\n[budgets]\n").unwrap();
+        assert_eq!((defaults.lines, defaults.runs), (1_000_000, 5), "defaults");
         assert!(parse("rows = [").is_err(), "invalid TOML");
         for (bad, why) in [
             ("[budgets]\n", "missing"),
@@ -281,6 +383,7 @@ mod tests {
         let report = run(&path).unwrap();
         assert!(report.failures.is_empty(), "{report:?}");
         assert!(report.text.contains("sql_group_by"), "{}", report.text);
+        assert!(report.text.contains("editor_type"), "{}", report.text);
         assert!(run(&dir.path().join("none.toml")).is_err(), "no file");
     }
 
@@ -288,6 +391,7 @@ mod tests {
     fn reports_failures() {
         let budgets = Budgets {
             rows: 1,
+            lines: 1,
             runs: 1,
             limits: vec![
                 ("fast".into(), Duration::from_millis(10)),

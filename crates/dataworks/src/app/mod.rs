@@ -8,7 +8,6 @@ mod export;
 mod filter;
 mod find;
 mod goto;
-mod history;
 mod lines;
 mod run;
 mod settings;
@@ -46,7 +45,7 @@ use crate::workspace::{self, PixiManifest};
 use dataworks_sql::names::is_database;
 
 pub(crate) use chart::{Bars, bars};
-pub(crate) use document::{Document, Language, editor_id};
+pub(crate) use document::{Document, Language, editor_id, selection_summary};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use export::ExportEvent;
 pub(crate) use filter::{FilterEvent, FilterField};
@@ -242,7 +241,7 @@ pub(crate) enum Message {
     /// A splitter was released.
     SplitDone,
     /// An edit in a document tab.
-    Edit(TabId, iced::widget::text_editor::Action),
+    Edit(TabId, dataworks_editor::Action),
     /// Project state, consoles and documents were written; the stamps of
     /// the files written.
     Saved(Result<Vec<(PathBuf, Stamp)>, String>),
@@ -1160,8 +1159,8 @@ impl App {
             Command::DuplicateLine => self.edit_lines(LineEdit::Duplicate),
             Command::MoveLineUp => self.edit_lines(LineEdit::MoveUp),
             Command::MoveLineDown => self.edit_lines(LineEdit::MoveDown),
-            Command::Undo => self.undo(false),
-            Command::Redo => self.undo(true),
+            Command::Undo => self.edit_lines(LineEdit::Undo),
+            Command::Redo => self.edit_lines(LineEdit::Redo),
         }
     }
 
@@ -1832,7 +1831,7 @@ packages:
 
     #[test]
     fn consoles_and_tabs_come_back() {
-        use iced::widget::text_editor::{Action, Edit};
+        use dataworks_editor::Action;
         let d = workspace();
         let ws = || Args {
             workspace: Some(d.path().into()),
@@ -1845,7 +1844,7 @@ packages:
         for ch in "select 42".chars() {
             let _task = a.update(Message::Sql(SqlEvent::Edit(
                 console,
-                Action::Edit(Edit::Insert(ch)),
+                Action::Insert(ch.to_string()),
             )));
         }
         let _task = a.update(Message::Command(Command::NewConsole));

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The editor island: tabs and the active tab's content.
 
-use std::sync::Arc;
-
+use dataworks_editor::Editor;
 use dataworks_platform::Platform;
 use dataworks_sql::complete::ItemKind;
+use dataworks_ui::code::{Binding, CodeEditor, Metrics, Palette, Press, cell_origin};
 use dataworks_ui::grid::DataGrid;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::keyboard::{Key, key::Named};
-use iced::widget::text_editor::{self, Binding};
 use iced::widget::{Space, button, column, container, row, text_input, tooltip::Position};
 use iced::{Alignment, Color, Length, Padding, Theme};
 
@@ -18,19 +17,13 @@ use crate::app::{
     Language, Message, REPLACE_INPUT, SqlEvent, Suggestions, Tab, TabContent, TabId, Table,
     console_editor_id,
 };
-use crate::keymap::{Chord, Command};
-use crate::python_editor::Python as PythonHighlighter;
-use crate::sql_editor;
+use crate::keymap::{Chord, Command, Keymap};
 use crate::tools::Tool;
 
 /// Inner horizontal padding of a tab; the strip is inset so the first tab's
 /// icon starts on the shared [`INSET`] line.
 const TAB_PAD: f32 = 8.0;
 
-/// Space above the first line of a console.
-const EDITOR_PAD_TOP: f32 = 10.0;
-/// Line height of a console, relative to its font size.
-const LINE_HEIGHT: f32 = 1.4;
 /// Width of the completion popup, its padding, and its rows' layout.
 const SUGGESTIONS_WIDTH: f32 = 380.0;
 const CARD_PAD: f32 = 4.0;
@@ -180,47 +173,31 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
         bottom: 0.0,
     })
     .height(32);
-    let settings = sql_editor::Settings {
-        syntax: t.syntax(),
-        tables: Arc::clone(&app.sql.tables),
-    };
     let suggesting = console.completion.is_some();
-    let editor = iced::widget::TextEditor::new(&console.editor)
-        .id(console_editor_id(id))
-        .on_action(move |a| Message::Sql(SqlEvent::Edit(id, a)))
-        .font(fonts::MONO)
-        .size(fonts::BODY)
-        .padding([EDITOR_PAD_TOP, INSET])
-        .line_height(LINE_HEIGHT)
-        .height(Length::Fill)
-        .key_binding(move |press| {
-            let named = match &press.key {
-                Key::Named(n) => Some(*n),
-                _ => None,
-            };
-            let complete = |c| Some(Binding::Custom(Message::Sql(SqlEvent::Complete(id, c))));
-            match named {
-                Some(Named::Enter) if press.modifiers.command() => {
-                    Some(Binding::Custom(Message::Sql(SqlEvent::Run(id))))
-                }
-                Some(Named::Space) if press.modifiers.control() => complete(Completing::Open),
-                Some(Named::ArrowUp) if suggesting => complete(Completing::Up),
-                Some(Named::ArrowDown) if suggesting => complete(Completing::Down),
-                Some(Named::Enter | Named::Tab) if suggesting => complete(Completing::Accept),
-                Some(Named::Escape) if suggesting => complete(Completing::Close),
-                _ => Binding::from_key_press(press),
+    let keymap = &app.keymap;
+    let editor = CodeEditor::new(&console.editor, move |a| {
+        Message::Sql(SqlEvent::Edit(id, a))
+    })
+    .id(console_editor_id(id))
+    .palette(&palette(t, Language::Sql))
+    .height(Length::Fill)
+    .key_binding(move |press| {
+        let complete = |c| Binding::Custom(Message::Sql(SqlEvent::Complete(id, c)));
+        match press.key {
+            Key::Named(Named::Enter) if press.modifiers.command() => {
+                Binding::Custom(Message::Sql(SqlEvent::Run(id)))
             }
-        })
-        .style(move |_: &Theme, _| text_editor::Style {
-            background: Color::TRANSPARENT.into(),
-            border: iced::Border::default(),
-            placeholder: t.text_faint,
-            value: t.text,
-            selection: t.accent_soft,
-        })
-        .highlight_with::<sql_editor::Sql>(settings, sql_editor::format);
+            Key::Named(Named::Space) if press.modifiers.control() => complete(Completing::Open),
+            Key::Named(Named::ArrowUp) if suggesting => complete(Completing::Up),
+            Key::Named(Named::ArrowDown) if suggesting => complete(Completing::Down),
+            Key::Named(Named::Enter | Named::Tab) if suggesting => complete(Completing::Accept),
+            Key::Named(Named::Escape) if suggesting => complete(Completing::Close),
+            _ if is_global(keymap, press) => Binding::Ignore,
+            _ => Binding::Default,
+        }
+    });
     let body: El<'a> = match &console.completion {
-        Some(s) => iced::widget::stack![editor, suggestions(t, id, s)].into(),
+        Some(s) => iced::widget::stack![editor, suggestions(t, id, s, &console.editor)].into(),
         None => editor.into(),
     };
     column![bar, hline(t), body].into()
@@ -230,7 +207,7 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
 const SUGGESTIONS_SHOWN: usize = 10;
 
 /// The completion popup, placed under the word being completed.
-fn suggestions(t: Tokens, id: TabId, s: &Suggestions) -> El<'_> {
+fn suggestions<'a>(t: Tokens, id: TabId, s: &'a Suggestions, editor: &Editor) -> El<'a> {
     let first = s
         .selected
         .saturating_sub(SUGGESTIONS_SHOWN - 1)
@@ -280,16 +257,12 @@ fn suggestions(t: Tokens, id: TabId, s: &Suggestions) -> El<'_> {
             },
             ..container::Style::default()
         });
-    // The editor font is monospaced, so the word starts `column` advances in.
-    // The popup is shifted left so the suggestion text lines up with it.
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "line and column counts are small"
-    )]
-    let (column, line) = (s.column as f32, s.line as f32);
+    // Under the word, shifted left so the suggestions line up with it.
+    let metrics = Metrics::default();
+    let origin = cell_origin(editor, metrics, s.line, s.column);
     let text_start = CARD_PAD + ROW_PAD + fonts::BODY + ICON_GAP;
-    let x = INSET + column * fonts::MONO_ADVANCE * fonts::BODY - text_start;
-    let y = EDITOR_PAD_TOP + (line + 1.0) * fonts::BODY * LINE_HEIGHT + 2.0;
+    let x = origin.x - text_start;
+    let y = origin.y + metrics.line_height + 2.0;
     container(iced::widget::opaque(card))
         .padding(Padding {
             left: x.max(0.0),
@@ -513,53 +486,38 @@ fn replace_row<'a>(app: &'a App, with: &'a str) -> El<'a> {
 /// Spacing in the find bar.
 const GAP_FIND: f32 = 6.0;
 
+/// The editor's colors; in SQL, names in type position are tables.
+fn palette(t: Tokens, language: Language) -> Palette {
+    let mut palette = Palette::new(t);
+    if language == Language::Sql {
+        palette.syntax.kind = palette.syntax.table;
+    }
+    palette
+}
+
+/// Whether `press` is one of the IDE's own shortcuts (⌘D, Ctrl+/, Ctrl+Z),
+/// which the app handles rather than the editor.
+fn is_global(keymap: &Keymap, press: Press<'_>) -> bool {
+    Chord::from_iced(press.key, press.physical, press.modifiers)
+        .is_some_and(|c| c.is_global() && keymap.command(c).is_some())
+}
+
 /// An open text file, highlighted by language.
 fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
-    let t = app.tokens;
     let sql = doc.language == Language::Sql;
     let keymap = &app.keymap;
-    let editor = iced::widget::TextEditor::new(&doc.editor)
+    CodeEditor::new(&doc.editor, move |a| Message::Edit(id, a))
         .id(crate::app::editor_id(id))
-        .on_action(move |a| Message::Edit(id, a))
-        .key_binding(move |press| match &press.key {
-            Key::Named(Named::Enter) if sql && press.modifiers.command() => {
-                Some(Binding::Custom(Message::Sql(SqlEvent::Run(id))))
-            }
-            // The IDE's own shortcuts (⌘D, Ctrl+/) never type into the file.
-            _ if Chord::from_iced(&press.key, press.physical_key, press.modifiers)
-                .is_some_and(|c| c.is_global() && keymap.command(c).is_some()) =>
-            {
-                None
-            }
-            _ => Binding::from_key_press(press),
-        })
-        .font(fonts::MONO)
-        .size(fonts::BODY)
-        .padding([EDITOR_PAD_TOP, INSET])
-        .line_height(LINE_HEIGHT)
+        .palette(&palette(app.tokens, doc.language))
         .height(Length::Fill)
-        .style(move |_: &Theme, _| text_editor::Style {
-            background: Color::TRANSPARENT.into(),
-            border: iced::Border::default(),
-            placeholder: t.text_faint,
-            value: t.text,
-            selection: t.accent_soft,
-        });
-    match doc.language {
-        Language::Python => editor
-            .highlight_with::<PythonHighlighter>(t.syntax(), sql_editor::format)
-            .into(),
-        Language::Sql => editor
-            .highlight_with::<sql_editor::Sql>(
-                sql_editor::Settings {
-                    syntax: t.syntax(),
-                    tables: Arc::clone(&app.sql.tables),
-                },
-                sql_editor::format,
-            )
-            .into(),
-        Language::Plain => editor.into(),
-    }
+        .key_binding(move |press| match press.key {
+            Key::Named(Named::Enter) if sql && press.modifiers.command() => {
+                Binding::Custom(Message::Sql(SqlEvent::Run(id)))
+            }
+            _ if is_global(keymap, press) => Binding::Ignore,
+            _ => Binding::Default,
+        })
+        .into()
 }
 
 /// The empty editor: JetBrains-style shortcut hints.

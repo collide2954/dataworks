@@ -2,11 +2,12 @@
 # Performance budgets, enforced by `cargo xtask budgets` and CI.
 #
 # Each operation runs `runs` times on a generated table of `rows` rows (a
-# ~200 MB Parquet file); its median must stay within the budget, in
-# milliseconds. Measured in the dev profile, where dependencies (Polars,
+# ~200 MB Parquet file), or for the editor on `lines` lines of Python
+# (~100 MB); its median must stay within the budget, in milliseconds. Measured in the dev profile, where dependencies (Polars,
 # DuckDB) are optimized and our crates are not, so release builds only get
 # faster. Budgets may only ever be lowered.
 rows = 10_000_000
+lines = 1_000_000
 runs = 5
 
 [budgets]
@@ -20,3 +21,14 @@ profile_text = 2000
 # SQL over the file: an aggregate, and a WHERE / ORDER BY filter.
 sql_group_by = 300
 sql_filter_sort = 2000
+# The editor on a 100 MB, million-line file: open it, type a character in
+# the middle and draw the screen, jump from the start to the end. Typing
+# stays within a 60 Hz frame.
+editor_open = 250
+editor_type = 16
+editor_jump_end = 16
+# In the biggest file still highlighted (8 MB): a keystroke with its first
+# slice of parsing, then every slice until the highlights catch up (spread
+# over frames, so the editor never stalls).
+editor_type_highlighted = 25
+editor_reparse = 1500

@@ -76,6 +76,16 @@ pub struct Syntax {
     pub comment: Color,
     /// Names the engine knows: tables and views.
     pub table: Color,
+    /// Functions, called or defined.
+    pub function: Color,
+    /// Built-in functions such as `print`.
+    pub builtin: Color,
+    /// Constants, fields and attributes.
+    pub constant: Color,
+    /// Types and classes.
+    pub kind: Color,
+    /// Escapes inside strings, and f-string braces.
+    pub escape: Color,
     /// Everything else.
     pub plain: Color,
 }
@@ -271,6 +281,11 @@ impl Tokens {
                 number: rgb(0x2A_AC_B8),
                 comment: rgb(0x8C_90_96),
                 table: rgb(0xC7_7D_BB),
+                function: rgb(0x56_A8_F5),
+                builtin: rgb(0x88_88_C6),
+                constant: rgb(0xC7_7D_BB),
+                kind: rgb(0x16_BA_AC),
+                escape: rgb(0xCF_8E_6D),
                 plain: self.text,
             },
             Appearance::Light => Syntax {
@@ -279,6 +294,11 @@ impl Tokens {
                 number: rgb(0x17_50_EB),
                 comment: rgb(0x6E_6E_6E),
                 table: rgb(0x87_10_94),
+                function: rgb(0x00_62_7A),
+                builtin: rgb(0x00_00_80),
+                constant: rgb(0x87_10_94),
+                kind: rgb(0x00_80_80),
+                escape: rgb(0x00_37_A6),
                 plain: self.text,
             },
         }
@@ -356,6 +376,11 @@ mod tests {
                 ("number", s.number),
                 ("comment", s.comment),
                 ("table", s.table),
+                ("function", s.function),
+                ("builtin", s.builtin),
+                ("constant", s.constant),
+                ("kind", s.kind),
+                ("escape", s.escape),
                 ("plain", s.plain),
             ] {
                 assert!(

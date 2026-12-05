@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use dataworks_editor::{Action, Editor};
 use dataworks_sql::complete::{Item, TableInfo, complete};
 use dataworks_sql::names::{identifier, is_database, quote_string, view_names};
 use dataworks_sql::{Engine, Outcome, lex};
 use iced::Task;
-use iced::widget::text_editor::{self, Action, Cursor, Edit, Position};
 
 use super::{App, Language, Level, Message, Opened, Tab, TabContent, TabId, blocking, load};
 use crate::tools::Tool;
@@ -111,7 +111,7 @@ pub(crate) struct Suggestions {
 /// A console tab's state.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Console {
-    pub editor: text_editor::Content,
+    pub editor: Editor,
     pub completion: Option<Suggestions>,
     /// The text as last written to the console's file.
     pub saved: String,
@@ -126,7 +126,7 @@ impl Console {
     /// A console holding `text`, not yet saved.
     fn new(text: &str) -> Self {
         Self {
-            editor: text_editor::Content::with_text(text),
+            editor: Editor::new(text, Language::Sql),
             completion: None,
             saved: String::new(),
             dirty: !text.is_empty(),
@@ -142,20 +142,37 @@ impl Console {
         }
     }
 
+    /// Applies an editor action, noting edits and hiding the
+    /// suggestions. Returns whether the text changed.
+    pub(super) fn perform(&mut self, action: Action) -> bool {
+        let changed = self.editor.apply(action);
+        self.dirty |= changed;
+        self.completion = None;
+        changed
+    }
+
     /// Applies an editor action, then updates the suggestions: typing a name
     /// or a dot shows them, deleting refines them, anything else hides them.
     fn edit(&mut self, action: Action, catalog: &[TableInfo]) {
+        if action == Action::Parse {
+            // A slice of background parsing: the popup stays.
+            self.editor.apply(action);
+            return;
+        }
         let refine = match &action {
-            Action::Edit(Edit::Insert(c)) => c.is_alphanumeric() || *c == '_' || *c == '.',
-            Action::Edit(Edit::Backspace | Edit::Delete) => self.completion.is_some(),
+            Action::Insert(s) => {
+                let mut chars = s.chars();
+                chars
+                    .next()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.')
+                    && chars.next().is_none()
+            }
+            Action::Backspace | Action::Delete => self.completion.is_some(),
             _ => false,
         };
-        self.dirty |= action.is_edit();
-        self.editor.perform(action);
-        if refine {
+        self.perform(action);
+        if refine && self.editor.selections().len() == 1 {
             self.suggest(catalog, false);
-        } else {
-            self.completion = None;
         }
     }
 
@@ -164,8 +181,7 @@ impl Console {
     /// one is already typed.
     fn suggest(&mut self, catalog: &[TableInfo], asked: bool) {
         let text = self.editor.text();
-        let offset = offset_of(&text, self.editor.cursor().position);
-        let c = complete(&text, offset, catalog);
+        let c = complete(&text, self.editor.caret_byte(), catalog);
         let typed = &text[c.range.clone()];
         let after_dot = text[..c.range.start].ends_with('.');
         let pointless = c.items.is_empty()
@@ -212,46 +228,24 @@ impl Console {
         let Some(item) = s.items.get(index) else {
             return;
         };
-        let text = self.editor.text();
-        let start = position_of(&text, s.range.start);
-        let end = position_of(&text, s.range.end);
-        self.editor.move_to(Cursor {
-            position: end,
-            selection: (start != end).then_some(start),
-        });
-        self.editor
-            .perform(Action::Edit(Edit::Paste(Arc::new(item.insert.clone()))));
+        let rope = self.editor.rope();
+        let range = rope.byte_to_char(s.range.start)..rope.byte_to_char(s.range.end);
+        self.editor.replace(range, &item.insert);
         self.dirty = true;
     }
 }
 
 /// What running `editor` runs: the selection, else the statement at the
-/// cursor, or with `whole` every statement.
-fn query_text(editor: &text_editor::Content, whole: bool) -> String {
-    if let Some(selected) = editor.selection().filter(|s| !s.trim().is_empty()) {
+/// caret, or with `whole` every statement.
+fn query_text(editor: &Editor, whole: bool) -> String {
+    let selected = editor.selected_text();
+    if !selected.trim().is_empty() {
         return selected;
     }
     let text = editor.text();
-    let at = offset_of(&text, editor.cursor().position);
-    match lex::statement_at(&text, at) {
+    match lex::statement_at(&text, editor.caret_byte()) {
         Some(r) if !whole => text[r].to_owned(),
         _ => text,
-    }
-}
-
-/// The byte offset of an editor position. Columns are bytes into the line.
-fn offset_of(text: &str, at: Position) -> usize {
-    let line_start: usize = text.split_inclusive('\n').take(at.line).map(str::len).sum();
-    (line_start + at.column).min(text.len())
-}
-
-/// The editor position of a byte offset.
-fn position_of(text: &str, offset: usize) -> Position {
-    let before = &text[..offset];
-    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
-    Position {
-        line: before.matches('\n').count(),
-        column: offset - line_start,
     }
 }
 
@@ -726,6 +720,8 @@ pub(crate) fn console_editor_id(id: TabId) -> iced::widget::Id {
 
 #[cfg(test)]
 mod tests {
+    use dataworks_editor::Motion;
+
     use super::*;
     use crate::app::tests::{app, workspace};
     use crate::args::Args;
@@ -750,12 +746,9 @@ mod tests {
 
     #[test]
     fn runs_the_statement_at_the_cursor() {
-        let mut editor = text_editor::Content::with_text("SELECT 1;\nSELECT 2;\n");
+        let mut editor = Editor::new("SELECT 1;\nSELECT 2;\n", Language::Sql);
         assert_eq!(query_text(&editor, false), "SELECT 1", "the first");
-        editor.move_to(Cursor {
-            position: Position { line: 1, column: 3 },
-            selection: None,
-        });
+        editor.select(13..13);
         assert_eq!(
             query_text(&editor, false),
             "SELECT 2",
@@ -766,12 +759,9 @@ mod tests {
             "SELECT 1;\nSELECT 2;\n",
             "everything"
         );
-        editor.move_to(Cursor {
-            position: Position { line: 0, column: 8 },
-            selection: Some(Position { line: 0, column: 0 }),
-        });
+        editor.select(0..8);
         assert_eq!(query_text(&editor, true), "SELECT 1", "the selection");
-        let empty = text_editor::Content::with_text("-- nothing");
+        let empty = Editor::new("-- nothing", Language::Sql);
         assert_eq!(query_text(&empty, false), "-- nothing", "no statement");
     }
 
@@ -782,7 +772,7 @@ mod tests {
             ..
         }) = a.tab_mut(id)
         {
-            c.editor = text_editor::Content::with_text(sql);
+            c.editor = Editor::new(sql, Language::Sql);
         }
         let _task = a.update(Message::Sql(SqlEvent::Run(id)));
         let result = a.active_result.unwrap();
@@ -992,9 +982,8 @@ mod tests {
     /// Replaces console `id`'s text, with the cursor at the end.
     fn set_text(a: &mut App, id: TabId, text: &str) {
         let c = a.console_mut(id).unwrap();
-        c.editor = text_editor::Content::with_text(text);
-        c.editor
-            .perform(Action::Move(text_editor::Motion::DocumentEnd));
+        c.editor = Editor::new(text, Language::Sql);
+        c.editor.apply(Action::Move(Motion::DocumentEnd, false));
         c.completion = None;
     }
 
@@ -1002,7 +991,7 @@ mod tests {
         for ch in text.chars() {
             let _task = a.update(Message::Sql(SqlEvent::Edit(
                 id,
-                Action::Edit(Edit::Insert(ch)),
+                Action::Insert(ch.to_string()),
             )));
         }
     }
@@ -1044,6 +1033,8 @@ mod tests {
         assert!(shown(&mut a, id).is_empty(), "nothing after a space");
         type_text(&mut a, id, "t");
         assert_eq!(shown(&mut a, id), ["t", "trips"], "tables after FROM");
+        let _task = a.update(Message::Sql(SqlEvent::Edit(id, Action::Parse)));
+        assert_eq!(shown(&mut a, id).len(), 2, "parsing keeps the popup");
         let s = a.console_mut(id).unwrap().completion.clone().unwrap();
         assert_eq!((s.line, s.column), (0, 14), "anchored at the word");
         complete_with(&mut a, id, Completing::Down);
@@ -1070,10 +1061,7 @@ mod tests {
 
         type_text(&mut a, id, " AND z");
         assert_eq!(shown(&mut a, id)[0], "zone", "shown");
-        let _task = a.update(Message::Sql(SqlEvent::Edit(
-            id,
-            Action::Edit(Edit::Backspace),
-        )));
+        let _task = a.update(Message::Sql(SqlEvent::Edit(id, Action::Backspace)));
         assert!(shown(&mut a, id).is_empty(), "nothing left to complete");
         type_text(&mut a, id, "z");
         complete_with(&mut a, id, Completing::Close);
@@ -1092,12 +1080,12 @@ mod tests {
         type_text(&mut a, id, "n");
         let _task = a.update(Message::Sql(SqlEvent::Edit(
             id,
-            Action::Move(text_editor::Motion::Left),
+            Action::Move(Motion::Left, false),
         )));
         assert!(shown(&mut a, id).is_empty(), "moving closes");
         let _task = a.update(Message::Sql(SqlEvent::Edit(
             id,
-            Action::Move(text_editor::Motion::Right),
+            Action::Move(Motion::Right, false),
         )));
         type_text(&mut a, id, "e");
         assert!(

@@ -14,6 +14,7 @@ publish.workspace = true
 iced.workspace = true
 dataworks-platform.workspace = true
 dataworks-data.workspace = true
+dataworks-editor.workspace = true
 
 [dev-dependencies]
 iced_test.workspace = true

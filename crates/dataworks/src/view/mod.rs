@@ -215,7 +215,7 @@ fn status_bar(app: &App) -> El<'_> {
                 Language::Plain => "Text",
             };
             let (line, column) = doc.position();
-            let at = match doc.selection_summary() {
+            let at = match crate::app::selection_summary(&doc.editor) {
                 Some(size) => format!("{line}:{column} ({size})"),
                 None => format!("{line}:{column}"),
             };
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn completion_popup_matches_golden() {
         use crate::app::{SqlEvent, start, state_dir};
-        use iced::widget::text_editor::{Action, Edit};
+        use dataworks_editor::Action;
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("demo");
         std::fs::create_dir(&root).unwrap();
@@ -670,7 +670,7 @@ mod tests {
         for ch in "SELECT *\nFROM trips\nWHERE f".chars() {
             let _task = a.update(Message::Sql(SqlEvent::Edit(
                 id,
-                Action::Edit(Edit::Insert(ch)),
+                Action::Insert(ch.to_string()),
             )));
         }
         let settings = iced::Settings {
@@ -680,6 +680,10 @@ mod tests {
         };
         let mut ui = Simulator::with_size(settings, iced::Size::new(1100.0, 640.0), view(&a));
         let snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+        if let Some(dir) = std::env::var_os("DW_SNAPSHOT_DIR") {
+            snap.matches_image(std::path::PathBuf::from(dir).join("completion"))
+                .unwrap();
+        }
         if cfg!(target_os = "linux") {
             let golden =
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/completion");

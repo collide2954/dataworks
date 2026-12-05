@@ -7,12 +7,14 @@
 //! * [`fonts`] and [`icon`]: embedded Inter, JetBrains Mono and Lucide.
 //! * [`titlebar`]: idiomatic custom window chrome per OS.
 //! * [`grid`]: a virtualized, GPU-drawn data grid for tables of any size.
+//! * [`code`]: the code editor, drawing only what is on screen.
 //! * [`chart`]: small, fast charts for the column inspector.
 //! * [`motion`]: short eased transitions, as pure functions of time.
 //! * [`splitter`]: draggable gaps that resize islands.
 #![forbid(unsafe_code)]
 
 pub mod chart;
+pub mod code;
 pub mod fonts;
 pub mod grid;
 pub mod icon;

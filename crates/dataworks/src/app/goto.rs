@@ -74,10 +74,7 @@ impl App {
     /// hint.
     pub(crate) fn cursor_line(&self) -> Option<(usize, usize)> {
         match &self.active_tab()?.content {
-            TabContent::Document(doc) => Some((
-                doc.editor.cursor().position.line + 1,
-                doc.editor.line_count(),
-            )),
+            TabContent::Document(doc) => Some((doc.position().0, doc.editor.line_count())),
             _ => None,
         }
     }
@@ -125,12 +122,8 @@ mod tests {
         let TabContent::Document(doc) = &a.active_tab().unwrap().content else {
             unreachable!("a document");
         };
-        let c = doc.editor.cursor();
-        assert_eq!(
-            (c.position.line, c.position.column),
-            (2, 2),
-            "line 3, column 3"
-        );
+        let (head, anchor) = doc.cursor();
+        assert_eq!(head, (2, 2), "line 3, column 3");
         assert_eq!(doc.position(), (3, 3), "as the status bar shows it");
         let _task = a.update(Message::GoTo(GoToEvent::Open));
         let _task = a.update(Message::GoTo(GoToEvent::Input("3:5".into())));
@@ -138,13 +131,9 @@ mod tests {
         let TabContent::Document(doc) = &a.active_tab().unwrap().content else {
             unreachable!("a document");
         };
-        assert_eq!(
-            doc.editor.cursor().position.column,
-            5,
-            "a byte offset past é"
-        );
-        assert_eq!(doc.position(), (3, 5), "counted in characters");
-        assert_eq!(c.selection, None, "a caret");
+        assert_eq!(doc.cursor().0, (2, 4), "characters, past é");
+        assert_eq!(doc.position(), (3, 5), "as the status bar shows it");
+        assert_eq!(anchor, None, "a caret");
         let _task = a.update(Message::GoTo(GoToEvent::Open));
         let _task = a.update(Message::GoTo(GoToEvent::Close));
         assert!(a.go_to.is_none(), "closed again");

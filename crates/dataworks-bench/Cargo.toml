@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "dataworks-bench"
-description = "DataWorks performance budgets: times the data paths and fails when one runs over."
+description = "DataWorks performance budgets: times the data paths and the editor, and fails when one runs over."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ publish.workspace = true
 
 [dependencies]
 dataworks-data.workspace = true
+dataworks-editor.workspace = true
 dataworks-sql.workspace = true
 tempfile.workspace = true
 toml.workspace = true

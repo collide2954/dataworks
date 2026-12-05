@@ -12,8 +12,8 @@
 </div>
 
 > **Status: early development (milestone 2).** The data explorer, DuckDB SQL
-> consoles, editable Python and SQL files, and locking and installing pixi
-> environments work today; the custom editor widget is next. See the
+> consoles, the code editor, and locking and installing pixi environments work
+> today; the first alpha with installers is next. See the
 > [roadmap](docs/ROADMAP.md).
 
 ## Why DataWorks
@@ -41,6 +41,12 @@
   save to a hand-editable `settings.toml`. Dark, Light and two high-contrast themes
   are built in; add your own as small TOML files (below). Motion follows the OS's
   reduce-motion preference unless you choose otherwise.
+- **A code editor built for big files.** DataWorks draws its own editor: a rope
+  buffer and tree-sitter, laying out only what is on screen. A 100 MB,
+  million-line file opens in ~50 ms and typing in it takes under a millisecond.
+  Multiple carets (Alt+Shift+click, Alt+J to add the next occurrence), folding
+  (Ctrl+- / Ctrl+=, or the gutter's chevrons), grouped undo, line numbers and
+  JetBrains editing keys, the same in files and SQL consoles.
 - **Files edit in place.** Python, SQL and other text files open in editor tabs
   with highlighting, and save themselves the JetBrains way: no Save prompt.
   Changes are written within seconds, when the tab closes, or at once with
@@ -72,6 +78,10 @@
 ![A WHERE clause above the grid filters a million-row Parquet file through DuckDB](docs/screenshots/filter-bar.png)
 
 ![A grouped query's result as a bar chart in the Results window](docs/screenshots/results-chart.png)
+
+![A Python file in the editor: tree-sitter highlighting, line numbers and the current line](docs/screenshots/python-editor.png)
+
+![Folding and multiple carets in the editor widget](docs/screenshots/editor-folds-carets.png)
 
 ![Find and Replace in a Python file](docs/screenshots/find-replace.png)
 
@@ -131,7 +141,9 @@ Shortcuts follow the JetBrains default keymap: Double Shift (Search Everywhere),
 Ctrl+Shift+A / ⇧⌘A (Find Action), Ctrl+Shift+N / ⇧⌘O (Go to File),
 Ctrl+F / ⌘F (Find), F3 / ⌘G (Find Next), Ctrl+R / ⌘R (Replace),
 Ctrl+G / ⌘L (Go to Line:Column), Ctrl+/ / ⌘/ (Comment Line), Ctrl+D / ⌘D (Duplicate Line),
-Alt+Shift+↑/↓ / ⌥⇧↑/↓ (Move Line), Ctrl+Z / ⌘Z (Undo), Ctrl+Shift+Z / ⇧⌘Z (Redo),
+Alt+Shift+↑/↓ / ⌥⇧↑/↓ (Move Line), Ctrl+Y / ⌘⌫ (Delete Line), Ctrl+Z / ⌘Z (Undo), Ctrl+Shift+Z / ⇧⌘Z (Redo),
+Alt+J / ⌃G (Add Next Occurrence), Ctrl+Alt+Shift+J / ⌃⌘G (Select All Occurrences),
+Alt+Shift+click / ⌥⇧click (Add Caret), Ctrl+- / ⌘- and Ctrl+= / ⌘= (Fold, Unfold; with Shift, all),
 Shift+F10 / ⌃R (Run), Ctrl+F2 / ⌘F2 (Stop), Ctrl+S / ⌘S (Save All),
 Alt+1 / ⌘1 (Project), Alt+4 / ⌘4 (Console), Alt+7 / ⌘7 (Column Inspector),
 Ctrl+Shift+F12 / ⇧⌘F12 (Hide All Tool Windows).

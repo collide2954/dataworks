@@ -706,18 +706,18 @@ mod tests {
         let _task = a.update(Message::Opened(id, super::super::load(&script)));
         assert_eq!(a.pending_line, None, "applied");
         let cursor = |a: &App| match &a.active_tab().unwrap().content {
-            TabContent::Document(doc) => doc.editor.cursor(),
+            TabContent::Document(doc) => doc.cursor(),
             _ => unreachable!("a document"),
         };
         let c = cursor(&a);
-        assert_eq!(c.position.line, 1, "line two");
-        assert_eq!(c.selection.map(|s| s.column), Some(19), "whole line");
+        assert_eq!(c.0, (1, 0), "line two");
+        assert_eq!(c.1, Some((1, 19)), "whole line");
         // Already open: selected at once; past the end: the last line.
         let _task = a.update(Message::Run(RunEvent::Open(SourceLink {
             line: 99,
             ..link
         })));
-        assert_eq!(cursor(&a).position.line, 2, "clamped");
+        assert_eq!(cursor(&a).0.0, 2, "clamped");
         // Not a document: forgotten.
         a.pending_line = Some((id, 1));
         a.tabs[0].content = TabContent::Failed("x".into());
@@ -741,7 +741,7 @@ mod tests {
         let TabContent::Document(doc) = &a.active_tab().unwrap().content else {
             unreachable!("a document");
         };
-        assert_eq!(doc.editor.cursor().position.line, 2, "third line");
+        assert_eq!(doc.cursor().0.0, 2, "third line");
     }
 
     #[test]

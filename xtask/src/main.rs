@@ -16,7 +16,7 @@ cargo xtask <COMMAND>
 COMMANDS:
     lint-policy    Check SPDX headers, the unsafe-code policy and UI typography rules
     coverage       Run tests under llvm-cov and enforce per-crate thresholds
-    budgets        Time the data paths and enforce .config/budgets.toml
+    budgets        Time the data paths and the editor; enforce .config/budgets.toml
     ci             lint-policy + fmt + clippy + tests + coverage (what CI runs)
 ";
 

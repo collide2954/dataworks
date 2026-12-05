@@ -1,0 +1,737 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The code editor widget: a view of a [`dataworks_editor::Editor`].
+//!
+//! It draws only the rows on screen, on a monospace grid: the gutter with
+//! line numbers and fold markers, the current lines, selections, the
+//! highlighted text and every caret. Input becomes editor [`Action`]s the
+//! app applies; scrolling changes the editor's view directly, since it is
+//! only a position. Keys follow the JetBrains keymaps ([`keys`]).
+
+pub mod keys;
+mod paint;
+
+use dataworks_editor::{Action, Click, Editor, Tag};
+use iced::advanced::clipboard::{self, Clipboard};
+use iced::advanced::input_method::{self, InputMethod};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::mouse;
+use iced::advanced::widget::{self, Widget, operation, tree};
+use iced::advanced::{Shell, renderer, text};
+use iced::keyboard;
+use iced::time::{Duration, Instant};
+use iced::window;
+use iced::{Color, Element, Event, Font, Length, Point, Rectangle, Size, Vector};
+
+use crate::fonts;
+use crate::theme::{Syntax, Tokens, mix, with_alpha};
+pub use keys::{Command, Press};
+
+/// What the app does with a key press before the editor sees it.
+#[derive(Debug, Clone)]
+pub enum Binding<Message> {
+    /// The editor's own handling.
+    Default,
+    /// Sends `Message` instead.
+    Custom(Message),
+    /// Leaves the key alone, for the app's own shortcuts.
+    Ignore,
+}
+
+/// The editor's colors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    /// Plain code.
+    pub text: Color,
+    /// Code colors.
+    pub syntax: Syntax,
+    /// Line numbers.
+    pub line_number: Color,
+    /// The caret line's number.
+    pub line_number_current: Color,
+    /// Behind the caret lines.
+    pub current_line: Color,
+    /// Behind selected text.
+    pub selection: Color,
+    /// The carets.
+    pub caret: Color,
+    /// Fold markers and the folded-text placeholder.
+    pub fold: Color,
+    /// Behind the folded-text placeholder.
+    pub fold_background: Color,
+}
+
+impl Palette {
+    /// The palette for `t`.
+    #[must_use]
+    pub fn new(t: Tokens) -> Self {
+        Self {
+            text: t.text,
+            syntax: t.syntax(),
+            line_number: t.text_faint,
+            line_number_current: t.text_dim,
+            current_line: with_alpha(t.text, 0.04),
+            selection: t.accent_soft,
+            caret: t.text,
+            fold: t.text_dim,
+            fold_background: mix(t.bg_base, t.text, 0.08),
+        }
+    }
+
+    /// The color of code tagged `tag`.
+    #[must_use]
+    pub const fn color(&self, tag: Tag) -> Color {
+        let s = &self.syntax;
+        match tag {
+            Tag::Keyword => s.keyword,
+            Tag::String => s.string,
+            Tag::Escape => s.escape,
+            Tag::Number => s.number,
+            Tag::Constant | Tag::Property => s.constant,
+            Tag::Comment => s.comment,
+            Tag::Function => s.function,
+            Tag::Builtin => s.builtin,
+            Tag::Type => s.kind,
+            Tag::Operator | Tag::Parameter | Tag::Punctuation => self.text,
+        }
+    }
+}
+
+/// Sizes of the editor's grid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Metrics {
+    /// The text size.
+    pub size: f32,
+    /// The height of a row.
+    pub line_height: f32,
+    /// Space above the first row.
+    pub padding_top: f32,
+    /// Whether to show the gutter.
+    pub gutter: bool,
+}
+
+impl Default for Metrics {
+    fn default() -> Self {
+        Self {
+            size: fonts::BODY,
+            line_height: (fonts::BODY * 1.6).round(),
+            padding_top: 6.0,
+            gutter: true,
+        }
+    }
+}
+
+/// Space before the line numbers.
+const GUTTER_LEFT: f32 = 12.0;
+/// Space between the line numbers and the fold markers.
+const NUMBER_GAP: f32 = 8.0;
+/// The fold marker column.
+const FOLD_WIDTH: f32 = 14.0;
+/// Space between the gutter and the text.
+const TEXT_GAP: f32 = 8.0;
+/// Space before the text without a gutter.
+const NO_GUTTER: f32 = 8.0;
+/// Caret width.
+const CARET_WIDTH: f32 = 2.0;
+/// Rows scrolled per wheel notch.
+const WHEEL_ROWS: f32 = 3.0;
+/// How long the caret stays shown, then hidden.
+const BLINK: Duration = Duration::from_millis(500);
+
+/// Where things are, for one layout.
+#[derive(Debug, Clone, Copy)]
+struct Grid {
+    bounds: Rectangle,
+    cell: f32,
+    line: f32,
+    top: f32,
+    numbers_x: f32,
+    digits: usize,
+    fold_x: f32,
+    text_x: f32,
+    gutter: bool,
+}
+
+impl Grid {
+    fn new(bounds: Rectangle, metrics: Metrics, lines: usize) -> Self {
+        let cell = metrics.size * fonts::MONO_ADVANCE;
+        let digits = lines.to_string().len().max(2);
+        let numbers_x = bounds.x + GUTTER_LEFT;
+        #[allow(clippy::cast_precision_loss, reason = "a handful of digits")]
+        let fold_x = numbers_x + digits as f32 * cell + NUMBER_GAP;
+        let text_x = if metrics.gutter {
+            fold_x + FOLD_WIDTH + TEXT_GAP
+        } else {
+            bounds.x + NO_GUTTER
+        };
+        Self {
+            bounds,
+            cell,
+            line: metrics.line_height,
+            top: bounds.y + metrics.padding_top,
+            numbers_x,
+            digits,
+            fold_x,
+            text_x,
+            gutter: metrics.gutter,
+        }
+    }
+
+    /// The rows and columns that fit.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "non-negative and small"
+    )]
+    fn fits(&self) -> (usize, usize) {
+        let rows = ((self.bounds.y + self.bounds.height - self.top) / self.line)
+            .floor()
+            .max(1.0);
+        let columns = ((self.bounds.x + self.bounds.width - self.text_x) / self.cell)
+            .floor()
+            .max(1.0);
+        (rows as usize, columns as usize)
+    }
+
+    /// The display row and the nearest column boundary at `p`, from the view's
+    /// `top` row and `left` column.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to non-negative first"
+    )]
+    fn at(&self, p: Point, top: usize, left: usize) -> (usize, usize) {
+        let row = ((p.y - self.top) / self.line).floor();
+        let row = if row < 0.0 {
+            top.saturating_sub(1)
+        } else {
+            top + row as usize
+        };
+        let column = ((p.x - self.text_x) / self.cell).round().max(0.0) as usize;
+        (row, left + column)
+    }
+
+    fn in_gutter(&self, p: Point) -> bool {
+        self.gutter && p.x < self.text_x - TEXT_GAP / 2.0
+    }
+
+    fn in_fold_column(&self, p: Point) -> bool {
+        self.gutter && p.x >= self.fold_x && p.x < self.fold_x + FOLD_WIDTH
+    }
+}
+
+/// The top-left corner of character `column` of `line` in an editor laid
+/// out with `metrics`, from the widget's own top-left, as scrolled now.
+/// Popups such as completion place themselves with it.
+#[must_use]
+#[allow(clippy::cast_precision_loss, reason = "screen positions")]
+pub fn cell_origin(editor: &Editor, metrics: Metrics, line: usize, column: usize) -> Point {
+    let grid = Grid::new(
+        Rectangle::with_size(Size::INFINITE),
+        metrics,
+        editor.line_count(),
+    );
+    let x = dataworks_editor::text::display_column(
+        editor.rope().line(line.min(editor.line_count() - 1)),
+        column,
+    );
+    let row = editor.folds().row_of(line);
+    Point::new(
+        grid.text_x + (x as f32 - editor.view.left() as f32) * grid.cell,
+        grid.top + (row as f32 - editor.view.top() as f32) * grid.line,
+    )
+}
+
+/// The caret blink, while focused.
+#[derive(Debug, Clone, Copy)]
+struct Focus {
+    since: Instant,
+    now: Instant,
+    window_focused: bool,
+}
+
+impl Focus {
+    fn now() -> Self {
+        let now = Instant::now();
+        Self {
+            since: now,
+            now,
+            window_focused: true,
+        }
+    }
+
+    fn caret_shown(&self) -> bool {
+        self.window_focused
+            && ((self.now - self.since).as_millis() / BLINK.as_millis()).is_multiple_of(2)
+    }
+}
+
+/// The widget's own state.
+#[derive(Debug, Default)]
+struct State {
+    focus: Option<Focus>,
+    last_click: Option<mouse::Click>,
+    dragging: bool,
+    preedit: Option<input_method::Preedit>,
+    /// Wheel movement not yet a whole row or column.
+    partial: Vector,
+    modifiers: keyboard::Modifiers,
+}
+
+impl operation::Focusable for State {
+    fn is_focused(&self) -> bool {
+        self.focus.is_some()
+    }
+
+    fn focus(&mut self) {
+        self.focus = Some(Focus::now());
+    }
+
+    fn unfocus(&mut self) {
+        self.focus = None;
+        self.dragging = false;
+    }
+}
+
+/// The app's look at key presses before the editor's own handling.
+type KeyBinding<'a, Message> = Box<dyn Fn(Press<'_>) -> Binding<Message> + 'a>;
+
+/// A code editor showing `editor`.
+pub struct CodeEditor<'a, Message> {
+    editor: &'a Editor,
+    on_action: Box<dyn Fn(Action) -> Message + 'a>,
+    key_binding: Option<KeyBinding<'a, Message>>,
+    id: Option<widget::Id>,
+    palette: Palette,
+    metrics: Metrics,
+    font: Font,
+    width: Length,
+    height: Length,
+}
+
+impl<'a, Message> CodeEditor<'a, Message> {
+    /// A view of `editor` that sends actions through `on_action`.
+    pub fn new(editor: &'a Editor, on_action: impl Fn(Action) -> Message + 'a) -> Self {
+        Self {
+            editor,
+            on_action: Box::new(on_action),
+            key_binding: None,
+            id: None,
+            palette: Palette::new(Tokens::DARK),
+            metrics: Metrics::default(),
+            font: fonts::MONO,
+            width: Length::Fill,
+            height: Length::Fill,
+        }
+    }
+
+    /// Sets the id, to focus it by.
+    #[must_use]
+    pub fn id(mut self, id: impl Into<widget::Id>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    /// Lets the app see key presses first.
+    #[must_use]
+    pub fn key_binding(mut self, f: impl Fn(Press<'_>) -> Binding<Message> + 'a) -> Self {
+        self.key_binding = Some(Box::new(f));
+        self
+    }
+
+    /// Sets the colors.
+    #[must_use]
+    pub const fn palette(mut self, palette: &Palette) -> Self {
+        self.palette = *palette;
+        self
+    }
+
+    /// Sets the sizes.
+    #[must_use]
+    pub const fn metrics(mut self, metrics: Metrics) -> Self {
+        self.metrics = metrics;
+        self
+    }
+
+    /// Sets the height.
+    #[must_use]
+    pub fn height(mut self, height: impl Into<Length>) -> Self {
+        self.height = height.into();
+        self
+    }
+
+    fn grid(&self, bounds: Rectangle) -> Grid {
+        Grid::new(bounds, self.metrics, self.editor.line_count())
+    }
+
+    /// Fits the view to `bounds` and scrolls to the caret if it moved.
+    fn fit(&self, bounds: Rectangle) {
+        let (rows, columns) = self.grid(bounds).fits();
+        self.editor.view.resize(rows, columns);
+        self.editor.follow();
+    }
+
+    fn mouse(
+        &self,
+        state: &mut State,
+        event: &mouse::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let grid = self.grid(bounds);
+        let view = &self.editor.view;
+        match event {
+            mouse::Event::ButtonPressed(mouse::Button::Left) => {
+                let Some(p) = cursor.position_over(bounds) else {
+                    if state.focus.is_some() {
+                        state.focus = None;
+                        shell.request_redraw();
+                    }
+                    return;
+                };
+                state.focus = Some(Focus::now());
+                let (row, column) = grid.at(p, view.top(), view.left());
+                let row = row.min(self.editor.rows().saturating_sub(1));
+                let line = self.editor.folds().line_of(row);
+                let click = mouse::Click::new(p, mouse::Button::Left, state.last_click);
+                state.last_click = Some(click);
+                let action = if grid.in_fold_column(p)
+                    && (self.editor.folds().is_folded(line)
+                        || dataworks_editor::foldable(self.editor.rope(), line))
+                {
+                    Action::ToggleFold(line)
+                } else {
+                    state.dragging = true;
+                    let kind = if grid.in_gutter(p) {
+                        Click::Line
+                    } else {
+                        match click.kind() {
+                            mouse::click::Kind::Single => Click::Caret,
+                            mouse::click::Kind::Double => Click::Word,
+                            mouse::click::Kind::Triple => Click::Line,
+                        }
+                    };
+                    let modifiers = state.modifiers;
+                    Action::Click {
+                        row,
+                        column,
+                        kind,
+                        extend: modifiers.shift() && !modifiers.alt(),
+                        add: modifiers.shift() && modifiers.alt(),
+                    }
+                };
+                shell.publish((self.on_action)(action));
+                shell.capture_event();
+            }
+            mouse::Event::CursorMoved { position } if state.dragging => {
+                let (row, column) = grid.at(*position, view.top(), view.left());
+                shell.publish((self.on_action)(Action::Drag { row, column }));
+            }
+            mouse::Event::ButtonReleased(mouse::Button::Left) => state.dragging = false,
+            mouse::Event::WheelScrolled { delta } if cursor.is_over(bounds) => {
+                let (x, y) = match *delta {
+                    mouse::ScrollDelta::Lines { x, y } => (-x * WHEEL_ROWS, -y * WHEEL_ROWS),
+                    mouse::ScrollDelta::Pixels { x, y } => (-x / grid.cell, -y / grid.line),
+                };
+                let (x, y) = if state.modifiers.shift() {
+                    (y, x)
+                } else {
+                    (x, y)
+                };
+                state.partial += Vector::new(x, y);
+                let whole = Vector::new(state.partial.x.trunc(), state.partial.y.trunc());
+                state.partial -= whole;
+                #[allow(clippy::cast_possible_truncation, reason = "a few rows")]
+                {
+                    view.scroll(whole.y as isize, self.editor.rows());
+                    view.scroll_columns(whole.x as isize);
+                }
+                shell.request_redraw();
+                shell.capture_event();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl<Message> CodeEditor<'_, Message> {
+    fn key(
+        &self,
+        state: &mut State,
+        press: Press<'_>,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let binding = self
+            .key_binding
+            .as_ref()
+            .map_or(Binding::Default, |f| f(press));
+        let command = match binding {
+            Binding::Ignore => return,
+            Binding::Custom(message) => {
+                shell.publish(message);
+                shell.capture_event();
+                return;
+            }
+            Binding::Default => keys::command(press, cfg!(target_os = "macos")),
+        };
+        let Some(command) = command else {
+            return;
+        };
+        let publish =
+            |shell: &mut Shell<'_, Message>, action| shell.publish((self.on_action)(action));
+        match command {
+            Command::Edit(action) => publish(shell, action),
+            Command::Copy | Command::Cut => {
+                let selected = self.editor.selected_text();
+                let whole_lines = selected.is_empty();
+                let text = if whole_lines {
+                    let (line, _) = self
+                        .editor
+                        .line_column(self.editor.selections().primary().head);
+                    format!("{}\n", self.editor.line(line))
+                } else {
+                    selected
+                };
+                clipboard.write(clipboard::Kind::Standard, text);
+                if command == Command::Cut {
+                    publish(
+                        shell,
+                        if whole_lines {
+                            Action::DeleteLines
+                        } else {
+                            Action::Delete
+                        },
+                    );
+                }
+            }
+            Command::Paste => {
+                if let Some(text) = clipboard.read(clipboard::Kind::Standard) {
+                    publish(shell, Action::Paste(text));
+                }
+            }
+        }
+        if let Some(focus) = &mut state.focus {
+            focus.since = Instant::now();
+        }
+        shell.capture_event();
+    }
+
+    /// The caret's place on screen, for the input method's window.
+    fn input_method<'b>(&self, state: &'b State, bounds: Rectangle) -> InputMethod<&'b str> {
+        let Some(Focus {
+            window_focused: true,
+            ..
+        }) = state.focus
+        else {
+            return InputMethod::Disabled;
+        };
+        let editor = self.editor;
+        let (line, column) = editor.line_column(editor.selections().primary().head);
+        let origin = cell_origin(editor, self.metrics, line, column);
+        let position = bounds.position() + Vector::new(origin.x, origin.y);
+        InputMethod::Enabled {
+            cursor: Rectangle::new(position, Size::new(1.0, self.metrics.line_height)),
+            purpose: input_method::Purpose::Normal,
+            preedit: state.preedit.as_ref().map(input_method::Preedit::as_ref),
+        }
+    }
+
+    fn window(state: &mut State, event: &window::Event, shell: &mut Shell<'_, Message>) {
+        let Some(focus) = &mut state.focus else {
+            return;
+        };
+        match event {
+            window::Event::Unfocused => focus.window_focused = false,
+            window::Event::Focused => {
+                focus.window_focused = true;
+                focus.since = Instant::now();
+                shell.request_redraw();
+            }
+            window::Event::RedrawRequested(now) if focus.window_focused => {
+                focus.now = *now;
+                let blink = BLINK.as_millis();
+                let elapsed = (focus.now - focus.since).as_millis();
+                #[allow(clippy::cast_possible_truncation, reason = "under a second")]
+                let wait = Duration::from_millis((blink - elapsed % blink) as u64);
+                shell.request_redraw_at(focus.now + wait);
+            }
+            _ => {}
+        }
+    }
+
+    fn input(
+        state: &mut State,
+        event: &input_method::Event,
+        shell: &mut Shell<'_, Message>,
+        on_action: &dyn Fn(Action) -> Message,
+    ) {
+        if state.focus.is_none() {
+            return;
+        }
+        match event {
+            input_method::Event::Opened => state.preedit = Some(input_method::Preedit::new()),
+            input_method::Event::Closed => state.preedit = None,
+            input_method::Event::Preedit(content, selection) => {
+                state.preedit = Some(input_method::Preedit {
+                    content: content.clone(),
+                    selection: selection.clone(),
+                    text_size: None,
+                });
+            }
+            input_method::Event::Commit(text) => {
+                shell.publish(on_action(Action::Insert(text.clone())));
+                shell.capture_event();
+            }
+        }
+        shell.request_redraw();
+    }
+}
+
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for CodeEditor<'_, Message>
+where
+    Renderer: text::Renderer<Font = Font>,
+{
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(self.width, self.height)
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut widget::Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let node = layout::atomic(limits, self.width, self.height);
+        self.fit(Rectangle::new(Point::ORIGIN, node.size()));
+        node
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut widget::Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<State>();
+        let bounds = layout.bounds();
+        match event {
+            Event::Window(event) => {
+                Self::window(state, event, shell);
+                if matches!(event, window::Event::RedrawRequested(_)) {
+                    shell.request_input_method(&self.input_method(state, bounds));
+                    // A big file's parse goes on a slice per frame.
+                    if self.editor.is_parsing() {
+                        shell.publish((self.on_action)(Action::Parse));
+                    }
+                }
+            }
+            Event::Mouse(event) => self.mouse(state, event, bounds, cursor, shell),
+            Event::InputMethod(event) => Self::input(state, event, shell, &*self.on_action),
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.modifiers = *modifiers;
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key,
+                physical_key,
+                modifiers,
+                text,
+                ..
+            }) if state.focus.is_some() => {
+                state.modifiers = *modifiers;
+                let press = Press {
+                    key,
+                    physical: *physical_key,
+                    modifiers: *modifiers,
+                    text: text.as_deref(),
+                };
+                self.key(state, press, clipboard, shell);
+            }
+            _ => {}
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &widget::Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_ref::<State>();
+        let bounds = layout.bounds();
+        self.fit(bounds);
+        let caret = state.focus.is_some_and(|f| f.caret_shown());
+        let hover_gutter = cursor
+            .position_over(bounds)
+            .is_some_and(|p| self.grid(bounds).in_gutter(p));
+        paint::paint(
+            renderer,
+            &paint::Scene {
+                editor: self.editor,
+                grid: self.grid(bounds),
+                palette: &self.palette,
+                metrics: self.metrics,
+                font: self.font,
+                caret,
+                hover_gutter,
+            },
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &widget::Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let state = tree.state.downcast_ref::<State>();
+        let bounds = layout.bounds();
+        match cursor.position_over(bounds) {
+            Some(p) if self.grid(bounds).in_gutter(p) => mouse::Interaction::Pointer,
+            Some(_) => mouse::Interaction::Text,
+            None if state.dragging => mouse::Interaction::Text,
+            None => mouse::Interaction::None,
+        }
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut widget::Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn widget::Operation,
+    ) {
+        let state = tree.state.downcast_mut::<State>();
+        operation.focusable(self.id.as_ref(), layout.bounds(), state);
+    }
+}
+
+impl<'a, Message, Theme, Renderer> From<CodeEditor<'a, Message>>
+    for Element<'a, Message, Theme, Renderer>
+where
+    Message: 'a,
+    Renderer: text::Renderer<Font = Font> + 'a,
+{
+    fn from(editor: CodeEditor<'a, Message>) -> Self {
+        Self::new(editor)
+    }
+}

@@ -19,6 +19,7 @@ dataworks-data = { path = "crates/dataworks-data" }
 dataworks-env = { path = "crates/dataworks-env" }
 dataworks-platform = { path = "crates/dataworks-platform" }
 dataworks-sql = { path = "crates/dataworks-sql" }
+dataworks-editor = { path = "crates/dataworks-editor" }
 dataworks-ui = { path = "crates/dataworks-ui" }
 
 # UI
@@ -84,6 +85,15 @@ simd-json = { version = "0.19", default-features = false, features = ["128bit"] 
 # Native dialogs: the XDG desktop portal on Linux (no GTK), the system
 # panels on macOS and Windows.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+
+# Code editor: a rope buffer, Unicode columns and tree-sitter grammars.
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+unicode-width = "0.2"
+unicode-segmentation = "1.12"
+tree-sitter = "0.27"
+tree-sitter-python = "0.25"
+tree-sitter-sequel = "0.3"
+streaming-iterator = "0.1"
 
 # Protocol
 serde = { version = "1", features = ["derive"] }

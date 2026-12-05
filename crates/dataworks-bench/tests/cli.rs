@@ -9,13 +9,18 @@
 
 use std::process::Command;
 
-const OPERATIONS: [&str; 6] = [
+const OPERATIONS: [&str; 11] = [
     "open_first_screen",
     "page_mid_table",
     "profile_numeric",
     "profile_text",
     "sql_group_by",
     "sql_filter_sort",
+    "editor_open",
+    "editor_type",
+    "editor_jump_end",
+    "editor_type_highlighted",
+    "editor_reparse",
 ];
 
 fn budgets(operations: &[&str]) -> String {
@@ -24,7 +29,7 @@ fn budgets(operations: &[&str]) -> String {
         let _ok = writeln!(acc, "{o} = 60000");
         acc
     });
-    format!("rows = 2000\nruns = 1\n[budgets]\n{limits}")
+    format!("rows = 2000\nlines = 2000\nruns = 1\n[budgets]\n{limits}")
 }
 
 #[test]

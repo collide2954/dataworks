@@ -7,37 +7,25 @@
 
 use std::path::{Path, PathBuf};
 
+pub(crate) use dataworks_editor::Language;
+use dataworks_editor::{Action, Editor};
 use iced::Task;
-use iced::widget::text_editor::{self, Action};
 
 use super::{App, Level, Message, TabContent, TabId};
 
-/// How a document is highlighted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Language {
-    Python,
-    Sql,
-    Plain,
+/// The language of the file at `path`, by extension.
+pub(crate) fn language_of(path: &Path) -> Language {
+    Language::from_extension(&path.extension().map_or_default(|e| e.to_string_lossy()))
 }
 
-impl Language {
-    /// The language of the file at `path`, by extension.
-    pub(crate) fn of(path: &Path) -> Self {
-        let ext = path
-            .extension()
-            .map_or_default(|e| e.to_string_lossy().to_lowercase());
-        match ext.as_str() {
-            "py" | "pyi" | "pyw" => Self::Python,
-            "sql" => Self::Sql,
-            _ => Self::Plain,
-        }
-    }
-}
+/// A line and column, 0-based.
+#[cfg(test)]
+pub(crate) type LineColumn = (usize, usize);
 
 /// An open text file.
 #[derive(Debug, Clone)]
 pub(crate) struct Document {
-    pub editor: text_editor::Content,
+    pub editor: Editor,
     pub language: Language,
     /// The text as last read from or written to the file.
     pub saved: String,
@@ -45,7 +33,6 @@ pub(crate) struct Document {
     pub dirty: bool,
     /// Whether the file uses Windows line endings, kept when saving.
     crlf: bool,
-    pub(super) history: super::history::History,
 }
 
 /// The widget id of the editor showing tab `id`, for focusing it.
@@ -53,106 +40,98 @@ pub(crate) fn editor_id(id: TabId) -> iced::widget::Id {
     iced::widget::Id::from(format!("document-{id}"))
 }
 
-impl Document {
-    /// The cursor's line and column, 1-based, the column in characters.
-    pub(crate) fn position(&self) -> (usize, usize) {
-        let at = self.editor.cursor().position;
-        let column = self.editor.line(at.line).map_or(0, |l| {
-            l.text
-                .get(..at.column)
-                .map_or(at.column, |s| s.chars().count())
-        });
-        (at.line + 1, column + 1)
+/// What the status bar says after the caret position: the selection's
+/// size, JetBrains style ("12 chars, 1 line break"), or how many carets
+/// there are.
+pub(crate) fn selection_summary(editor: &Editor) -> Option<String> {
+    let carets = editor.selections().len();
+    if carets > 1 {
+        return Some(format!("{carets} carets"));
     }
+    let range = editor.selections().primary().range();
+    if range.is_empty() {
+        return None;
+    }
+    let text = editor.rope().slice(range);
+    let chars = text.len_chars();
+    let breaks = text.len_lines() - 1;
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut out = plural(chars, "char", "chars");
+    if breaks > 0 {
+        out = format!("{out}, {}", plural(breaks, "line break", "line breaks"));
+    }
+    Some(out)
+}
 
-    /// What the status bar says after the cursor position: the selection's
-    /// size, JetBrains style ("12 chars, 1 line break"), if any.
-    pub(crate) fn selection_summary(&self) -> Option<String> {
-        let text = self.editor.selection().filter(|s| !s.is_empty())?;
-        let chars = text.chars().count();
-        let breaks = text.matches('\n').count();
-        let plural =
-            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-        let mut out = plural(chars, "char", "chars");
-        if breaks > 0 {
-            out = format!("{out}, {}", plural(breaks, "line break", "line breaks"));
-        }
-        Some(out)
+impl Document {
+    /// The caret's line and column, 1-based, the column in characters.
+    pub(crate) fn position(&self) -> (usize, usize) {
+        let (line, column) = self
+            .editor
+            .line_column(self.editor.selections().primary().head);
+        (line + 1, column + 1)
     }
 
     /// The index of 1-based `line`, clamped to the text.
     fn line_index(&self, line: usize) -> usize {
-        line.saturating_sub(1)
-            .min(self.editor.line_count().saturating_sub(1))
+        line.saturating_sub(1).min(self.editor.line_count() - 1)
     }
 
-    /// Moves the cursor to `line` and, if given, `column` (both 1-based,
+    /// Moves the caret to `line` and, if given, `column` (both 1-based,
     /// counted in characters, clamped to the text).
     pub(crate) fn go_to(&mut self, line: usize, column: Option<usize>) {
-        let index = self.line_index(line);
-        let text = self
-            .editor
-            .line(index)
-            .map_or_default(|l| l.text.into_owned());
-        let column = column.map_or(0, |c| {
-            text.char_indices()
-                .nth(c.saturating_sub(1))
-                .map_or(text.len(), |(i, _)| i)
-        });
-        self.place(text_editor::Cursor {
-            position: text_editor::Position {
-                line: index,
-                column,
-            },
-            selection: None,
-        });
+        let at = self.editor.position(
+            self.line_index(line),
+            column.map_or(0, |c| c.saturating_sub(1)),
+        );
+        self.editor.select(at..at);
     }
 
-    /// Moves the cursor. Unlike `Content::move_to`, a cursor without a
-    /// selection clears the one there was.
-    pub(crate) fn place(&mut self, cursor: text_editor::Cursor) {
-        self.history.typing = None;
-        if cursor.selection.is_none() {
-            self.editor
-                .perform(Action::Move(text_editor::Motion::DocumentStart));
-        }
-        self.editor.move_to(cursor);
+    /// The character position of byte `byte` of line `line` (0-based).
+    pub(crate) fn char_at(&self, line: usize, byte: usize) -> usize {
+        let text = self.editor.line(line);
+        let column = text.get(..byte).map_or(0, |s| s.chars().count());
+        self.editor.position(line, column)
     }
 
-    /// Selects bytes `start..end` of line `line` (0-based), the cursor at
+    /// Selects bytes `start..end` of line `line` (0-based), the caret at
     /// the end.
     pub(crate) fn select(&mut self, line: usize, start: usize, end: usize) {
-        let at = |column| text_editor::Position { line, column };
-        self.place(text_editor::Cursor {
-            position: at(end),
-            selection: Some(at(start)),
-        });
+        let range = self.char_at(line, start)..self.char_at(line, end);
+        self.editor.select(range);
     }
 
-    /// Selects line `line` (1-based, clamped to the text), moving the
-    /// cursor to its start.
+    /// The caret's line and column and the selection's other end, if any,
+    /// all 0-based, columns in characters.
+    #[cfg(test)]
+    pub(crate) fn cursor(&self) -> (LineColumn, Option<LineColumn>) {
+        let s = self.editor.selections().primary();
+        let head = self.editor.line_column(s.head);
+        (
+            head,
+            (!s.is_empty()).then(|| self.editor.line_column(s.anchor)),
+        )
+    }
+
+    /// Selects line `line` (1-based, clamped to the text), the caret at its
+    /// start.
     pub(crate) fn select_line(&mut self, line: usize) {
         let index = self.line_index(line);
-        let end = self.editor.line(index).map_or(0, |l| l.text.len());
-        let at = |column| text_editor::Position {
-            line: index,
-            column,
-        };
-        self.place(text_editor::Cursor {
-            position: at(0),
-            selection: Some(at(end)),
-        });
+        let start = self.editor.position(index, 0);
+        let end = self.editor.position(index, usize::MAX);
+        self.editor.select(end..start);
     }
 
     /// A document holding the text read from `path`.
     pub(crate) fn new(path: &Path, text: &str) -> Self {
+        let language = language_of(path);
         Self {
-            editor: text_editor::Content::with_text(text),
-            language: Language::of(path),
+            editor: Editor::new(text, language),
+            language,
             saved: text.to_owned(),
             dirty: false,
             crlf: text.contains("\r\n"),
-            history: super::history::History::default(),
         }
     }
 
@@ -176,15 +155,12 @@ impl Document {
         self.dirty && self.text() != self.saved
     }
 
-    /// Applies an editor action, noting edits.
-    pub(crate) fn perform(&mut self, action: Action) {
-        if action.is_edit() {
-            self.record(super::history::Run::of(&action));
-            self.dirty = true;
-        } else if !matches!(action, Action::Scroll { .. }) {
-            self.history.typing = None;
-        }
-        self.editor.perform(action);
+    /// Applies an editor action, noting edits. Returns whether the text
+    /// changed.
+    pub(crate) fn perform(&mut self, action: Action) -> bool {
+        let changed = self.editor.apply(action);
+        self.dirty |= changed;
+        changed
     }
 }
 
@@ -193,12 +169,9 @@ impl App {
     pub(super) fn edit(&mut self, id: TabId, action: Action) -> Task<Message> {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id)
             && let TabContent::Document(doc) = &mut tab.content
+            && doc.perform(action)
         {
-            let edits = action.is_edit();
-            doc.perform(action);
-            if edits {
-                self.refresh_matches();
-            }
+            self.refresh_matches();
         }
         Task::none()
     }
@@ -249,7 +222,7 @@ impl App {
 mod tests {
     use std::fs;
 
-    use iced::widget::text_editor::Edit;
+    use dataworks_editor::Motion;
 
     use super::*;
     use crate::app::tests::app;
@@ -257,7 +230,7 @@ mod tests {
 
     fn type_text(a: &mut App, id: TabId, s: &str) {
         for c in s.chars() {
-            let _task = a.update(Message::Edit(id, Action::Edit(Edit::Insert(c))));
+            let _task = a.update(Message::Edit(id, Action::Insert(c.to_string())));
         }
     }
 
@@ -270,9 +243,9 @@ mod tests {
 
     #[test]
     fn knows_languages() {
-        assert_eq!(Language::of(Path::new("a/B.PY")), Language::Python, "py");
-        assert_eq!(Language::of(Path::new("q.sql")), Language::Sql, "sql");
-        assert_eq!(Language::of(Path::new("README")), Language::Plain, "none");
+        assert_eq!(language_of(Path::new("a/B.PY")), Language::Python, "py");
+        assert_eq!(language_of(Path::new("q.sql")), Language::Sql, "sql");
+        assert_eq!(language_of(Path::new("README")), Language::Plain, "none");
     }
 
     #[test]
@@ -286,9 +259,9 @@ mod tests {
             "unix"
         );
         assert!(!d.has_edits(), "clean");
-        d.perform(Action::Move(text_editor::Motion::DocumentEnd));
+        d.perform(Action::Move(Motion::DocumentEnd, false));
         assert!(!d.dirty, "moving is not editing");
-        d.perform(Action::Edit(Edit::Insert('c')));
+        d.perform(Action::Insert("c".into()));
         assert_eq!(d.text(), "a\r\nb\r\nc", "edited");
         assert!(d.has_edits(), "edits");
     }
@@ -310,7 +283,7 @@ mod tests {
 
         type_text(&mut a, id, "y");
         assert!(doc(&a, id).has_edits(), "edited");
-        let _task = a.edit(999, Action::Edit(Edit::Insert('z')));
+        let _task = a.edit(999, Action::Insert("z".into()));
         assert_eq!(a.unsaved_documents().len(), 1, "one file to write");
         assert!(a.unsaved_documents().is_empty(), "then none");
         assert_eq!(doc(&a, id).saved, "yx = 1\n", "marked written");

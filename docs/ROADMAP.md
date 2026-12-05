@@ -16,7 +16,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] DataWorks Engine Protocol v1: messages + sans-IO framing (property-tested)
 
 ## M2: SQL, environments and editor (in this order)
-- [x] DuckDB SQL console tabs (iced `text_editor` with SQL highlighting and Rust-side table/column completion until the custom editor lands); every workspace dataset auto-registered as a view named after its file (`trips.parquet` → `trips`)
+- [x] DuckDB SQL console tabs (the DataWorks editor with SQL highlighting and Rust-side table/column completion); every workspace dataset auto-registered as a view named after its file (`trips.parquet` → `trips`)
 - [x] SQL results as tabs in the bottom island (DataGrip-style), same grid and inspector
 - [x] Consoles saved as `.sql` files in `.dataworks/consoles/`; open tabs and the active tab restored
 - [x] Project kept in step with its folder: tree, search index, open tabs and SQL views refresh when files change on disk
@@ -36,9 +36,11 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Text files open in editor tabs: Python and SQL highlighting, JetBrains-style autosave and Save All, reload on disk change
 - [x] Run the current Python file with the default environment (Shift+F10), output streamed to a Run tool window, Stop
 - [x] pixi tasks: listed in the Packages tool window and run with their `depends-on` tasks, in the system shell (pixi's `deno_task_shell` syntax is not emulated)
-- [x] Editor actions on iced's `text_editor` until the custom widget lands: Find/Replace, Go to Line:Column, comment, duplicate and move lines, undo/redo, traceback links from Run output
-- [ ] Custom rope-based editor widget, phase 1 (line numbers, tree-sitter highlighting, undo, multi-cursor, folding; 100 MB files)
-- [x] Performance budgets enforced in CI for the data paths: first screen of a 10M-row Parquet file, paging, profiling, SQL (`.config/budgets.toml`)
+- [x] Editor actions: Find/Replace (Replace All is one undo step), Go to Line:Column, comment, duplicate and move lines, undo/redo, traceback links from Run output
+- [x] Custom editor, phase 1: `dataworks-editor` (rope buffer, multi-cursor selections, grouped undo, indentation folding, incremental tree-sitter highlighting of the lines on screen) and its iced widget in `dataworks-ui` (gutter with line numbers and fold markers, current line, blinking carets, mouse and wheel, clipboard, IME, JetBrains editing keys); documents and SQL consoles both use it
+- [x] Editor budgets: a 100 MB, 1M-line file opens in ~50 ms and a keystroke takes < 1 ms; big files parse in slices of a few ms per frame, so typing never waits for highlighting
+- [ ] Editor: word wrap, Find in the widget's selection, bracket matching, rectangular selection
+- [x] Performance budgets enforced in CI for the data paths (first screen of a 10M-row Parquet file, paging, profiling, SQL) and the editor (`.config/budgets.toml`)
 - [ ] Budgets for the window: cold start < 300 ms, frame < 8 ms, idle RAM < 150 MB
 - [ ] Windows 11 Snap Layouts (quarantined FFI in `dataworks-platform`)
 - [x] Settings: JetBrains-style searchable dialog (Ctrl+Alt+S / ⌘,) saved to a hand-editable `settings.toml`
@@ -85,8 +87,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 | Accessibility | Keyboard-first now, AccessKit in M4; reduced motion follows the OS plus a setting |
 | Motion | Short eased transitions (120–260 ms), frames only while animating |
 | Notebooks | `# %%` cells in plain `.py` / `.sql` files, not `.ipynb` |
-| SQL editor | iced `text_editor` in M2, replaced by the custom editor |
-| Next milestone | The custom editor: our own iced widget on a rope (ropey), tree-sitter and cosmic-text, laying out only visible lines |
+| Code editor | Our own iced widget on a rope (ropey) and tree-sitter, drawing only the rows and columns on screen; documents and consoles share it |
 | Editor phase 1 | Line numbers and current line, tree-sitter highlighting, real undo, multi-cursor and folding; fast on 100 MB / 1M-line files, enforced by a budget |
 | Python intelligence | Completion and diagnostics wait for the Python agent: tree-sitter analysis plus live runtime state, built once |
 | Plots | Agent captures PNG/SVG into a native Plots tool window; no webview |
