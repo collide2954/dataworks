@@ -330,6 +330,44 @@ mod tests {
         }
     }
 
+    /// Pins the Search Everywhere popup's pixels (shadow, sections, rows).
+    /// Compared on Linux only, like the widget goldens; delete the file and
+    /// re-run to regenerate after an intentional change.
+    #[test]
+    fn search_popup_matches_golden() {
+        let d = tempfile::tempdir().unwrap();
+        // A fixed folder name: the project name is drawn in the toolbar.
+        let root = d.path().join("demo");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("trips.csv"), "id,fare\n1,2.5\n").unwrap();
+        std::fs::write(root.join("totals.py"), "").unwrap();
+        let mut a = app(Args {
+            workspace: Some(root),
+            chrome: Some(Platform::Linux),
+            ..Args::default()
+        });
+        // The console shows wall-clock timings; hide it.
+        let _task = a.update(Message::Command(Command::Tool(Tool::Console)));
+        let _task = a.update(Message::Command(Command::SearchEverywhere));
+        let _task = a.update(Message::SearchInput("t".into()));
+        let _task = a.update(Message::Frame(a.now + std::time::Duration::from_secs(1)));
+        let settings = iced::Settings {
+            default_font: fonts::UI,
+            fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
+            ..iced::Settings::default()
+        };
+        let mut ui = Simulator::with_size(settings, iced::Size::new(1100.0, 640.0), view(&a));
+        let snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+        if cfg!(target_os = "linux") {
+            let golden =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/popup");
+            assert!(
+                snap.matches_hash(golden).unwrap(),
+                "popup pixels changed; see tests/snapshots"
+            );
+        }
+    }
+
     /// Renders the whole window headlessly in every major state.
     #[test]
     fn renders_every_state() {
