@@ -16,7 +16,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] DataWorks Engine Protocol v1: messages + sans-IO framing (property-tested)
 
 ## M2: SQL, environments and editor (in this order)
-- [ ] DuckDB SQL console tabs; every workspace file auto-registered as a table; `.duckdb` / `.sqlite` attach
+- [ ] DuckDB SQL console tabs (iced `text_editor` with SQL highlighting and Rust-side table/column completion until the custom editor lands); every workspace dataset auto-registered as a view named after its file (`trips.parquet` → `trips`), refreshed on change; `.duckdb` / `.sqlite` attach
 - [ ] SQL results as tabs in the bottom island (DataGrip-style), same grid and inspector
 - [ ] DataGrip-style WHERE / ORDER BY bar above every grid (DuckDB), header clicks cycle sort
 - [ ] Resizable island splitters, remembered per project
@@ -26,13 +26,19 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [ ] Custom rope-based editor widget, phase 1 (tree-sitter highlighting, selection, undo)
 - [ ] Performance budgets enforced in CI: cold start < 300 ms, 1 GB Parquet first screen < 1 s, frame < 8 ms, idle RAM < 150 MB
 - [ ] Windows 11 Snap Layouts (quarantined FFI in `dataworks-platform`)
-- [ ] User settings in `settings.toml`
+- [ ] Settings: JetBrains-style searchable dialog (Ctrl+Alt+S / ⌘,) saved to a hand-editable `settings.toml`
+- [ ] Themes: Islands Dark/Light plus high-contrast variants; user themes as TOML token files, WCAG-checked on load
+- [ ] Reduced motion: follow the OS preference, plus a `reduce_motion` setting
 
 ## M3: Language agents
 - [ ] Python agent (executes code and reports live objects) installed into the pixi env
 - [ ] Rust-side language intelligence: completion and diagnostics from tree-sitter analysis + live runtime state
 - [ ] Console, variable explorer, rich display (PNG/SVG plots)
+- [ ] Notebooks as `# %%` / `-- %%` cells in plain `.py` / `.sql` files; outputs cached in `.dataworks/`
 - [ ] R agent
+- [ ] Remote data through DuckDB: S3, GCS, HTTP(S), Postgres; credentials in the OS keychain
+- [ ] Plugin system, with every IDE action exposed as a typed, replayable command
+- [ ] AI assistant plugin (opt-in, not installed by default): drives the whole IDE through the same commands a person uses, live and visible (cursor, typing, opened tabs, queries run), with a step log and stop button
 
 ## M4: Visualization and polish
 - [ ] Native GPU charts (scatter/line/bar with LTTB downsampling) from any table
@@ -56,4 +62,11 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 | Agents | Thin per-language agents execute code and report live objects; all intelligence in Rust |
 | Platforms | Windows 10 1809+, macOS 12+, Linux glibc 2.31+ |
 | Telemetry | Opt-in, anonymous |
-| Accessibility | Keyboard-first now, AccessKit in M4 |
+| AI | Optional plugin, not installed by default; acts through the public command layer so every step is visible in real time |
+| Remote data | M3, via DuckDB extensions |
+| Settings | Searchable settings dialog over `settings.toml` |
+| Themes | Built-ins plus high-contrast; TOML user themes |
+| Accessibility | Keyboard-first now, AccessKit in M4; reduced motion follows the OS plus a setting |
+| Motion | Short eased transitions (120–260 ms), frames only while animating |
+| Notebooks | `# %%` cells in plain `.py` / `.sql` files, not `.ipynb` |
+| SQL editor | iced `text_editor` in M2, replaced by the custom editor |

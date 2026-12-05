@@ -245,6 +245,9 @@ fn tree_button(
             indent(depth),
             content.spacing(GAP).align_y(Alignment::Center)
         ]
+        // Buttons place content at the top: fill the row height so the
+        // label sits centered in the highlight.
+        .height(Length::Fill)
         .align_y(Alignment::Center),
     )
     .width(Length::Fill)
