@@ -53,12 +53,38 @@ pub(crate) fn editor_id(id: TabId) -> iced::widget::Id {
 }
 
 impl Document {
+    /// The index of 1-based `line`, clamped to the text.
+    fn line_index(&self, line: usize) -> usize {
+        line.saturating_sub(1)
+            .min(self.editor.line_count().saturating_sub(1))
+    }
+
+    /// Moves the cursor to `line` and, if given, `column` (both 1-based,
+    /// counted in characters, clamped to the text).
+    pub(crate) fn go_to(&mut self, line: usize, column: Option<usize>) {
+        let index = self.line_index(line);
+        let text = self
+            .editor
+            .line(index)
+            .map_or_default(|l| l.text.into_owned());
+        let column = column.map_or(0, |c| {
+            text.char_indices()
+                .nth(c.saturating_sub(1))
+                .map_or(text.len(), |(i, _)| i)
+        });
+        self.editor.move_to(text_editor::Cursor {
+            position: text_editor::Position {
+                line: index,
+                column,
+            },
+            selection: None,
+        });
+    }
+
     /// Selects line `line` (1-based, clamped to the text), moving the
     /// cursor to its start.
     pub(crate) fn select_line(&mut self, line: usize) {
-        let index = line
-            .saturating_sub(1)
-            .min(self.editor.line_count().saturating_sub(1));
+        let index = self.line_index(line);
         let end = self.editor.line(index).map_or(0, |l| l.text.len());
         let at = |column| text_editor::Position {
             line: index,

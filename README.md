@@ -111,10 +111,13 @@ recent projects and can create a new pixi project.
 Options: `--select N` (profile column N), `--theme ID` / `--light`,
 `--chrome macos|windows|linux` (preview another OS's title bar), `--search QUERY`
 (open Search Everywhere), `--sql QUERY` (run it in a console), `--where CONDITION`
-(filter the first table), `--settings`, `--config DIR`, `--screenshot out.png`.
+(filter the first table), `--run` (run the first file), `--task NAME` (run a pixi
+task), `--line N` (select line N of the first file), `--tool NAME` (open a tool
+window), `--settings`, `--config DIR`, `--screenshot out.png`.
 
 Shortcuts follow the JetBrains default keymap: Double Shift (Search Everywhere),
 Ctrl+Shift+A / ⇧⌘A (Find Action), Ctrl+Shift+N / ⇧⌘O (Go to File),
+Ctrl+G / ⌘L (Go to Line:Column), Shift+F10 / ⌃R (Run), Ctrl+S / ⌘S (Save All),
 Alt+1 / ⌘1 (Project), Alt+4 / ⌘4 (Console), Alt+7 / ⌘7 (Column Inspector),
 Ctrl+Shift+F12 / ⇧⌘F12 (Hide All Tool Windows).
 

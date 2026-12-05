@@ -4,6 +4,7 @@
 mod document;
 mod env;
 mod filter;
+mod goto;
 mod run;
 mod settings;
 mod sql;
@@ -42,6 +43,7 @@ use dataworks_sql::names::is_database;
 pub(crate) use document::{Document, Language, editor_id};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use filter::{FilterEvent, FilterField};
+pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
 pub(crate) use run::{Run, RunEvent, RunStatus};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
@@ -238,6 +240,7 @@ pub(crate) enum Message {
     Env(EnvEvent),
     /// Running a Python file.
     Run(RunEvent),
+    GoTo(GoToEvent),
 }
 
 /// The whole application state.
@@ -282,6 +285,8 @@ pub(crate) struct App {
     pub recent: Recent,
     /// The Settings dialog, when open.
     pub dialog: Option<SettingsDialog>,
+    /// The Go to Line box's input, while it is open.
+    pub go_to: Option<String>,
     /// The settings in effect (the dialog previews its own draft).
     pub settings: Settings,
     /// Built-in and user color themes.
@@ -359,6 +364,7 @@ impl App {
             welcome: root.is_none().then(Welcome::default),
             recent: Recent::default(),
             dialog: None,
+            go_to: None,
             settings: Settings::default(),
             themes: Vec::new(),
             config: args.config,
@@ -907,6 +913,7 @@ impl App {
             Message::Env(event) => self.env_event(event),
             Message::Edit(id, action) => self.edit(id, action),
             Message::Run(event) => self.run_event(event),
+            Message::GoTo(event) => self.go_to_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)
@@ -1013,6 +1020,9 @@ impl App {
         if chord.key == KeyCode::Escape && self.welcome.as_ref().is_some_and(|w| w.form.is_some()) {
             return self.welcome_event(WelcomeEvent::Dismiss);
         }
+        if chord.key == KeyCode::Escape && self.go_to.is_some() {
+            return self.go_to_event(GoToEvent::Close);
+        }
         if self.dialog.is_some() {
             return match chord.key {
                 KeyCode::Escape => self.settings_event(SettingsEvent::Cancel),
@@ -1109,6 +1119,7 @@ impl App {
             Command::SaveAll => Task::none(),
             Command::Run => self.run_event(RunEvent::Start),
             Command::Stop => self.run_event(RunEvent::Stop),
+            Command::GoToLine => self.go_to_event(GoToEvent::Open),
         }
     }
 
@@ -1988,7 +1999,7 @@ packages:
         })
     }
 
-    fn named(n: iced::keyboard::key::Named) -> Message {
+    pub(crate) fn named(n: iced::keyboard::key::Named) -> Message {
         press(
             Key::Named(n),
             Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),

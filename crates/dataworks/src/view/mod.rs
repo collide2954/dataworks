@@ -39,6 +39,9 @@ pub(crate) fn view(app: &App) -> El<'_> {
     if app.popup.is_some() {
         layers = layers.push(popup::search_everywhere(app));
     }
+    if app.go_to.is_some() {
+        layers = layers.push(popup::go_to_line(app));
+    }
     if app.dialog.is_some() {
         layers = layers.push(settings::dialog(app));
     }
@@ -467,6 +470,9 @@ mod tests {
             open_now(&mut a, d.path().join(name));
             render(&a); // Python, SQL and plain documents
         }
+        let _task = a.update(Message::GoTo(crate::app::GoToEvent::Open));
+        render(&a); // Go to Line
+        let _task = a.update(Message::GoTo(crate::app::GoToEvent::Close));
         let _task = a.update(Message::Command(Command::Tool(Tool::Run)));
         render(&a); // nothing run yet
         let mut run = Run {

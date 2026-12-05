@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Search Everywhere popup (Double Shift).
+//! The Search Everywhere popup (Double Shift), and the Go to Line box.
 
 use dataworks_data::Format;
 use dataworks_ui::{Icon, Tokens, fonts, style};
@@ -9,7 +9,7 @@ use iced::widget::{
 use iced::{Alignment, Border, Color, Length, Padding, Shadow, Theme, Vector};
 
 use super::{El, INSET, TextSize, hline, label};
-use crate::app::{App, Message, SEARCH_INPUT};
+use crate::app::{App, GO_TO_INPUT, GoToEvent, Message, SEARCH_INPUT};
 use crate::keymap::Command;
 use crate::search::{Hit, Scope, Target};
 
@@ -88,6 +88,84 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
             .center_x(Length::Fill)
             .padding(Padding {
                 top: TOP - SETTLE * (1.0 - shown),
+                ..Padding::ZERO
+            }),
+    ]
+    .into()
+}
+
+/// Width of the Go to Line box.
+const GO_TO_WIDTH: f32 = 320.0;
+
+/// Go to Line:Column: a small box under the toolbar, with the cursor's
+/// line and the line count as a hint.
+pub(super) fn go_to_line(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let Some(input) = &app.go_to else {
+        return Space::new().into();
+    };
+    let hint = app.cursor_line().map_or_else(String::new, |(line, count)| {
+        format!("Line {line} of {count}")
+    });
+    let field = text_input("line[:column]", input)
+        .id(GO_TO_INPUT)
+        .on_input(|s| Message::GoTo(GoToEvent::Input(s)))
+        .on_submit(Message::GoTo(GoToEvent::Submit))
+        .font(fonts::MONO)
+        .size(fonts::BODY)
+        .padding([6.0, 8.0])
+        .style(move |_: &Theme, status| text_input::Style {
+            background: t.bg_canvas.into(),
+            border: Border {
+                color: if matches!(status, text_input::Status::Focused { .. }) {
+                    t.accent
+                } else {
+                    t.border
+                },
+                width: 1.0,
+                radius: style::RADIUS_SM.into(),
+            },
+            icon: t.text_faint,
+            placeholder: t.text_faint,
+            value: t.text,
+            selection: t.accent_soft,
+        });
+    let card = container(
+        column![
+            row![
+                label("Go to Line:Column", TextSize::Body, t.text),
+                Space::new().width(Length::Fill),
+                label(hint, TextSize::Small, t.text_faint),
+            ]
+            .align_y(Alignment::Center),
+            field,
+        ]
+        .spacing(10),
+    )
+    .padding([12.0, INSET])
+    .width(GO_TO_WIDTH)
+    .style(move |_: &Theme| container::Style {
+        background: Some(t.bg_raised.into()),
+        border: Border {
+            color: t.border,
+            width: 1.0,
+            radius: style::RADIUS_ISLAND.into(),
+        },
+        shadow: Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.3),
+            offset: Vector::new(0.0, 6.0),
+            blur_radius: 20.0,
+        },
+        ..container::Style::default()
+    });
+    let scrim = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+        .on_press(Message::GoTo(GoToEvent::Close));
+    iced::widget::stack![
+        scrim,
+        container(opaque(card))
+            .center_x(Length::Fill)
+            .padding(Padding {
+                top: TOP,
                 ..Padding::ZERO
             }),
     ]
@@ -231,6 +309,7 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::SearchEverywhere => Icon::Search,
         Command::GoToFile => Icon::File,
         Command::GoToColumn => Icon::Table,
+        Command::GoToLine => Icon::Hash,
         Command::FindAction => Icon::Command,
         Command::NewConsole => Icon::Database,
         Command::Tool(tool) => tool.icon(),
