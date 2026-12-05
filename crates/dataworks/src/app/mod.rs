@@ -4,6 +4,7 @@
 mod filter;
 mod settings;
 mod sql;
+mod welcome;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -26,6 +27,7 @@ use crate::capture;
 use crate::explorer::Explorer;
 use crate::keymap::{Chord, Command, DoubleShift, KeyCode, Keymap};
 use crate::project::{self, ProjectState};
+use crate::recent::Recent;
 use crate::search::{self, Corpus, Hit, IndexedColumn, IndexedFile, Scope, Target};
 use crate::settings::{self as user_settings, Settings, Theme};
 use crate::tools::{Side, Tool, ToolWindows};
@@ -41,6 +43,7 @@ pub(crate) use sql::{
 };
 #[cfg(test)]
 pub(crate) use sql::{execute, start};
+pub(crate) use welcome::{Form, FormField, WELCOME_INPUT, Welcome, WelcomeEvent, home};
 
 /// Rows fetched per page request.
 const PAGE_ROWS: usize = 512;
@@ -194,6 +197,7 @@ pub(crate) enum Message {
     Sql(SqlEvent),
     Filter(FilterEvent),
     Settings(SettingsEvent),
+    Welcome(WelcomeEvent),
     Profiled(TabId, usize, Result<ColumnProfile, String>),
     Indexed(Result<Vec<IndexedColumn>, String>),
     Key(KeyPress),
@@ -241,6 +245,10 @@ pub(crate) struct App {
     saved: ProjectState,
     state_dir: PathBuf,
     pub popup: Option<SearchPopup>,
+    /// The Welcome screen, shown when no project is open.
+    pub welcome: Option<Welcome>,
+    /// Recently opened projects.
+    pub recent: Recent,
     /// The Settings dialog, when open.
     pub dialog: Option<SettingsDialog>,
     /// The settings in effect (the dialog previews its own draft).
@@ -313,6 +321,8 @@ impl App {
                 query,
                 ..SearchPopup::default()
             }),
+            welcome: root.is_none().then(Welcome::default),
+            recent: Recent::default(),
             dialog: None,
             settings: Settings::default(),
             themes: Vec::new(),
@@ -337,20 +347,43 @@ impl App {
         app.welcome();
         app.restore();
         app.load_settings(args.theme);
-        let mut tasks: Vec<_> = args.open.into_iter().map(|p| app.open(p)).collect();
-        tasks.push(app.index_columns());
-        tasks.push(app.start_sql(app.state_dir.clone()));
-        tasks.push(app.query_system_motion());
-        if args.settings {
-            tasks.push(app.settings_event(SettingsEvent::Open));
+        let task = app.start(
+            args.open,
+            root.as_deref(),
+            args.settings,
+            args.sql.as_deref(),
+        );
+        (app, task)
+    }
+
+    /// Starts the work a fresh window does: opening `files`, remembering the
+    /// project, indexing, DuckDB, and what the command line asked for.
+    fn start(
+        &mut self,
+        files: Vec<PathBuf>,
+        root: Option<&Path>,
+        settings: bool,
+        sql: Option<&str>,
+    ) -> Task<Message> {
+        let mut tasks: Vec<_> = files
+            .into_iter()
+            .filter(|p| !p.is_dir())
+            .map(|p| self.open(p))
+            .collect();
+        tasks.push(self.remember_project(root));
+        tasks.push(self.index_columns());
+        tasks.push(self.start_sql(self.state_dir.clone()));
+        tasks.push(self.query_system_motion());
+        if settings {
+            tasks.push(self.settings_event(SettingsEvent::Open));
         }
-        if let Some(sql) = &args.sql {
-            tasks.push(app.console_with(sql));
+        if let Some(sql) = sql {
+            tasks.push(self.console_with(sql));
         }
-        if app.popup.is_some() {
+        if self.popup.is_some() {
             tasks.push(iced::widget::operation::focus(SEARCH_INPUT));
         }
-        (app, Task::batch(tasks))
+        Task::batch(tasks)
     }
 
     fn welcome(&mut self) {
@@ -702,6 +735,7 @@ impl App {
             Message::Sql(event) => self.sql_event(event),
             Message::Filter(event) => self.filter_event(event),
             Message::Settings(event) => self.settings_event(event),
+            Message::Welcome(event) => self.welcome_event(event),
             Message::Profiled(id, col, result) => self.profiled(id, col, result),
             Message::Indexed(result) => self.indexed(result),
             Message::Key(press) => self.key(&press),
@@ -807,6 +841,9 @@ impl App {
         let Some(chord) = chord else {
             return Task::none();
         };
+        if chord.key == KeyCode::Escape && self.welcome.as_ref().is_some_and(|w| w.form.is_some()) {
+            return self.welcome_event(WelcomeEvent::Dismiss);
+        }
         if self.dialog.is_some() {
             return match chord.key {
                 KeyCode::Escape => self.settings_event(SettingsEvent::Cancel),
@@ -898,6 +935,7 @@ impl App {
                 self.keep(settings)
             }
             Command::OpenSettings => self.settings_event(SettingsEvent::Open),
+            Command::CloseProject => self.close_project(),
         }
     }
 

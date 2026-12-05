@@ -90,16 +90,18 @@ impl Args {
         Ok(out)
     }
 
-    /// The folder to show in the explorer.
+    /// The project folder: `--workspace`, else the first FILE that is a
+    /// folder, else the first FILE's folder. `None` shows the Welcome
+    /// screen.
     pub(crate) fn workspace_root(&self) -> Option<PathBuf> {
-        self.workspace
-            .clone()
-            .or_else(|| {
-                self.open
-                    .first()
-                    .and_then(|f| f.parent().map(PathBuf::from))
-            })
-            .or_else(|| std::env::current_dir().ok())
+        self.workspace.clone().or_else(|| {
+            let first = self.open.first()?;
+            if first.is_dir() {
+                Some(first.clone())
+            } else {
+                first.parent().map(PathBuf::from)
+            }
+        })
     }
 }
 
@@ -192,9 +194,17 @@ mod tests {
             Some("/data".into()),
             "parent of first file"
         );
-        assert!(
-            parse(&[]).unwrap().workspace_root().is_some(),
-            "cwd fallback"
+        assert_eq!(
+            parse(&[]).unwrap().workspace_root(),
+            None,
+            "nothing given: Welcome screen"
+        );
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().to_str().unwrap();
+        assert_eq!(
+            parse(&[dir]).unwrap().workspace_root(),
+            Some(d.path().into()),
+            "a folder argument is the project"
         );
         assert!(USAGE.contains("--screenshot"), "usage documents flags");
     }

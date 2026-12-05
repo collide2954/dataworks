@@ -11,6 +11,7 @@ mod popup;
 mod settings;
 mod toolbar;
 mod tools;
+mod welcome;
 
 use dataworks_ui::splitter::{Axis, Splitter};
 use dataworks_ui::{Icon, Tokens, fonts, style};
@@ -29,6 +30,26 @@ type El<'a> = Element<'a, Message>;
 
 /// The root view.
 pub(crate) fn view(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let content = match &app.welcome {
+        Some(w) => welcome::welcome(app, w),
+        None => workbench(app),
+    };
+    let mut layers = stack![container(content).style(style::surface(t.bg_canvas))];
+    if app.popup.is_some() {
+        layers = layers.push(popup::search_everywhere(app));
+    }
+    if app.dialog.is_some() {
+        layers = layers.push(settings::dialog(app));
+    }
+    if !(app.chrome.native_buttons || app.maximized) {
+        layers = layers.push(resize_edges());
+    }
+    layers.into()
+}
+
+/// The main window with a project open: toolbar, islands and status bar.
+fn workbench(app: &App) -> El<'_> {
     let t = app.tokens;
     let gap = style::ISLAND_GAP;
     // The gaps between islands are splitters: drag them to resize.
@@ -63,22 +84,12 @@ pub(crate) fn view(app: &App) -> El<'_> {
     body = body
         .push(Space::new().width(gap))
         .push(tools::right_stripe(app));
-    let content = column![
+    column![
         toolbar::main_toolbar(app),
         body.height(Length::Fill),
         status_bar(app)
-    ];
-    let mut layers = stack![container(content).style(style::surface(t.bg_canvas))];
-    if app.popup.is_some() {
-        layers = layers.push(popup::search_everywhere(app));
-    }
-    if app.dialog.is_some() {
-        layers = layers.push(settings::dialog(app));
-    }
-    if !(app.chrome.native_buttons || app.maximized) {
-        layers = layers.push(resize_edges());
-    }
-    layers.into()
+    ]
+    .into()
 }
 
 fn island(t: Tokens, content: El<'_>) -> container::Container<'_, Message> {
@@ -346,6 +357,35 @@ mod tests {
             let _task = a.update(Message::Profiled(id, col, Ok(p)));
             render(a); // numeric and categorical inspector
         }
+    }
+
+    /// Renders the Welcome screen: first run, recent projects, both forms.
+    #[test]
+    fn renders_welcome() {
+        use crate::app::WelcomeEvent;
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(Args {
+            config: Some(d.path().into()),
+            ..Args::default()
+        });
+        render(&a); // first run
+        a.recent.touch(d.path());
+        if let Some(h) = crate::app::home() {
+            a.recent.touch(&h.join("p"));
+        }
+        render(&a); // recent projects
+        for e in [
+            WelcomeEvent::ShowOpen,
+            WelcomeEvent::Edit(crate::app::FormField::Path, "/missing/x".into()),
+            WelcomeEvent::Submit, // not a folder: error
+            WelcomeEvent::ShowNew,
+            WelcomeEvent::Created(Err("exists".into())),
+            WelcomeEvent::Search("zzz".into()),
+        ] {
+            let _task = a.update(Message::Welcome(e));
+            render(&a);
+        }
+        assert!(a.welcome.is_some(), "still on the Welcome screen");
     }
 
     /// Renders both Settings pages, with and without a config folder.

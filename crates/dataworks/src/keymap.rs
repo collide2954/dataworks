@@ -28,11 +28,12 @@ pub(crate) enum Command {
     PreviousTab,
     ToggleTheme,
     OpenSettings,
+    CloseProject,
 }
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 20] = [
+    pub(crate) const ALL: [Self; 21] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -53,6 +54,7 @@ impl Command {
         Self::PreviousTab,
         Self::ToggleTheme,
         Self::OpenSettings,
+        Self::CloseProject,
     ];
 
     /// Human-readable name, as shown in Find Action.
@@ -80,6 +82,7 @@ impl Command {
             Self::PreviousTab => "Select Previous Tab",
             Self::ToggleTheme => "Switch Light/Dark Theme",
             Self::OpenSettings => "Settings…",
+            Self::CloseProject => "Close Project",
         }
     }
 }

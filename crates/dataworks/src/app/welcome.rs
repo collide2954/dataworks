@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The Welcome screen, shown when no project is open: recent projects, Open
+//! and New Project, as in JetBrains IDEs.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use iced::Task;
+use iced::widget::Id;
+
+use super::{App, Level, Message, blocking};
+use crate::args::Args;
+use crate::recent::Recent;
+
+/// The Welcome screen's text field (search, path or project name).
+pub(crate) const WELCOME_INPUT: Id = Id::new("welcome-input");
+
+/// A form on the Welcome screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// Open the folder at `path`.
+    Open { path: String },
+    /// Create a project called `name` inside `location`.
+    New { name: String, location: String },
+}
+
+/// A field of a [`Form`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FormField {
+    Path,
+    Name,
+    Location,
+}
+
+/// The Welcome screen's state.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Welcome {
+    /// Filters the recent projects.
+    pub query: String,
+    pub form: Option<Form>,
+    /// Why the last Open or New failed.
+    pub error: Option<String>,
+}
+
+/// Welcome screen events.
+#[derive(Debug, Clone)]
+pub(crate) enum WelcomeEvent {
+    Search(String),
+    ShowOpen,
+    ShowNew,
+    Edit(FormField, String),
+    Submit,
+    Dismiss,
+    Open(PathBuf),
+    Forget(PathBuf),
+    Created(Result<PathBuf, String>),
+    /// `recent.toml` was written.
+    Saved(Result<(), String>),
+}
+
+impl App {
+    pub(super) fn welcome_event(&mut self, event: WelcomeEvent) -> Task<Message> {
+        if let WelcomeEvent::Saved(result) = event {
+            if let Err(e) = result {
+                self.log(Level::Warning, format!("Recent projects not saved: {e}"));
+            }
+            return Task::none();
+        }
+        let Some(w) = &mut self.welcome else {
+            return Task::none();
+        };
+        match event {
+            WelcomeEvent::Search(q) => w.query = q,
+            WelcomeEvent::ShowOpen => {
+                w.error = None;
+                w.form = Some(Form::Open {
+                    path: home()
+                        .map(|h| format!("{}{}", h.display(), std::path::MAIN_SEPARATOR))
+                        .unwrap_or_default(),
+                });
+                return iced::widget::operation::focus(WELCOME_INPUT);
+            }
+            WelcomeEvent::ShowNew => {
+                w.error = None;
+                w.form = Some(Form::New {
+                    name: "untitled".to_owned(),
+                    location: home()
+                        .map(|h| h.join("DataWorksProjects").display().to_string())
+                        .unwrap_or_default(),
+                });
+                return iced::widget::operation::focus(WELCOME_INPUT);
+            }
+            WelcomeEvent::Edit(field, value) => match (&mut w.form, field) {
+                (Some(Form::Open { path }), FormField::Path) => *path = value,
+                (Some(Form::New { name, .. }), FormField::Name) => *name = value,
+                (Some(Form::New { location, .. }), FormField::Location) => *location = value,
+                _ => {}
+            },
+            WelcomeEvent::Submit => match w.form.clone() {
+                Some(Form::Open { path }) => return self.open_project(PathBuf::from(path.trim())),
+                Some(Form::New { name, location }) => {
+                    let location = PathBuf::from(location.trim());
+                    return Task::perform(
+                        blocking(move || create_project(&location, &name)),
+                        |r| Message::Welcome(WelcomeEvent::Created(r)),
+                    );
+                }
+                None => {}
+            },
+            WelcomeEvent::Dismiss => {
+                w.form = None;
+                w.error = None;
+            }
+            WelcomeEvent::Open(path) | WelcomeEvent::Created(Ok(path)) => {
+                return self.open_project(path);
+            }
+            WelcomeEvent::Forget(path) => {
+                self.recent.forget(&path);
+                return self.save_recent();
+            }
+            WelcomeEvent::Created(Err(e)) => w.error = Some(e),
+            WelcomeEvent::Saved(_) => {}
+        }
+        Task::none()
+    }
+
+    /// Replaces this window's project with the folder at `root`.
+    pub(super) fn open_project(&mut self, root: PathBuf) -> Task<Message> {
+        if !root.is_dir() {
+            if let Some(w) = &mut self.welcome {
+                w.error = Some(format!("{} is not a folder", root.display()));
+            }
+            return Task::none();
+        }
+        self.reboot(Some(root))
+    }
+
+    /// Closes the project and shows the Welcome screen.
+    pub(super) fn close_project(&mut self) -> Task<Message> {
+        self.reboot(None)
+    }
+
+    /// Starts over on `root` (or the Welcome screen), keeping the window,
+    /// config folder and theme.
+    fn reboot(&mut self, root: Option<PathBuf>) -> Task<Message> {
+        let args = Args {
+            workspace: root,
+            config: self.config.clone(),
+            chrome: Some(self.platform()),
+            theme: Some(self.shown_settings().theme.clone()),
+            screenshot: self.screenshot.clone(),
+            ..Args::default()
+        };
+        let maximized = self.maximized;
+        let (app, task) = Self::boot(args);
+        *self = app;
+        self.maximized = maximized;
+        task
+    }
+
+    /// Loads the recent projects and, with a project open, moves it to the
+    /// front.
+    pub(super) fn remember_project(&mut self, root: Option<&Path>) -> Task<Message> {
+        let Some(config) = &self.config else {
+            return Task::none();
+        };
+        self.recent = Recent::load(config);
+        match root {
+            Some(root) if self.screenshot.is_none() => {
+                self.recent.touch(root);
+                self.save_recent()
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn save_recent(&self) -> Task<Message> {
+        let (Some(dir), recent) = (self.config.clone(), self.recent.clone()) else {
+            return Task::none();
+        };
+        Task::perform(blocking(move || recent.save(&dir)), |r| {
+            Message::Welcome(WelcomeEvent::Saved(r))
+        })
+    }
+
+    /// The recent projects matching the Welcome screen's search.
+    pub(crate) fn recent_projects(&self) -> Vec<&Path> {
+        let q = self
+            .welcome
+            .as_ref()
+            .map(|w| w.query.trim().to_lowercase())
+            .unwrap_or_default();
+        self.recent
+            .projects
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|p| q.is_empty() || p.to_string_lossy().to_lowercase().contains(&q))
+            .collect()
+    }
+}
+
+/// The user's home folder.
+pub(crate) fn home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Creates a pixi project called `name` in `location` and returns its
+/// folder.
+pub(crate) fn create_project(location: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = name.trim();
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains(['/', '\\', ':', '"', '<', '>', '|', '?', '*'])
+    {
+        return Err(format!("\"{name}\" is not a valid project name"));
+    }
+    if location.as_os_str().is_empty() {
+        return Err("choose a location".to_owned());
+    }
+    let dir = location.join(name);
+    if dir.exists() {
+        return Err(format!("{} already exists", dir.display()));
+    }
+    let io = |e: std::io::Error| format!("{}: {e}", dir.display());
+    fs::create_dir_all(dir.join("data")).map_err(io)?;
+    let manifest = format!(
+        "[workspace]\n\
+         name = {}\n\
+         channels = [\"conda-forge\"]\n\
+         platforms = [\"linux-64\", \"osx-arm64\", \"win-64\"]\n\
+         \n\
+         [dependencies]\n\
+         python = \"3.13.*\"\n\
+         polars = \"*\"\n\
+         duckdb = \"*\"\n",
+        crate::settings::quoted(name)
+    );
+    fs::write(dir.join("pixi.toml"), manifest).map_err(io)?;
+    fs::write(
+        dir.join("README.md"),
+        format!("# {name}\n\nPut data files in `data/`.\n"),
+    )
+    .map_err(io)?;
+    Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::app;
+    use crate::keymap::Command;
+
+    fn welcome(a: &mut App, e: WelcomeEvent) {
+        let _task = a.update(Message::Welcome(e));
+    }
+
+    #[test]
+    fn creates_projects() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = create_project(d.path(), " Taxi \"2026\" ").unwrap_err();
+        assert!(dir.contains("not a valid"), "quotes are refused: {dir}");
+        let dir = create_project(d.path(), "taxi").unwrap();
+        assert!(dir.join("data").is_dir(), "data folder");
+        let manifest = fs::read_to_string(dir.join("pixi.toml")).unwrap();
+        assert!(manifest.contains("name = \"taxi\""), "{manifest}");
+        let pixi = crate::workspace::PixiManifest::load(&dir).unwrap().unwrap();
+        assert_eq!(pixi.name.as_deref(), Some("taxi"), "pixi reads it");
+        assert!(
+            create_project(d.path(), "taxi")
+                .unwrap_err()
+                .contains("exists"),
+            "twice"
+        );
+        for bad in ["", ".hidden", "a/b"] {
+            assert!(create_project(d.path(), bad).is_err(), "{bad:?}");
+        }
+        assert!(create_project(Path::new(""), "x").is_err(), "no location");
+        let file = d.path().join("file");
+        fs::write(&file, "").unwrap();
+        assert!(create_project(&file, "x").is_err(), "location is a file");
+    }
+
+    #[test]
+    fn opens_and_creates_from_the_welcome_screen() {
+        let d = tempfile::tempdir().unwrap();
+        let config = d.path().join("cfg");
+        let mut a = app(Args {
+            config: Some(config.clone()),
+            ..Args::default()
+        });
+        assert!(a.welcome.is_some(), "no project: welcome");
+        welcome(&mut a, WelcomeEvent::ShowOpen);
+        welcome(
+            &mut a,
+            WelcomeEvent::Edit(FormField::Name, "ignored".into()),
+        );
+        welcome(
+            &mut a,
+            WelcomeEvent::Edit(
+                FormField::Path,
+                d.path().join("missing").display().to_string(),
+            ),
+        );
+        welcome(&mut a, WelcomeEvent::Submit);
+        let w = a.welcome.as_ref().unwrap();
+        assert!(w.error.as_ref().unwrap().contains("not a folder"), "{w:?}");
+        welcome(&mut a, WelcomeEvent::Dismiss);
+        assert!(a.welcome.as_ref().unwrap().form.is_none(), "dismissed");
+
+        welcome(&mut a, WelcomeEvent::ShowNew);
+        welcome(&mut a, WelcomeEvent::Edit(FormField::Name, "demo".into()));
+        welcome(
+            &mut a,
+            WelcomeEvent::Edit(FormField::Location, d.path().display().to_string()),
+        );
+        welcome(&mut a, WelcomeEvent::Submit);
+        // Run the creation the returned task would.
+        let created = create_project(d.path(), "demo");
+        welcome(&mut a, WelcomeEvent::Created(created));
+        assert!(a.welcome.is_none(), "project open");
+        assert_eq!(
+            a.explorer.root.as_deref(),
+            Some(d.path().join("demo").as_path()),
+            "explorer shows it"
+        );
+        assert_eq!(
+            a.recent.projects.first(),
+            Some(&d.path().join("demo")),
+            "remembered"
+        );
+        a.recent.save(&config).unwrap();
+
+        let _task = a.update(Message::Command(Command::CloseProject));
+        assert!(a.welcome.is_some(), "closed: welcome again");
+        assert_eq!(a.recent_projects().len(), 1, "listed");
+        welcome(&mut a, WelcomeEvent::Search("nothing".into()));
+        assert!(a.recent_projects().is_empty(), "filtered");
+        welcome(&mut a, WelcomeEvent::Search("DEMO".into()));
+        assert_eq!(a.recent_projects().len(), 1, "case-insensitive");
+        welcome(&mut a, WelcomeEvent::Created(Err("disk full".into())));
+        assert_eq!(
+            a.welcome.as_ref().unwrap().error.as_deref(),
+            Some("disk full"),
+            "error"
+        );
+        welcome(&mut a, WelcomeEvent::Forget(d.path().join("demo")));
+        assert!(a.recent.projects.is_empty(), "forgotten");
+        welcome(&mut a, WelcomeEvent::Submit);
+        welcome(&mut a, WelcomeEvent::Open(d.path().to_path_buf()));
+        assert!(a.welcome.is_none(), "opened from the list");
+        welcome(&mut a, WelcomeEvent::ShowOpen);
+        assert!(a.welcome.is_none(), "events need the welcome screen");
+        welcome(&mut a, WelcomeEvent::Saved(Err("read-only".into())));
+        assert!(
+            a.log.iter().any(|l| l.text.contains("read-only")),
+            "save errors are logged"
+        );
+        welcome(&mut a, WelcomeEvent::Saved(Ok(())));
+    }
+}

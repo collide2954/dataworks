@@ -243,6 +243,7 @@ fn command_icon(c: Command, app: &App) -> Icon {
             dataworks_ui::Appearance::Light => Icon::Moon,
         },
         Command::OpenSettings => Icon::Settings,
+        Command::CloseProject => Icon::FolderOpen,
     }
 }
 

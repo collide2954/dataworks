@@ -55,6 +55,8 @@
 
 ![Settings in the High Contrast Dark theme](docs/screenshots/settings.png)
 
+![The Welcome screen with recent projects](docs/screenshots/welcome.png)
+
 ## Themes
 
 A theme is a TOML file in `themes/` inside the DataWorks config folder
@@ -88,9 +90,13 @@ cargo run --release -p dataworks-data --example gen_demo -- target/demo/taxi-ins
 cargo run --release -- -w target/demo/taxi-insights target/demo/taxi-insights/data/trips.parquet
 ```
 
-Options: `--select N` (profile column N), `--light`, `--chrome macos|windows|linux`
-(preview another OS's title bar), `--search QUERY` (open Search Everywhere),
-`--screenshot out.png`.
+`dataworks <folder>` opens a project; with no arguments, the Welcome screen lists
+recent projects and can create a new pixi project.
+
+Options: `--select N` (profile column N), `--theme ID` / `--light`,
+`--chrome macos|windows|linux` (preview another OS's title bar), `--search QUERY`
+(open Search Everywhere), `--sql QUERY` (run it in a console), `--where CONDITION`
+(filter the first table), `--settings`, `--config DIR`, `--screenshot out.png`.
 
 Shortcuts follow the JetBrains default keymap: Double Shift (Search Everywhere),
 Ctrl+Shift+A / ⇧⌘A (Find Action), Ctrl+Shift+N / ⇧⌘O (Go to File),
