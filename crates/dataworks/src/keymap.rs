@@ -291,6 +291,7 @@ const fn physical_char(physical: Physical) -> Option<char> {
     };
     Some(match code {
         Code::KeyA => 'a',
+        Code::KeyC => 'c',
         Code::KeyD => 'd',
         Code::KeyE => 'e',
         Code::KeyN => 'n',

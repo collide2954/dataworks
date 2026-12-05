@@ -2,7 +2,7 @@
 //! Find in the active file (Ctrl+F, ⌘F on macOS): a bar over the editor
 //! counts the matches as you type; Enter or F3 (⌘G) selects the next one,
 //! Shift+Enter or Shift+F3 (⇧⌘G) the previous one. Matching ignores ASCII
-//! case. Replace (Ctrl+R, ⌘R) adds a second row that replaces the selected
+//! case unless Match Case (Aa, Alt+C) is on. Replace (Ctrl+R, ⌘R) adds a second row that replaces the selected
 //! match, or every match at once.
 
 use std::sync::Arc;
@@ -38,6 +38,8 @@ pub(crate) struct Find {
     pub current: Option<usize>,
     /// The replacement, while the replace row is shown.
     pub replace: Option<String>,
+    /// Whether matches must have the query's case.
+    pub match_case: bool,
 }
 
 /// Find events.
@@ -54,20 +56,33 @@ pub(crate) enum FindEvent {
     /// Replace the selected match and select the next one.
     Replace,
     ReplaceAll,
+    /// Turn Match Case on or off.
+    ToggleCase,
     Close,
 }
 
-/// Every non-overlapping match of `query` in `text`, ignoring ASCII case.
-pub(crate) fn find_all(text: &str, query: &str) -> Vec<Match> {
+/// `s` for matching: as is with `match_case`, else ASCII lower case (which
+/// keeps byte offsets).
+fn fold(s: &str, match_case: bool) -> std::borrow::Cow<'_, str> {
+    if match_case {
+        s.into()
+    } else {
+        s.to_ascii_lowercase().into()
+    }
+}
+
+/// Every non-overlapping match of `query` in `text`, ignoring ASCII case
+/// unless `match_case`.
+pub(crate) fn find_all(text: &str, query: &str, match_case: bool) -> Vec<Match> {
     if query.is_empty() {
         return Vec::new();
     }
-    let needle = query.to_ascii_lowercase();
+    let needle = fold(query, match_case);
     let mut out = Vec::new();
     for (line, content) in text.lines().enumerate() {
-        let hay = content.to_ascii_lowercase();
+        let hay = fold(content, match_case);
         let mut from = 0;
-        while let Some(i) = hay[from..].find(&needle) {
+        while let Some(i) = hay[from..].find(needle.as_ref()) {
             let start = from + i;
             let end = start + needle.len();
             out.push(Match { line, start, end });
@@ -79,15 +94,20 @@ pub(crate) fn find_all(text: &str, query: &str) -> Vec<Match> {
 
 /// `text` with every match of `query` replaced by `with`, and how many
 /// there were.
-pub(crate) fn replace_all_in(text: &str, query: &str, with: &str) -> (String, usize) {
+pub(crate) fn replace_all_in(
+    text: &str,
+    query: &str,
+    with: &str,
+    match_case: bool,
+) -> (String, usize) {
     if query.is_empty() {
         return (text.to_owned(), 0);
     }
-    let hay = text.to_ascii_lowercase();
-    let needle = query.to_ascii_lowercase();
+    let hay = fold(text, match_case);
+    let needle = fold(query, match_case);
     let mut out = String::with_capacity(text.len());
     let (mut from, mut count) = (0, 0);
-    while let Some(i) = hay[from..].find(&needle) {
+    while let Some(i) = hay[from..].find(needle.as_ref()) {
         out.push_str(&text[from..from + i]);
         out.push_str(with);
         from += i + needle.len();
@@ -149,6 +169,13 @@ impl App {
                 Task::none()
             }
             FindEvent::Replace => self.replace_current(),
+            FindEvent::ToggleCase => {
+                if let Some(find) = &mut self.find {
+                    find.match_case = !find.match_case;
+                }
+                self.refresh_matches();
+                Task::none()
+            }
             FindEvent::ReplaceAll => self.replace_all(),
             FindEvent::Close => {
                 self.find = None;
@@ -175,7 +202,10 @@ impl App {
         };
         let (tab, matches) = match self.active_tab() {
             Some(t) => match &t.content {
-                TabContent::Document(doc) => (Some(t.id), find_all(&doc.text(), &find.query)),
+                TabContent::Document(doc) => (
+                    Some(t.id),
+                    find_all(&doc.text(), &find.query, find.match_case),
+                ),
                 _ => (Some(t.id), Vec::new()),
             },
             None => (None, Vec::new()),
@@ -261,11 +291,15 @@ impl App {
         let Some(find) = &self.find else {
             return Task::none();
         };
-        let (query, with) = (find.query.clone(), find.replace.clone().unwrap_or_default());
+        let (query, with, case) = (
+            find.query.clone(),
+            find.replace.clone().unwrap_or_default(),
+            find.match_case,
+        );
         let Some(doc) = self.active_document() else {
             return Task::none();
         };
-        let (text, count) = replace_all_in(&doc.editor.text(), &query, &with);
+        let (text, count) = replace_all_in(&doc.editor.text(), &query, &with, case);
         if count > 0 {
             let line = doc.editor.cursor().position.line;
             doc.perform(Action::SelectAll);
@@ -297,12 +331,13 @@ mod tests {
     #[test]
     fn finds_every_match() {
         let text = "Fare fare\nno\r\nFAREfare";
-        let found = find_all(text, "fare");
+        let found = find_all(text, "fare", false);
         let at: Vec<(usize, usize)> = found.iter().map(|m| (m.line, m.start)).collect();
         assert_eq!(at, [(0, 0), (0, 5), (2, 0), (2, 4)], "case ignored");
-        assert!(find_all(text, "").is_empty(), "empty query");
-        assert_eq!(find_all("aaa", "aa").len(), 1, "non-overlapping");
-        assert_eq!(find_all("é x é", "é").len(), 2, "non-ASCII");
+        assert!(find_all(text, "", false).is_empty(), "empty query");
+        assert_eq!(find_all(text, "Fare", true).len(), 1, "case matched");
+        assert_eq!(find_all("aaa", "aa", false).len(), 1, "non-overlapping");
+        assert_eq!(find_all("é x é", "é", false).len(), 2, "non-ASCII");
     }
 
     #[test]
@@ -321,6 +356,19 @@ mod tests {
         let _task = a.update(Message::Command(Command::Find));
         let _task = a.update(Message::Find(FindEvent::Input("X".into())));
         assert_eq!(a.find.as_ref().unwrap().matches.len(), 3, "counted");
+        let _task = a.update(Message::Find(FindEvent::ToggleCase));
+        assert!(a.find.as_ref().unwrap().matches.is_empty(), "no capital X");
+        let alt_c = press(
+            iced::keyboard::Key::Character("c".into()),
+            iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::KeyC),
+            iced::keyboard::Modifiers::ALT,
+        );
+        let _task = a.update(alt_c);
+        assert_eq!(
+            a.find.as_ref().unwrap().matches.len(),
+            3,
+            "Alt+C: case ignored again"
+        );
         let selected = |a: &App| match &a.active_tab().unwrap().content {
             TabContent::Document(doc) => {
                 let c = doc.editor.cursor();
@@ -371,12 +419,17 @@ mod tests {
     #[test]
     fn replaces_text() {
         assert_eq!(
-            replace_all_in("Fare fare\nFARE", "fare", "tip"),
+            replace_all_in("Fare fare\nFARE", "fare", "tip", false),
             ("tip tip\ntip".to_owned(), 3),
             "case ignored"
         );
         assert_eq!(
-            replace_all_in("abc", "", "x"),
+            replace_all_in("Fare fare", "fare", "tip", true),
+            ("Fare tip".to_owned(), 1),
+            "case matched"
+        );
+        assert_eq!(
+            replace_all_in("abc", "", "x", false),
             ("abc".to_owned(), 0),
             "empty"
         );

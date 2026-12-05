@@ -1049,6 +1049,9 @@ impl App {
             match chord.key {
                 KeyCode::Escape => return self.find_event(FindEvent::Close),
                 KeyCode::Enter if chord.shift => return self.find_event(FindEvent::Previous),
+                KeyCode::Char('c') if chord.alt && !chord.ctrl && !chord.logo => {
+                    return self.find_event(FindEvent::ToggleCase);
+                }
                 _ => {}
             }
         }

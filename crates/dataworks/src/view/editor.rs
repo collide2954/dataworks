@@ -418,6 +418,7 @@ fn find_bar<'a>(app: &'a App, find: &'a Find) -> El<'a> {
                 selection: t.accent_soft,
             }),
         container(label(count, TextSize::Small, t.text_dim)).width(Length::FillPortion(1)),
+        match_case_toggle(app, find),
         action(
             Icon::ArrowUp,
             Message::Find(FindEvent::Previous),
@@ -440,6 +441,36 @@ fn find_bar<'a>(app: &'a App, find: &'a Find) -> El<'a> {
         Some(with) => column![search, replace_row(app, with)].into(),
         None => search.into(),
     }
+}
+
+/// The find bar's Match Case toggle.
+fn match_case_toggle<'a>(app: &'a App, find: &Find) -> El<'a> {
+    let t = app.tokens;
+    tip(
+        t,
+        button(label(
+            "Aa",
+            TextSize::Small,
+            if find.match_case {
+                t.accent
+            } else {
+                t.text_dim
+            },
+        ))
+        .padding([2, 5])
+        .style(style::ghost(t, find.match_case))
+        .on_press(Message::Find(FindEvent::ToggleCase)),
+        "Match Case",
+        Some(
+            if app.platform() == Platform::MacOs {
+                "⌥C"
+            } else {
+                "Alt+C"
+            }
+            .to_owned(),
+        ),
+        Position::Bottom,
+    )
 }
 
 /// The replace row under the find bar.
