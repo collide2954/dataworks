@@ -71,6 +71,14 @@
 
 ![A WHERE clause above the grid filters a million-row Parquet file through DuckDB](docs/screenshots/filter-bar.png)
 
+![A grouped query's result as a bar chart in the Results window](docs/screenshots/results-chart.png)
+
+![Find and Replace in a Python file](docs/screenshots/find-replace.png)
+
+![A failed run: traceback lines link back to the source](docs/screenshots/run-traceback.png)
+
+![The Packages tool window: declared dependencies, pixi tasks, and the locked environment](docs/screenshots/packages-tasks.png)
+
 ![Settings in the High Contrast Dark theme](docs/screenshots/settings.png)
 
 ![The Welcome screen with recent projects](docs/screenshots/welcome.png)
