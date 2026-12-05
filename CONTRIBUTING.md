@@ -31,7 +31,7 @@ cargo xtask ci
 |---|---|---|
 | Formatting | `cargo fmt --all --check` | rustfmt, `rustfmt.toml` |
 | Lints | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | `clippy::pedantic` + selected restriction lints, all **deny** (see `[workspace.lints]`) |
-| Policy | `cargo xtask lint-policy` | SPDX header on every source file; `#![forbid(unsafe_code)]` in every crate except `dataworks-platform` |
+| Policy | `cargo xtask lint-policy` | SPDX header on every source file; `#![forbid(unsafe_code)]` in every crate except `dataworks-platform`; the UI text rules below |
 | Tests | `cargo nextest run --workspace` | Windows, macOS and Linux |
 | Coverage | `cargo xtask coverage` | Per-crate line coverage minimums in `.config/coverage.toml` (≥90% everywhere today); thresholds only go up |
 | Performance | `cargo xtask budgets` | Data-path medians (first screen of a 10M-row Parquet file, paging, profiling, SQL) within `.config/budgets.toml`; budgets only go down |
@@ -55,6 +55,19 @@ cargo xtask ci
   gets a criterion benchmark.
 - **Pure logic is separate from widgets.** Geometry, parsing and state machines
   live in plain functions with exhaustive unit tests (e.g. `grid/layout.rs`).
+
+## Interface text
+
+Labels, hints and messages are short, plain sentences that say what happened or
+what to do. `cargo xtask lint-policy` checks the mechanical parts in the app crates:
+
+- Font sizes come from the type scale (`fonts::BODY`, `fonts::SMALL` or a named
+  constant), never a number in view code.
+- No `·` separators, no em or en dashes, and no sentences joined with a
+  semicolon. Write two sentences instead.
+
+The rest is for review: don't promise what the app doesn't do, name things the
+way the UI names them, and use "…" only on commands that open a dialog.
 
 ## Commit messages and DCO
 

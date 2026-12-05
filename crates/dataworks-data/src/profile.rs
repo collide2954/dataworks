@@ -6,7 +6,8 @@ use polars::prelude::*;
 use crate::cell::format_value;
 use crate::dataset::{Column, ColumnKind};
 
-/// Number of histogram bins computed for numeric columns.
+/// Number of histogram bins computed for numeric columns. A column whose
+/// values sit on fewer evenly spaced points gets one bin per point instead.
 pub const HISTOGRAM_BINS: usize = 32;
 
 /// Equal-width histogram over `[min, max]`.
@@ -160,19 +161,65 @@ fn median(mut values: Vec<f64>) -> f64 {
     reason = "bin index is clamped to [0, HISTOGRAM_BINS)"
 )]
 fn histogram(values: &[f64], min: f64, max: f64) -> Histogram {
-    let mut counts = vec![0_u64; HISTOGRAM_BINS];
-    let width = (max - min) / HISTOGRAM_BINS as f64;
+    // Values on a few evenly spaced points (counts, ratings, codes) get one
+    // bar per point, centered on it, instead of thin bars with gaps.
+    let (bins, min, max) = match grid_step(values, min, max) {
+        Some(step) => {
+            let points = ((max - min) / step).round() as usize + 1;
+            (points, min - step / 2.0, max + step / 2.0)
+        }
+        None => (HISTOGRAM_BINS, min, max),
+    };
+    let mut counts = vec![0_u64; bins];
+    let width = (max - min) / bins as f64;
     for v in values {
         let bin = if width > 0.0 {
             ((v - min) / width) as usize
         } else {
             0
         };
-        if let Some(c) = counts.get_mut(bin.min(HISTOGRAM_BINS - 1)) {
+        if let Some(c) = counts.get_mut(bin.min(bins - 1)) {
             *c += 1;
         }
     }
     Histogram { min, max, counts }
+}
+
+/// The spacing of `values` when they all sit on at most [`HISTOGRAM_BINS`]
+/// evenly spaced points from `min` to `max` (not necessarily all used).
+#[allow(
+    clippy::float_cmp,
+    clippy::cast_precision_loss,
+    reason = "exact repeats of the same value; a small bin count"
+)]
+fn grid_step(values: &[f64], min: f64, max: f64) -> Option<f64> {
+    let mut distinct: Vec<f64> = Vec::with_capacity(HISTOGRAM_BINS + 1);
+    let mut last = f64::NAN;
+    for &v in values {
+        if v == last || distinct.contains(&v) {
+            last = v;
+            continue;
+        }
+        if distinct.len() == HISTOGRAM_BINS {
+            return None;
+        }
+        distinct.push(v);
+        last = v;
+    }
+    distinct.sort_by(f64::total_cmp);
+    let step = distinct
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .fold(f64::INFINITY, f64::min);
+    if !step.is_finite() || step <= 0.0 {
+        return None;
+    }
+    let points = (max - min) / step;
+    let on_grid = |v: f64| {
+        let k = (v - min) / step;
+        (k - k.round()).abs() < 1e-6
+    };
+    (points.round() < HISTOGRAM_BINS as f64 && distinct.iter().all(|&v| on_grid(v))).then_some(step)
 }
 
 /// The number of distinct values (null counts as one), and the `k` most
@@ -224,6 +271,44 @@ mod tests {
     }
 
     #[test]
+    fn bins_fractions_and_wide_ranges_evenly() {
+        let h = histogram(&[0.0, 0.3, 1.0], 0.0, 1.0);
+        assert_eq!(h.counts.len(), HISTOGRAM_BINS, "not evenly spaced");
+        assert_eq!(h.counts[HISTOGRAM_BINS - 1], 1, "max in the last bin");
+        let h = histogram(&[0.0, 1.0, 100.0], 0.0, 100.0);
+        assert_eq!(h.counts.len(), HISTOGRAM_BINS, "too many points apart");
+        let two = histogram(&[0.0, 100.0], 0.0, 100.0);
+        assert_eq!(two.counts, vec![1, 1], "two values, two bars");
+        let h = histogram(&[3.0, 3.0], 3.0, 3.0);
+        assert_eq!(
+            h.counts.len(),
+            HISTOGRAM_BINS,
+            "one value: no spacing to use"
+        );
+        let ratings: Vec<f64> = [3.9, 4.0, 4.0, 4.2, 5.0].to_vec();
+        let h = histogram(&ratings, 3.9, 5.0);
+        assert_eq!(h.counts.len(), 12, "a bar per tenth from 3.9 to 5.0");
+        assert_eq!(h.counts[1], 2, "4.0 twice");
+        assert_eq!(h.counts[3], 1, "4.2");
+        assert_eq!(h.counts[11], 1, "5.0 in the last bar");
+        let uneven = histogram(&[0.0, 1.0, 1.5], 0.0, 1.5);
+        assert_eq!(h.counts.iter().sum::<u64>(), 5, "all counted");
+        assert_eq!(uneven.counts.len(), 4, "0, 0.5, 1 and 1.5 on a 0.5 grid");
+        let off = histogram(&[0.0, 1.0, 2.5], 0.0, 2.5);
+        assert_eq!(
+            off.counts.len(),
+            HISTOGRAM_BINS,
+            "2.5 is off the grid of the smallest gap"
+        );
+        let many: Vec<f64> = (0..40).map(f64::from).collect();
+        assert_eq!(
+            histogram(&many, 0.0, 39.0).counts.len(),
+            HISTOGRAM_BINS,
+            "too many points"
+        );
+    }
+
+    #[test]
     fn numeric_profile() {
         let p = ds().profile(0).unwrap();
         assert_eq!((p.count, p.nulls), (5, 1), "counts");
@@ -245,17 +330,19 @@ mod tests {
         );
         assert!((mean - 7.0 / 3.0).abs() < 1e-12, "mean of finite values");
         assert!((median - 2.0).abs() < 1e-12, "median");
-        assert_eq!(histogram.counts.len(), HISTOGRAM_BINS, "bins");
+        // 1 to 4 in whole numbers: one bin per value.
+        assert_eq!(histogram.counts.len(), 4, "a bin per value");
+        assert_eq!(
+            (histogram.min, histogram.max),
+            (0.5, 4.5),
+            "bins centered on the values"
+        );
         assert_eq!(
             histogram.counts.iter().sum::<u64>(),
             3,
             "every finite value binned"
         );
-        assert_eq!(
-            histogram.counts[HISTOGRAM_BINS - 1],
-            1,
-            "max lands in last bin"
-        );
+        assert_eq!(histogram.counts[3], 1, "max lands in last bin");
     }
 
     #[test]
