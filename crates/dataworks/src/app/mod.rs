@@ -345,7 +345,7 @@ impl App {
             screenshot: args.screenshot,
         };
         app.welcome();
-        app.restore();
+        let restored = app.restore();
         app.load_settings(args.theme);
         let task = app.start(
             args.open,
@@ -353,7 +353,7 @@ impl App {
             args.settings,
             args.sql.as_deref(),
         );
-        (app, task)
+        (app, Task::batch(restored.into_iter().chain([task])))
     }
 
     /// Starts the work a fresh window does: opening `files`, remembering the
@@ -606,8 +606,6 @@ impl App {
         }
     }
 
-    /// Restores the layout saved for this project (not in screenshot mode,
-    /// which must look the same every time).
     /// Reads settings and themes from the config folder (not when capturing
     /// screenshots, which always use the defaults), then shows them. `theme`
     /// overrides the saved theme for this run.
@@ -632,34 +630,112 @@ impl App {
         self.show(&settings);
     }
 
-    fn restore(&mut self) {
-        if self.screenshot.is_some() {
-            return;
+    /// Restores the layout saved for this project (not in screenshot mode,
+    /// which must look the same every time).
+    fn restore(&mut self) -> Vec<Task<Message>> {
+        if self.screenshot.is_some() || self.welcome.is_some() {
+            return Vec::new();
         }
         match ProjectState::load(&self.state_dir) {
             Ok(state) => {
                 self.layout = state.layout;
                 self.tools = state.tools;
+                let tasks = self.reopen(&state);
                 self.saved = state;
+                tasks
             }
-            Err(e) => self.log(Level::Warning, format!("Project state not restored: {e}")),
+            Err(e) => {
+                self.log(Level::Warning, format!("Project state not restored: {e}"));
+                Vec::new()
+            }
         }
+    }
+
+    /// Reopens the tabs in `state`: files that still exist, and consoles
+    /// from their files.
+    fn reopen(&mut self, state: &ProjectState) -> Vec<Task<Message>> {
+        let Some(root) = self.state_dir.parent().map(Path::to_path_buf) else {
+            return Vec::new();
+        };
+        let consoles = self.state_dir.join(sql::CONSOLES);
+        let mut tasks = Vec::new();
+        let mut ids = Vec::new();
+        for saved in &state.tabs {
+            let path = root.join(saved);
+            let id = if path.starts_with(&consoles) {
+                std::fs::read_to_string(&path)
+                    .ok()
+                    .map(|text| self.push_console(path, Console::restored(&text)))
+            } else if path.is_file() {
+                tasks.push(self.open(path));
+                self.active
+            } else {
+                None
+            };
+            ids.push(id);
+        }
+        if let Some(Some(id)) = state.active.and_then(|i| ids.get(i)) {
+            self.active = Some(*id);
+        }
+        tasks
+    }
+
+    /// Open editor tabs, relative to the project folder where possible, and
+    /// which is active.
+    fn tab_state(&self) -> (Vec<PathBuf>, Option<usize>) {
+        let root = self.state_dir.parent();
+        let tabs = self
+            .tabs
+            .iter()
+            .map(|t| {
+                root.and_then(|r| t.path.strip_prefix(r).ok())
+                    .map_or_else(|| t.path.clone(), Path::to_path_buf)
+            })
+            .collect();
+        let active = self.tabs.iter().position(|t| Some(t.id) == self.active);
+        (tabs, active)
+    }
+
+    /// Consoles whose text changed since they were saved, marked saved.
+    fn unsaved_consoles(&mut self) -> Vec<(PathBuf, String)> {
+        let mut out = Vec::new();
+        for tab in &mut self.tabs {
+            if let TabContent::Console(c) = &mut tab.content {
+                let text = c.editor.text();
+                if text != c.saved {
+                    c.saved.clone_from(&text);
+                    out.push((tab.path.clone(), text));
+                }
+            }
+        }
+        out
     }
 
     /// Saves layout and tool windows once they differ from what was saved
     /// and no splitter is being dragged.
     fn save_project(&mut self) -> Option<Task<Message>> {
+        if self.screenshot.is_some() || self.drag.is_some() || self.welcome.is_some() {
+            return None;
+        }
+        let (tabs, active) = self.tab_state();
         let state = ProjectState {
             layout: self.layout,
             tools: self.tools,
+            tabs,
+            active,
         };
-        if self.screenshot.is_some() || self.drag.is_some() || state == self.saved {
+        let consoles = self.unsaved_consoles();
+        let changed = state != self.saved;
+        if !changed && consoles.is_empty() {
             return None;
         }
-        self.saved = state;
+        if changed {
+            self.saved = state.clone();
+        }
         let dir = self.state_dir.clone();
+        let state = changed.then_some(state);
         Some(Task::perform(
-            blocking(move || state.save(&dir)),
+            blocking(move || write_project(&dir, state.as_ref(), &consoles)),
             Message::Saved,
         ))
     }
@@ -1316,6 +1392,26 @@ fn load(path: &Path) -> Result<Opened, String> {
     Ok(Opened::Text(text.into()))
 }
 
+/// Writes project state (when given) and console texts into `dir`.
+fn write_project(
+    dir: &Path,
+    state: Option<&ProjectState>,
+    consoles: &[(PathBuf, String)],
+) -> Result<(), String> {
+    if let Some(state) = state {
+        state.save(dir)?;
+    }
+    if !consoles.is_empty() {
+        project::ensure_dir(dir)?;
+        let folder = dir.join(sql::CONSOLES);
+        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    for (path, text) in consoles {
+        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
 /// Moves `tween` to `to` over `duration`, or jumps there when motion is off.
 fn ease(tween: &mut Tween, to: f64, now: Instant, duration: Duration, motion: bool) {
     if motion {
@@ -1535,6 +1631,81 @@ pub(crate) mod tests {
         );
         let _task = a.update(Message::Command(Command::GoToFile));
         assert!(!a.is_animating(), "switching scope does not re-fade");
+    }
+
+    #[test]
+    fn consoles_and_tabs_come_back() {
+        use iced::widget::text_editor::{Action, Edit};
+        let d = workspace();
+        let ws = || Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        };
+        let mut a = app(ws());
+        open_now(&mut a, d.path().join("t.csv"));
+        let _task = a.update(Message::Command(Command::NewConsole));
+        let console = a.active.unwrap();
+        for ch in "select 42".chars() {
+            let _task = a.update(Message::Sql(SqlEvent::Edit(
+                console,
+                Action::Edit(Edit::Insert(ch)),
+            )));
+        }
+        let _task = a.update(Message::Command(Command::NewConsole));
+        open_now(&mut a, d.path().join("notes.md"));
+        let _task = a.update(Message::SelectTab(console));
+        assert_eq!(a.saved.tabs.len(), 4, "tabs saved: {:?}", a.saved.tabs);
+        assert_eq!(a.saved.active, Some(1), "active tab saved");
+        assert!(a.unsaved_consoles().is_empty(), "consoles marked saved");
+
+        // What the save task writes, written here.
+        let texts: Vec<(PathBuf, String)> = a
+            .tabs
+            .iter()
+            .filter_map(|t| match &t.content {
+                TabContent::Console(c) => Some((t.path.clone(), c.editor.text())),
+                _ => None,
+            })
+            .collect();
+        write_project(&a.state_dir, Some(&a.saved), &texts).unwrap();
+        assert!(a.state_dir.join(".gitignore").is_file(), "kept out of git");
+        fs::remove_file(d.path().join("notes.md")).unwrap();
+
+        let b = app(ws());
+        let titles: Vec<&str> = b.tabs.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            ["t.csv", "console", "console 2"],
+            "missing file dropped"
+        );
+        assert_eq!(b.active_tab().unwrap().title, "console", "active restored");
+        match &b.active_tab().unwrap().content {
+            TabContent::Console(c) => assert!(c.editor.text().starts_with("select 42"), "text"),
+            other => panic!("expected console, got {other:?}"),
+        }
+        let mut c = app(ws());
+        let _task = c.update(Message::Command(Command::NewConsole));
+        assert_eq!(
+            c.active_tab().unwrap().title,
+            "console 3",
+            "names stay unique"
+        );
+
+        let blocked = d.path().join("blocked");
+        fs::write(&blocked, "").unwrap();
+        assert!(
+            write_project(&blocked, None, &texts).is_err(),
+            "state folder is a file"
+        );
+        assert!(
+            write_project(
+                &a.state_dir,
+                None,
+                &[(d.path().join("no/such"), String::new())]
+            )
+            .is_err(),
+            "console folder missing"
+        );
     }
 
     #[test]

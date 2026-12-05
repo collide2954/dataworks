@@ -100,13 +100,28 @@ pub(crate) struct Suggestions {
 pub(crate) struct Console {
     pub editor: text_editor::Content,
     pub completion: Option<Suggestions>,
+    /// The text as last written to the console's file.
+    pub saved: String,
 }
 
+/// The folder inside `.dataworks/` that holds console files.
+pub(crate) const CONSOLES: &str = "consoles";
+
 impl Console {
+    /// A console holding `text`, not yet saved.
     fn new(text: &str) -> Self {
         Self {
             editor: text_editor::Content::with_text(text),
             completion: None,
+            saved: String::new(),
+        }
+    }
+
+    /// A console read back from its file.
+    pub(super) fn restored(text: &str) -> Self {
+        Self {
+            saved: Self::new(text).editor.text(),
+            ..Self::new(text)
         }
     }
 
@@ -219,7 +234,6 @@ pub(crate) struct SqlState {
     catalog: Arc<[TableInfo]>,
     /// Whether the engine failed to start.
     pub failed: bool,
-    consoles: usize,
     queries: usize,
     /// A console to run as soon as the engine is ready (`--sql`).
     run_when_ready: Option<TabId>,
@@ -398,26 +412,48 @@ impl App {
 
     /// Opens a new SQL console tab.
     pub(super) fn new_console(&mut self) -> Task<Message> {
-        self.sql.consoles += 1;
-        let n = self.sql.consoles;
-        let id = self.next_id;
-        self.next_id += 1;
-        let title = if n == 1 {
-            "console".to_owned()
-        } else {
-            format!("console {n}")
+        // Consoles are files in .dataworks/consoles/: take the first free name.
+        let dir = self.state_dir.join(CONSOLES);
+        let free = (1..=1_000)
+            .map(|n| {
+                if n == 1 {
+                    "console".to_owned()
+                } else {
+                    format!("console {n}")
+                }
+            })
+            .map(|title| (dir.join(format!("{title}.sql")), title))
+            .find(|(path, _)| !path.exists() && !self.tabs.iter().any(|t| &t.path == path));
+        let Some((path, _)) = free else {
+            self.log(
+                Level::Error,
+                format!("No free console name in {}", dir.display()),
+            );
+            return Task::none();
         };
         let starter = self.sql.views.first().map_or_else(String::new, |v| {
             format!("SELECT *\nFROM {}\nLIMIT 100;\n", v.name)
         });
+        let id = self.push_console(path, Console::new(&starter));
+        iced::widget::operation::focus(console_editor_id(id))
+    }
+
+    /// Adds a console tab for the file at `path` and makes it active.
+    pub(super) fn push_console(&mut self, path: PathBuf, console: Console) -> TabId {
+        let id = self.next_id;
+        self.next_id += 1;
+        let title = path.file_stem().map_or_else(
+            || "console".to_owned(),
+            |s| s.to_string_lossy().into_owned(),
+        );
         self.tabs.push(Tab {
             id,
-            path: PathBuf::from(format!("{title}.sql")),
+            path,
             title,
-            content: TabContent::Console(Box::new(Console::new(&starter))),
+            content: TabContent::Console(Box::new(console)),
         });
         self.active = Some(id);
-        iced::widget::operation::focus(console_editor_id(id))
+        id
     }
 
     /// Opens a console holding `sql`, run as soon as the engine is ready.

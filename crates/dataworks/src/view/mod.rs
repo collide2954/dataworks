@@ -232,7 +232,13 @@ fn interpreter(app: &App) -> String {
 fn breadcrumbs(app: &App) -> El<'_> {
     let t = app.tokens;
     let mut parts = vec![app.explorer.name()];
-    if let Some(tab) = app.active_tab() {
+    if let Some(tab) = app.active_tab()
+        && matches!(tab.content, TabContent::Console(_))
+    {
+        // Console files live in .dataworks/; show them as JetBrains does.
+        parts.push("Consoles".to_owned());
+        parts.push(format!("{}.sql", tab.title));
+    } else if let Some(tab) = app.active_tab() {
         parts.extend(
             app.explorer
                 .relative(&tab.path)

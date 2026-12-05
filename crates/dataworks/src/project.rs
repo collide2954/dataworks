@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Per-project state in `.dataworks/workspace.toml`: island sizes and which
-//! tool windows are open. The folder is git-ignored, like `.idea`, and safe
-//! to delete.
+//! Per-project state in `.dataworks/workspace.toml`: island sizes, which
+//! tool windows are open, and the open editor tabs. The folder is
+//! git-ignored, like `.idea`, and safe to delete.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::tools::{Side, Tool, ToolWindows};
 
@@ -65,10 +65,14 @@ const fn limits(side: Side) -> (f32, f32) {
 }
 
 /// Everything remembered about a project.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct ProjectState {
     pub layout: Layout,
     pub tools: ToolWindows,
+    /// Open editor tabs, relative to the project folder where possible.
+    pub tabs: Vec<PathBuf>,
+    /// Which of `tabs` is active.
+    pub active: Option<usize>,
 }
 
 impl ProjectState {
@@ -114,12 +118,38 @@ impl ProjectState {
                 }
             }
         }
+        if let Some(tabs) = table.get("tabs").and_then(toml::Value::as_table) {
+            out.tabs = tabs
+                .get("open")
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(toml::Value::as_str)
+                .map(PathBuf::from)
+                .collect();
+            out.active = tabs
+                .get("active")
+                .and_then(toml::Value::as_integer)
+                .and_then(|i| usize::try_from(i).ok())
+                .filter(|i| *i < out.tabs.len());
+        }
         Ok(out)
     }
 
     /// The state as TOML.
-    pub(crate) fn to_toml(self) -> String {
+    pub(crate) fn to_toml(&self) -> String {
         let tool = |t: Option<Tool>| t.map_or("none", Tool::id);
+        let mut tabs = String::new();
+        for p in &self.tabs {
+            tabs.push_str("    ");
+            tabs.push_str(&crate::settings::quoted(
+                &p.to_string_lossy().replace('\\', "/"),
+            ));
+            tabs.push_str(",\n");
+        }
+        let active = self
+            .active
+            .map_or_else(String::new, |i| format!("active = {i}\n"));
         format!(
             "# DataWorks project state: window layout. Safe to delete.\n\
              \n\
@@ -131,7 +161,11 @@ impl ProjectState {
              [tools]\n\
              left = \"{}\"\n\
              bottom = \"{}\"\n\
-             right = \"{}\"\n",
+             right = \"{}\"\n\
+             \n\
+             [tabs]\n\
+             open = [\n{tabs}]\n\
+             {active}",
             self.layout.left,
             self.layout.right,
             self.layout.bottom,
@@ -142,7 +176,7 @@ impl ProjectState {
     }
 
     /// Writes the state into `dir` (a `.dataworks` folder), creating it.
-    pub(crate) fn save(self, dir: &Path) -> Result<(), String> {
+    pub(crate) fn save(&self, dir: &Path) -> Result<(), String> {
         ensure_dir(dir)?;
         let path = dir.join(FILE);
         fs::write(&path, self.to_toml()).map_err(|e| format!("{}: {e}", path.display()))
@@ -185,8 +219,24 @@ mod tests {
         state.layout.resize(Side::Bottom, 401.0);
         state.tools.left = None;
         state.tools.bottom = Some(Tool::Results);
+        state.tabs = vec![
+            "data/a \"b\".csv".into(),
+            ".dataworks/consoles/console.sql".into(),
+        ];
+        state.active = Some(1);
         state.save(&dir).unwrap();
-        assert_eq!(ProjectState::load(&dir), Ok(state), "saved and loaded");
+        assert_eq!(
+            ProjectState::load(&dir),
+            Ok(state.clone()),
+            "saved and loaded"
+        );
+        let mut far = state.clone();
+        far.active = None;
+        assert_eq!(
+            ProjectState::parse(&state.to_toml().replace("active = 1", "active = 9")),
+            Ok(far),
+            "an active index past the tabs is dropped"
+        );
         assert_eq!(
             fs::read_to_string(dir.join(".gitignore")).unwrap(),
             "*\n",
