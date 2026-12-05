@@ -6,3 +6,7 @@ extend-exclude = ["assets/fonts/*", "Cargo.lock", "*.svg"]
 # Polars / Arrow vocabulary.
 ser = "ser"
 Nd = "Nd"
+
+[default]
+# Unicode escapes such as '\u{e0ba}' (icon code points) are not words.
+extend-ignore-re = ['\\u\{[0-9a-fA-F]+\}']

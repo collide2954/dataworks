@@ -2,6 +2,7 @@
 //! Application state and update logic (the Elm architecture).
 
 mod chart;
+mod clean;
 mod document;
 mod env;
 mod export;
@@ -46,10 +47,11 @@ use crate::workspace::{self, PixiManifest};
 use dataworks_sql::names::is_database;
 
 pub(crate) use chart::{Bars, bars};
+pub(crate) use clean::{Action, CleanEvent, CleanForm};
 pub(crate) use document::{Document, Language, editor_id, selection_summary};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use export::ExportEvent;
-pub(crate) use filter::{FilterEvent, FilterField};
+pub(crate) use filter::{Entry, FilterEvent, FilterField};
 pub(crate) use find::{FIND_INPUT, Find, FindEvent, REPLACE_INPUT};
 pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
 pub(crate) use help::{Help, HelpEvent, HelpPage, REPOSITORY};
@@ -227,6 +229,7 @@ pub(crate) enum Message {
     CloseResult(TabId),
     Sql(SqlEvent),
     Filter(FilterEvent),
+    Clean(CleanEvent),
     Settings(SettingsEvent),
     Help(HelpEvent),
     Welcome(WelcomeEvent),
@@ -309,6 +312,8 @@ pub(crate) struct App {
     pub dialog: Option<SettingsDialog>,
     /// The Help window, when open.
     pub help: Option<Help>,
+    /// A Clean action waiting for its values.
+    pub clean: Option<CleanForm>,
     /// The Go to Line box's input, while it is open.
     pub go_to: Option<String>,
     /// The find bar, while it is open.
@@ -394,6 +399,7 @@ impl App {
             recent: Recent::default(),
             dialog: None,
             help: None,
+            clean: None,
             go_to: None,
             find: None,
             settings: Settings::default(),
@@ -746,7 +752,15 @@ impl App {
     /// Restores the layout saved for this project (not in screenshot mode,
     /// which must look the same every time).
     fn restore(&mut self) -> Vec<Task<Message>> {
-        if self.screenshot.is_some() || self.welcome.is_some() {
+        if self.welcome.is_some() {
+            return Vec::new();
+        }
+        if self.screenshot.is_some() {
+            // Cleaning steps are part of what a file shows, so screenshots
+            // keep them.
+            if let Ok(state) = ProjectState::load(&self.state_dir) {
+                self.saved.cleaning = state.cleaning;
+            }
             return Vec::new();
         }
         match ProjectState::load(&self.state_dir) {
@@ -839,6 +853,7 @@ impl App {
             tools: self.tools,
             tabs,
             active,
+            cleaning: self.cleaning_state(),
         };
         let (consoles, documents) = if flush {
             (self.unsaved_consoles(), self.unsaved_documents())
@@ -949,6 +964,7 @@ impl App {
             }
             Message::Sql(event) => self.sql_event(event),
             Message::Filter(event) => self.filter_event(event),
+            Message::Clean(event) => self.clean_event(event),
             Message::Settings(event) => self.settings_event(event),
             Message::Help(event) => self.help_event(event),
             Message::Welcome(event) => self.welcome_event(event),
@@ -1294,6 +1310,11 @@ impl App {
             None
         };
         let now = self.now;
+        let steps = self
+            .tabs
+            .iter()
+            .find(|t| t.id == id)
+            .map_or_else(Vec::new, |t| self.saved_steps(&t.path));
         let Some(tab) = self.tab_mut(id) else {
             return Task::none();
         };
@@ -1310,7 +1331,8 @@ impl App {
                     crate::view::count(dataset.columns().len(), "column", "columns"),
                     elapsed.as_millis(),
                 );
-                let table = Table::new(dataset, page, now);
+                let mut table = Table::new(dataset, page, now);
+                table.filter.restore(steps);
                 (TabContent::Table(Box::new(table)), (Level::Info, line))
             }
             Ok(Opened::Text(text)) => {
@@ -1330,7 +1352,7 @@ impl App {
         match select {
             Some(col) if is_table => self.select_column(id, col),
             _ => {
-                let filter = self.filter_when_ready();
+                let filter = Task::batch([self.filter_when_ready(), self.clean_when_ready()]);
                 let run = match self.pending_run.take() {
                     Some(start) => self.run_event(start),
                     None => Task::none(),
@@ -1655,6 +1677,8 @@ fn ease(tween: &mut Tween, to: f64, now: Instant, duration: Duration, motion: bo
 pub(crate) mod tests {
     use super::*;
     use std::fs;
+
+    pub(crate) use super::filter::tests::{finish, ready};
 
     /// A `pixi.lock` with one package, for `PLATFORM`.
     pub(crate) const LOCK: &str = r"version: 6

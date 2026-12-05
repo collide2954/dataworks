@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The WHERE / ORDER BY bar over every grid, as in DataGrip: clauses typed
-//! above a table re-query its file through DuckDB.
+//! above a table re-query its file through DuckDB, after the table's
+//! cleaning steps.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use dataworks_data::Dataset;
 use dataworks_sql::Outcome;
 use dataworks_sql::names::quote_identifier;
+use dataworks_sql::recipe::Step;
 use dataworks_ui::grid::{self, Metrics, SortOrder, View};
 use dataworks_ui::motion::Tween;
 use iced::Task;
@@ -36,17 +38,38 @@ pub(crate) enum FilterEvent {
     Done(TabId, Result<Opened, String>),
 }
 
+/// A cleaning step in a table's list; steps that are off are skipped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub step: Step,
+    pub on: bool,
+}
+
+/// What a table's rows reflect: cleaning steps, then the clauses.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Applied {
+    steps: Vec<Step>,
+    condition: String,
+    order: String,
+}
+
 /// A table's filter: what is typed, and what the shown rows reflect.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Filter {
+    /// Cleaning steps, run in order before the clauses.
+    pub steps: Vec<Entry>,
     pub condition: String,
     pub order: String,
     /// The column sorted from its header, if the order came from one.
     pub sort: Option<(usize, SortOrder)>,
     pub running: bool,
     pub error: Option<String>,
-    /// The clauses behind the rows shown.
-    applied: (String, String),
+    /// The steps and clauses behind the rows shown.
+    applied: Applied,
+    /// The column to select once new rows with other columns arrive.
+    pub(super) select_after: Option<String>,
+    /// Steps restored from the project state, not applied yet.
+    pub(super) restored: bool,
     /// The file the filter reads; tables without one cannot be filtered.
     source: Option<PathBuf>,
     /// Rows in the unfiltered file.
@@ -68,9 +91,30 @@ impl Filter {
         self.source.is_some()
     }
 
-    /// Whether the rows shown are filtered or sorted.
+    /// Takes saved `steps`, to apply once DuckDB is ready.
+    pub(super) fn restore(&mut self, steps: Vec<Entry>) {
+        self.restored = steps.iter().any(|e| e.on);
+        self.steps = steps;
+    }
+
+    /// The file the filter reads.
+    pub(crate) fn source(&self) -> Option<&Path> {
+        self.source.as_deref()
+    }
+
+    /// The steps that are on, in order.
+    pub(crate) fn enabled(&self) -> Vec<Step> {
+        self.steps
+            .iter()
+            .filter(|e| e.on)
+            .map(|e| e.step.clone())
+            .collect()
+    }
+
+    /// Whether the rows shown are cleaned, filtered or sorted.
     pub(crate) fn is_applied(&self) -> bool {
-        !self.applied.0.trim().is_empty() || !self.applied.1.trim().is_empty()
+        let a = &self.applied;
+        !a.steps.is_empty() || !a.condition.trim().is_empty() || !a.order.trim().is_empty()
     }
 }
 
@@ -114,9 +158,9 @@ impl App {
         }
     }
 
-    /// Re-queries table `id`'s file with its clauses. Blank clauses reopen
-    /// the file itself, without DuckDB.
-    fn apply_filter(&mut self, id: TabId) -> Task<Message> {
+    /// Re-queries table `id`'s file with its steps and clauses. With no
+    /// steps on and blank clauses the file itself reopens, without DuckDB.
+    pub(super) fn apply_filter(&mut self, id: TabId) -> Task<Message> {
         let engine = self.sql.engine();
         let why = self.sql.unavailable();
         let Some(t) = self.table_mut(id) else {
@@ -126,9 +170,11 @@ impl App {
             return Task::none();
         };
         let (condition, order) = (t.filter.condition.clone(), t.filter.order.clone());
+        let steps = t.filter.enabled();
         t.filter.error = None;
+        t.filter.restored = false;
         let done = move |r| Message::Filter(FilterEvent::Done(id, r));
-        if condition.trim().is_empty() && order.trim().is_empty() {
+        if steps.is_empty() && condition.trim().is_empty() && order.trim().is_empty() {
             t.filter.running = true;
             return Task::perform(blocking(move || load(&source)), done);
         }
@@ -145,7 +191,7 @@ impl App {
                         "The SQL engine stopped after an earlier error. Restart DataWorks."
                             .to_owned()
                     })?
-                    .filter(&source, &condition, &order)
+                    .clean(&source, &steps, &condition, &order)
                     .map_err(|e| e.to_string())?;
                 match run.outcome {
                     Outcome::Rows { path, .. } => load(&path),
@@ -174,7 +220,13 @@ impl App {
                 return self.maybe_capture();
             }
         };
-        t.filter.applied = (t.filter.condition.clone(), t.filter.order.clone());
+        let applied = Applied {
+            steps: t.filter.enabled(),
+            condition: t.filter.condition.clone(),
+            order: t.filter.order.clone(),
+        };
+        let before = std::mem::replace(&mut t.filter.applied, applied);
+        let select_after = t.filter.select_after.take();
         let same_columns = t
             .dataset
             .columns()
@@ -183,7 +235,23 @@ impl App {
             .eq(dataset.columns().iter().map(|c| &c.name));
         if !same_columns {
             t.widths = grid::auto_widths(dataset.columns(), &page, Metrics::default());
-            t.selected = None;
+            // Keep the selected column: by the name a step gave it, by its
+            // name after the new steps, or by its place when only names
+            // changed.
+            let name = select_after.or_else(|| {
+                let old = &t.dataset.columns().get(t.selected?)?.name;
+                let added = t.filter.applied.steps.strip_prefix(before.steps.as_slice());
+                match added {
+                    Some(added) => added
+                        .iter()
+                        .try_fold(old.clone(), |name, step| step.renames(&name)),
+                    None => Some(old.clone()),
+                }
+            });
+            let same_count = t.dataset.columns().len() == dataset.columns().len();
+            t.selected = name
+                .and_then(|n| dataset.columns().iter().position(|c| c.name == n))
+                .or_else(|| t.selected.filter(|_| same_count));
             t.filter.sort = None;
         }
         t.dataset = Arc::clone(&dataset);
@@ -215,14 +283,14 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::app::tests::{app, open_now, workspace};
     use crate::app::{SqlEvent, start, state_dir};
     use crate::args::Args;
 
     /// An app over the test workspace with `t.csv` open and DuckDB ready.
-    fn ready() -> (tempfile::TempDir, App, TabId) {
+    pub(crate) fn ready() -> (tempfile::TempDir, App, TabId) {
         let d = workspace();
         let mut a = app(Args {
             workspace: Some(d.path().into()),
@@ -274,22 +342,33 @@ mod tests {
     }
 
     /// Applies table `id`'s filter the way the app would, synchronously.
-    fn apply(a: &mut App, id: TabId) {
-        let filter = a.table(id).unwrap().filter.clone();
+    pub(crate) fn apply(a: &mut App, id: TabId) {
         let _task = a.update(Message::Filter(FilterEvent::Apply(id)));
+        finish(a, id);
+    }
+
+    /// Finishes the query an earlier message started for table `id`,
+    /// synchronously.
+    pub(crate) fn finish(a: &mut App, id: TabId) {
+        let filter = a.table(id).unwrap().filter.clone();
         let Some(source) = filter.source.clone() else {
             return;
         };
-        let result = if filter.condition.trim().is_empty() && filter.order.trim().is_empty() {
+        let steps = filter.enabled();
+        let result = if steps.is_empty()
+            && filter.condition.trim().is_empty()
+            && filter.order.trim().is_empty()
+        {
             load(&source)
         } else {
             match a.sql.engine() {
                 Some(engine) => {
-                    let run =
-                        engine
-                            .lock()
-                            .unwrap()
-                            .filter(&source, &filter.condition, &filter.order);
+                    let run = engine.lock().unwrap().clean(
+                        &source,
+                        &steps,
+                        &filter.condition,
+                        &filter.order,
+                    );
                     match run.map(|r| r.outcome) {
                         Ok(Outcome::Rows { path, .. }) => load(&path),
                         Ok(Outcome::Changed(_)) => Err("no rows".into()),

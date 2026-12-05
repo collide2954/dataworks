@@ -5,6 +5,7 @@
 //! on the window canvas, tool-window stripes along both edges, and rounded
 //! islands for the tool windows and the editor.
 
+mod clean;
 mod editor;
 mod help;
 mod inspector;
@@ -520,6 +521,43 @@ mod tests {
         render(&a);
     }
 
+    /// Renders the Clean tool window in every state.
+    #[test]
+    fn renders_the_clean_window() {
+        use crate::app::tests::{finish, ready};
+        use crate::app::{Action, CleanEvent, FilterEvent, FilterField};
+        let (_d, mut a, id) = ready();
+        let clean = |a: &mut App, event: CleanEvent| {
+            let _task = a.update(Message::Clean(event));
+            finish(a, id);
+        };
+        let _task = a.update(Message::Command(Command::Tool(Tool::Clean)));
+        render(&a); // no column selected
+        let _task = a.update(Message::SelectColumn(id, 1));
+        clean(&mut a, CleanEvent::Start(Action::Convert));
+        render(&a); // types to convert to
+        clean(
+            &mut a,
+            CleanEvent::Convert(dataworks_sql::recipe::Type::Text),
+        );
+        clean(&mut a, CleanEvent::Start(Action::RemoveDuplicates));
+        clean(&mut a, CleanEvent::Toggle(id, 1));
+        clean(&mut a, CleanEvent::Start(Action::Split));
+        clean(&mut a, CleanEvent::Input(1, "99".into()));
+        clean(&mut a, CleanEvent::Submit);
+        render(&a); // a text column, a form with an error, steps
+        let _task = a.update(Message::Filter(FilterEvent::Edit(
+            id,
+            FilterField::Condition,
+            "nope = 1".into(),
+        )));
+        let _task = a.update(Message::Filter(FilterEvent::Apply(id)));
+        finish(&mut a, id);
+        render(&a); // a failed query
+        let _task = a.update(Message::CloseTab(id));
+        render(&a); // no table
+    }
+
     /// Renders file tabs and the Run tool window in every state.
     #[test]
     fn renders_documents_and_runs() {
@@ -694,6 +732,8 @@ mod tests {
             let _task = a.update(Message::ToggleChart(id));
             render(&a); // a chart, when the result can be one
         }
+        let _task = a.update(Message::Command(Command::Tool(Tool::Clean)));
+        render(&a); // a result cannot be cleaned
         assert!(
             a.results
                 .iter()

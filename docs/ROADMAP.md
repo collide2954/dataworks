@@ -54,7 +54,8 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 ## M3: Clean, explore and share
 Built in this order: cleaning first, then the lexers, then the rest.
 
-- [ ] Point-and-click cleaning: column actions (rename, cast, fill nulls, split, trim, replace, drop duplicates, filter) recorded as steps in a list you can reorder, toggle and delete; the steps compile to one readable DuckDB query, saved as a `.sql` file or a pixi task
+- [x] Point-and-click cleaning: column actions (rename, convert, fill empty values, trim, replace, split, remove empty rows, remove a column, remove duplicate rows) recorded as steps you can turn off and delete, saved per file in `.dataworks/`; the steps compile to one readable DuckDB query (a CTE per step) that opens as a SQL console
+- [ ] Cleaning, next: reorder steps, a column's actions from its header's context menu, save the query as a pixi task
 - [ ] Our own incremental lexers for Python and SQL replace tree-sitter for highlighting and folding, within the same editor budgets
 - [ ] Our own SQL parser in Rust: format SQL (Ctrl+Alt+L) and lint it (`SELECT *`, joins that multiply rows, unused CTEs, `= NULL`), with findings in Problems
 - [ ] Hover previews, on by default with a setting to turn them off: data files in the Project tree (rows, columns and types, first rows), editor tabs (path, saved state, filter and sort), tables and columns in SQL (type, stats, histogram), cut-off grid cells (full value, JSON pretty-printed) and column headers (summary)

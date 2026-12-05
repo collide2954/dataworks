@@ -52,6 +52,15 @@ Parquet and Arrow are read lazily, so only the rows on screen are loaded: the de
 nulls, distinct values, summary statistics and a histogram or top values. Type
 after WHERE or ORDER BY above any grid to filter or sort it with DuckDB.
 
+### Cleaning
+
+The Clean window (on the right) turns clicks into SQL. Select a column, then
+rename it, convert its type, fill its empty values, trim spaces, replace text,
+split it, remove rows where it is empty, or remove it. Each action adds a step to
+a list where it can be turned off or deleted, and the grid shows the result at
+once. The steps run as one DuckDB query: *Open as SQL* puts it in a console, one
+readable CTE per step, so the cleaning can be saved, reviewed and run again.
+
 ### SQL
 
 A SQL console (Ctrl+Shift+F10, or ⇧⌘F10 on macOS) can query every file in the
@@ -101,6 +110,8 @@ columns and actions. Settings (Ctrl+Alt+S, or ⌘, on macOS) are written to a
 ![A WHERE clause above the grid filters a million-row Parquet file through DuckDB](docs/screenshots/filter-bar.png)
 
 ![A grouped query's result as a bar chart in the Results window](docs/screenshots/results-chart.png)
+
+![The Clean window: actions on the selected column and the steps that make one SQL query](docs/screenshots/clean.png)
 
 ![A Python file in the editor: tree-sitter highlighting, line numbers and the current line](docs/screenshots/python-editor.png)
 

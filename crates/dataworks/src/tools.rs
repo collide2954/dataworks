@@ -26,12 +26,13 @@ pub(crate) enum Tool {
     Problems,
     Terminal,
     Inspector,
+    Clean,
     Notifications,
 }
 
 impl Tool {
     /// Every tool window, in stripe order.
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Project,
         Self::Database,
         Self::Packages,
@@ -41,6 +42,7 @@ impl Tool {
         Self::Problems,
         Self::Terminal,
         Self::Inspector,
+        Self::Clean,
         Self::Notifications,
     ];
 
@@ -51,7 +53,7 @@ impl Tool {
             Self::Console | Self::Results | Self::Run | Self::Problems | Self::Terminal => {
                 Side::Bottom
             }
-            Self::Inspector | Self::Notifications => Side::Right,
+            Self::Inspector | Self::Clean | Self::Notifications => Side::Right,
         }
     }
 
@@ -67,6 +69,7 @@ impl Tool {
             Self::Problems => "problems",
             Self::Terminal => "terminal",
             Self::Inspector => "inspector",
+            Self::Clean => "clean",
             Self::Notifications => "notifications",
         }
     }
@@ -88,6 +91,7 @@ impl Tool {
             Self::Problems => "Problems",
             Self::Terminal => "Terminal",
             Self::Inspector => "Column Inspector",
+            Self::Clean => "Clean",
             Self::Notifications => "Notifications",
         }
     }
@@ -104,6 +108,7 @@ impl Tool {
             Self::Problems => Icon::AlertTriangle,
             Self::Terminal => Icon::Terminal,
             Self::Inspector => Icon::ChartColumn,
+            Self::Clean => Icon::BrushCleaning,
             Self::Notifications => Icon::Bell,
         }
     }
@@ -195,7 +200,7 @@ mod tests {
         let on = |side| Tool::ALL.iter().filter(|t| t.side() == side).count();
         assert_eq!(on(Side::Left), 3, "left stripe");
         assert_eq!(on(Side::Bottom), 5, "bottom group");
-        assert_eq!(on(Side::Right), 2, "right stripe");
+        assert_eq!(on(Side::Right), 3, "right stripe");
     }
 
     #[test]

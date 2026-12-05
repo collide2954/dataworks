@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Per-project state in `.dataworks/workspace.toml`: island sizes, which
-//! tool windows are open, and the open editor tabs. The folder is
-//! git-ignored, like `.idea`, and safe to delete.
+//! tool windows are open, the open editor tabs and each file's cleaning
+//! steps. The folder is git-ignored, like `.idea`, and safe to delete.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use dataworks_sql::recipe::{Step, Type};
+
+use crate::settings::quoted;
 use crate::tools::{Side, Tool, ToolWindows};
 
 /// The state file inside `.dataworks/`.
@@ -111,7 +115,13 @@ pub(crate) struct ProjectState {
     pub tabs: Vec<PathBuf>,
     /// Which of `tabs` is active.
     pub active: Option<usize>,
+    /// Cleaning steps by file (relative to the project folder where
+    /// possible), each on or off, sorted by file.
+    pub cleaning: Cleaning,
 }
+
+/// Cleaning steps by file, each on or off.
+pub(crate) type Cleaning = Vec<(PathBuf, Vec<(Step, bool)>)>;
 
 impl ProjectState {
     /// Reads the state saved in `dir` (a `.dataworks` folder). A missing file
@@ -171,6 +181,23 @@ impl ProjectState {
                 .and_then(|i| usize::try_from(i).ok())
                 .filter(|i| *i < out.tabs.len());
         }
+        out.cleaning = table
+            .get("cleaning")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_table)
+            .filter_map(|t| {
+                let file = t.get("file")?.as_str()?;
+                let steps: Vec<(Step, bool)> = t
+                    .get("steps")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(|s| parse_step(s.as_table()?))
+                    .collect();
+                (!steps.is_empty()).then(|| (PathBuf::from(file), steps))
+            })
+            .collect();
         Ok(out)
     }
 
@@ -180,16 +207,26 @@ impl ProjectState {
         let mut tabs = String::new();
         for p in &self.tabs {
             tabs.push_str("    ");
-            tabs.push_str(&crate::settings::quoted(
-                &p.to_string_lossy().replace('\\', "/"),
-            ));
+            tabs.push_str(&quoted(&p.to_string_lossy().replace('\\', "/")));
             tabs.push_str(",\n");
         }
         let active = self
             .active
             .map_or_else(String::new, |i| format!("active = {i}\n"));
-        format!(
-            "# DataWorks project state: window layout. Safe to delete.\n\
+        let mut cleaning = String::new();
+        for (file, steps) in &self.cleaning {
+            cleaning.push_str("\n[[cleaning]]\nfile = ");
+            cleaning.push_str(&quoted(&file.to_string_lossy().replace('\\', "/")));
+            cleaning.push_str("\nsteps = [\n");
+            for (step, on) in steps {
+                cleaning.push_str("    ");
+                cleaning.push_str(&step_toml(step, *on));
+                cleaning.push_str(",\n");
+            }
+            cleaning.push_str("]\n");
+        }
+        let text = format!(
+            "# DataWorks project state: window layout and cleaning steps. Safe to delete.\n\
              \n\
              [layout]\n\
              left = {:.0}\n\
@@ -210,7 +247,8 @@ impl ProjectState {
             tool(self.tools.left),
             tool(self.tools.bottom),
             tool(self.tools.right),
-        )
+        );
+        text + &cleaning
     }
 
     /// Writes the state into `dir` (a `.dataworks` folder), creating it.
@@ -229,6 +267,112 @@ pub(crate) fn ensure_dir(dir: &Path) -> Result<(), String> {
         fs::write(&ignore, "*\n").map_err(|e| format!("{}: {e}", ignore.display()))?;
     }
     Ok(())
+}
+
+/// `step` as an inline TOML table, e.g.
+/// `{ do = "rename", column = "a", to = "b" }`; `on = false` if it is off.
+fn step_toml(step: &Step, on: bool) -> String {
+    let mut fields: Vec<(&str, String)> = Vec::new();
+    let kind = match step {
+        Step::Rename { column, to } => {
+            fields.extend([("column", quoted(column)), ("to", quoted(to))]);
+            "rename"
+        }
+        Step::Remove { column } => {
+            fields.push(("column", quoted(column)));
+            "remove"
+        }
+        Step::Convert { column, to } => {
+            fields.extend([("column", quoted(column)), ("to", quoted(to.sql()))]);
+            "convert"
+        }
+        Step::Fill { column, value } => {
+            fields.extend([("column", quoted(column)), ("value", quoted(value))]);
+            "fill"
+        }
+        Step::Trim { column } => {
+            fields.push(("column", quoted(column)));
+            "trim"
+        }
+        Step::Replace { column, find, with } => {
+            fields.extend([
+                ("column", quoted(column)),
+                ("find", quoted(find)),
+                ("with", quoted(with)),
+            ]);
+            "replace"
+        }
+        Step::Split {
+            column,
+            separator,
+            parts,
+        } => {
+            fields.extend([
+                ("column", quoted(column)),
+                ("separator", quoted(separator)),
+                ("parts", parts.to_string()),
+            ]);
+            "split"
+        }
+        Step::RemoveEmpty { column } => {
+            fields.push(("column", quoted(column)));
+            "remove_empty"
+        }
+        Step::RemoveDuplicates => "remove_duplicates",
+    };
+    let mut out = format!("{{ do = \"{kind}\"");
+    for (k, v) in fields {
+        let _infallible = write!(out, ", {k} = {v}");
+    }
+    if !on {
+        out.push_str(", on = false");
+    }
+    out.push_str(" }");
+    out
+}
+
+/// A step written by [`step_toml`], and whether it is on.
+fn parse_step(t: &toml::Table) -> Option<(Step, bool)> {
+    let text = |k: &str| t.get(k).and_then(toml::Value::as_str).map(str::to_owned);
+    let column = text("column");
+    let step = match t.get("do")?.as_str()? {
+        "rename" => Step::Rename {
+            column: column?,
+            to: text("to")?,
+        },
+        "remove" => Step::Remove { column: column? },
+        "convert" => {
+            let to = text("to")?;
+            Step::Convert {
+                column: column?,
+                to: Type::ALL.into_iter().find(|ty| ty.sql() == to)?,
+            }
+        }
+        "fill" => Step::Fill {
+            column: column?,
+            value: text("value")?,
+        },
+        "trim" => Step::Trim { column: column? },
+        "replace" => Step::Replace {
+            column: column?,
+            find: text("find")?,
+            with: text("with")?,
+        },
+        "split" => Step::Split {
+            column: column?,
+            separator: text("separator")?,
+            parts: t
+                .get("parts")?
+                .as_integer()
+                .and_then(|n| u8::try_from(n).ok())
+                .filter(|n| *n >= 1)?,
+        },
+        "remove_empty" => Step::RemoveEmpty { column: column? },
+        "remove_duplicates" => Step::RemoveDuplicates,
+        _ => return None,
+    };
+    let on = t.get("on").and_then(toml::Value::as_bool).unwrap_or(true);
+    Some((step, on))
 }
 
 const fn side_key(side: Side) -> &'static str {
@@ -268,6 +412,57 @@ mod tests {
         assert_eq!(saved.fit((10.0, 10.0), all).left, 0.0, "never negative");
     }
 
+    /// Every kind of step, for round trips.
+    fn sample_cleaning() -> Cleaning {
+        let c = |s: &str| s.to_owned();
+        vec![(
+            "data/trips.parquet".into(),
+            vec![
+                (
+                    Step::Rename {
+                        column: c("a \"b\""),
+                        to: c("b"),
+                    },
+                    true,
+                ),
+                (Step::Remove { column: c("x") }, false),
+                (
+                    Step::Convert {
+                        column: c("d"),
+                        to: Type::Date,
+                    },
+                    true,
+                ),
+                (
+                    Step::Fill {
+                        column: c("f"),
+                        value: c("0"),
+                    },
+                    true,
+                ),
+                (Step::Trim { column: c("t") }, true),
+                (
+                    Step::Replace {
+                        column: c("t"),
+                        find: c("\\"),
+                        with: c("/"),
+                    },
+                    true,
+                ),
+                (
+                    Step::Split {
+                        column: c("s"),
+                        separator: c(";"),
+                        parts: 3,
+                    },
+                    true,
+                ),
+                (Step::RemoveEmpty { column: c("e") }, true),
+                (Step::RemoveDuplicates, true),
+            ],
+        )]
+    }
+
     #[test]
     fn round_trips() {
         let d = tempfile::tempdir().unwrap();
@@ -287,6 +482,7 @@ mod tests {
             ".dataworks/consoles/console.sql".into(),
         ];
         state.active = Some(1);
+        state.cleaning = sample_cleaning();
         state.save(&dir).unwrap();
         assert_eq!(
             ProjectState::load(&dir),
@@ -309,6 +505,33 @@ mod tests {
         assert!(text.contains("left = 333\n"), "whole pixels: {text}");
         assert!(text.contains("bottom = \"results\""), "tool ids");
         assert!(text.contains("left = \"none\""), "hidden tools");
+        assert!(
+            text.contains("    { do = \"remove\", column = \"x\", on = false },\n"),
+            "one step per line: {text}"
+        );
+    }
+
+    #[test]
+    fn skips_steps_it_cannot_read() {
+        let s = ProjectState::parse(
+            "[[cleaning]]\nfile = \"a.csv\"\nsteps = [\n\
+             { do = \"explode\" },\n\
+             { do = \"convert\", column = \"c\", to = \"BLOB\" },\n\
+             { do = \"split\", column = \"c\", separator = \",\", parts = 0 },\n\
+             { do = \"trim\" },\n\
+             { do = \"trim\", column = \"c\" },\n]\n\
+             [[cleaning]]\nfile = \"b.csv\"\nsteps = [{ do = \"nope\" }]\n\
+             [[cleaning]]\nsteps = []\n",
+        )
+        .unwrap();
+        assert_eq!(
+            s.cleaning,
+            vec![(
+                "a.csv".into(),
+                vec![(Step::Trim { column: "c".into() }, true)]
+            )],
+            "only the readable step, and no empty files"
+        );
     }
 
     #[test]

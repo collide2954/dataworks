@@ -12,8 +12,8 @@ use iced::widget::{
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::{
-    El, INSET, TextSize, count, editor, empty_state, fitted, hline, icon_button, inspector, label,
-    thousands, tip,
+    El, INSET, TextSize, clean, count, editor, empty_state, fitted, hline, icon_button, inspector,
+    label, thousands, tip,
 };
 use crate::app::{
     App, EnvEvent, EnvJob, ExportEvent, Level, Message, Run, RunEvent, RunStatus, TabContent,
@@ -51,6 +51,7 @@ pub(super) fn right_stripe(app: &App) -> El<'_> {
     stripe(
         column![
             stripe_button(app, Tool::Inspector),
+            stripe_button(app, Tool::Clean),
             stripe_button(app, Tool::Notifications),
         ]
         .spacing(4),
@@ -147,6 +148,7 @@ pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
         Tool::Problems => problems(app),
         Tool::Terminal => empty_state(t, "There is no built-in terminal yet"),
         Tool::Inspector => inspector::inspector(app),
+        Tool::Clean => clean::clean(app),
         Tool::Notifications => notifications(app),
     };
     let mut header = row![label(tool.title(), TextSize::Body, t.text).font(fonts::UI_SEMIBOLD)]

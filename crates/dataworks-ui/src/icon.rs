@@ -67,6 +67,18 @@ pub enum Icon {
     CornerDownLeft,
     FolderTree,
     CircleX,
+    BrushCleaning,
+    Pencil,
+    Trash,
+    PaintBucket,
+    Scissors,
+    Replace,
+    Split,
+    FilterX,
+    CopyX,
+    Copy,
+    Eye,
+    EyeOff,
 }
 
 impl Icon {
@@ -91,7 +103,8 @@ impl Icon {
             Self::Close => '\u{e1b2}',
             Self::Minimize => '\u{e11c}',
             Self::Maximize => '\u{e167}',
-            Self::Restore => '\u{e09e}',
+            // Two overlapping squares: a window's Restore button, and Copy.
+            Self::Restore | Self::Copy => '\u{e09e}',
             Self::PanelLeft => '\u{e12a}',
             Self::PanelBottom => '\u{e42c}',
             Self::Sparkles => '\u{e412}',
@@ -131,6 +144,17 @@ impl Icon {
             Self::CornerDownLeft => '\u{e0a1}',
             Self::FolderTree => '\u{e33c}',
             Self::CircleX => '\u{e084}',
+            Self::BrushCleaning => '\u{e666}',
+            Self::Pencil => '\u{e1f9}',
+            Self::Trash => '\u{e18e}',
+            Self::PaintBucket => '\u{e2e6}',
+            Self::Scissors => '\u{e14e}',
+            Self::Replace => '\u{e3db}',
+            Self::Split => '\u{e440}',
+            Self::FilterX => '\u{e3b5}',
+            Self::CopyX => '\u{e3ff}',
+            Self::Eye => '\u{e0ba}',
+            Self::EyeOff => '\u{e0bb}',
         }
     }
 

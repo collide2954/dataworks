@@ -444,7 +444,8 @@ impl App {
                 match self.sql.run_when_ready.take() {
                     Some((id, whole)) if self.sql.is_ready() => self.run_console(id, whole),
                     _ => {
-                        let filter = self.filter_when_ready();
+                        let filter =
+                            Task::batch([self.filter_when_ready(), self.clean_when_ready()]);
                         Task::batch([filter, self.maybe_capture()])
                     }
                 }
@@ -524,14 +525,22 @@ impl App {
 
     /// Opens a new SQL console tab.
     pub(super) fn new_console(&mut self) -> Task<Message> {
+        let starter = self.sql.views.first().map_or_else(String::new, |v| {
+            format!("SELECT *\nFROM {}\nLIMIT 100;\n", v.name)
+        });
+        self.named_console("console", &starter)
+    }
+
+    /// Opens a new SQL console tab named after `base` and holding `text`.
+    fn named_console(&mut self, base: &str, text: &str) -> Task<Message> {
         // Consoles are files in .dataworks/consoles/: take the first free name.
         let dir = self.state_dir.join(CONSOLES);
         let free = (1..=1_000)
             .map(|n| {
                 if n == 1 {
-                    "console".to_owned()
+                    base.to_owned()
                 } else {
-                    format!("console {n}")
+                    format!("{base} {n}")
                 }
             })
             .map(|title| (dir.join(format!("{title}.sql")), title))
@@ -543,10 +552,7 @@ impl App {
             );
             return Task::none();
         };
-        let starter = self.sql.views.first().map_or_else(String::new, |v| {
-            format!("SELECT *\nFROM {}\nLIMIT 100;\n", v.name)
-        });
-        let id = self.push_console(path, Console::new(&starter));
+        let id = self.push_console(path, Console::new(text));
         iced::widget::operation::focus(console_editor_id(id))
     }
 
@@ -570,17 +576,21 @@ impl App {
 
     /// Opens a console holding `sql`, run as soon as the engine is ready.
     pub(super) fn console_with(&mut self, sql: &str) -> Task<Message> {
-        let focus = self.new_console();
-        let Some(id) = self.active else {
+        self.run_in_console("console", sql)
+    }
+
+    /// Opens a console named after `base` holding `sql`, run as soon as
+    /// the engine is ready.
+    pub(super) fn run_in_console(&mut self, base: &str, sql: &str) -> Task<Message> {
+        let before = self.active;
+        let focus = self.named_console(base, sql);
+        let Some(id) = self.active.filter(|id| Some(*id) != before) else {
             return focus;
         };
-        if let Some(c) = self.console_mut(id) {
-            *c = Console::new(sql);
-            if self.sql.is_ready() {
-                return Task::batch([focus, self.run_console(id, true)]);
-            }
-            self.sql.run_when_ready = Some((id, true));
+        if self.sql.is_ready() {
+            return Task::batch([focus, self.run_console(id, true)]);
         }
+        self.sql.run_when_ready = Some((id, true));
         focus
     }
 

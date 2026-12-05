@@ -10,6 +10,7 @@
 //!   editor's highlighting.
 //! * [`names`]: view names for files, and SQL quoting.
 //! * [`complete`]: context-aware completion of tables, columns and keywords.
+//! * [`recipe`]: cleaning steps compiled to one readable query.
 //!
 //! All engine calls block; callers run them off the UI thread.
 #![forbid(unsafe_code)]
@@ -18,6 +19,7 @@ pub mod complete;
 mod engine;
 pub mod lex;
 pub mod names;
+pub mod recipe;
 
 use std::path::{Path, PathBuf};
 

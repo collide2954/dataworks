@@ -50,7 +50,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 39] = [
+    pub(crate) const ALL: [Self; 40] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -76,6 +76,7 @@ impl Command {
         Self::Tool(Tool::Problems),
         Self::Tool(Tool::Terminal),
         Self::Tool(Tool::Inspector),
+        Self::Tool(Tool::Clean),
         Self::Tool(Tool::Notifications),
         Self::HideAllTools,
         Self::SaveAll,
@@ -121,6 +122,7 @@ impl Command {
                 Tool::Problems => "Problems Tool Window",
                 Tool::Terminal => "Terminal Tool Window",
                 Tool::Inspector => "Column Inspector Tool Window",
+                Tool::Clean => "Clean Tool Window",
                 Tool::Notifications => "Notifications Tool Window",
             },
             Self::HideAllTools => "Hide All Tool Windows",

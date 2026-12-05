@@ -13,6 +13,7 @@ use duckdb::Connection;
 use crate::complete::{ColumnInfo, TableInfo};
 use crate::lex;
 use crate::names::{identifier, quote_identifier, quote_string};
+use crate::recipe::{self, Step};
 use crate::{Result, SqlError};
 
 /// Statements that produce rows, by first word.
@@ -277,7 +278,26 @@ impl Engine {
     ///
     /// Fails if the file cannot be read or DuckDB rejects the clauses.
     pub fn filter(&mut self, path: &Path, condition: &str, order: &str) -> Result<Run> {
-        let source = self.reader(path)?;
+        self.clean(path, &[], condition, order)
+    }
+
+    /// Rows of the file at `path` after cleaning `steps`, then filtered by
+    /// `condition` and sorted by `order` as in [`Engine::filter`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read or DuckDB rejects a step or clause.
+    pub fn clean(
+        &mut self,
+        path: &Path,
+        steps: &[Step],
+        condition: &str,
+        order: &str,
+    ) -> Result<Run> {
+        let mut source = self.reader(path)?;
+        if !steps.is_empty() {
+            source = format!("(\n{}\n) AS cleaned", recipe::compile(&source, steps));
+        }
         self.run(&filtered(&source, condition, order))
     }
 
@@ -642,6 +662,105 @@ mod tests {
             filtered("t", "a = 1;", ""),
             "SELECT * FROM t WHERE a = 1",
             "trailing semicolon dropped"
+        );
+    }
+
+    #[test]
+    fn cleans_files_with_every_step() {
+        use crate::recipe::Type;
+        let mut fx = Fixture::new();
+        let csv = fx.file(
+            "people.csv",
+            "id,name,score,tags,note\n1, Ann ,7,a;b,x\n2,Bo,,c,y\n2,Bo,,c,y\n3,Cy,9,d;e;f,\n",
+        );
+        let c = |s: &str| s.to_owned();
+        let steps = [
+            Step::RemoveDuplicates,
+            Step::Trim { column: c("name") },
+            Step::Replace {
+                column: c("name"),
+                find: c("Cy"),
+                with: c("Cyd"),
+            },
+            Step::Fill {
+                column: c("score"),
+                value: c("0"),
+            },
+            Step::Convert {
+                column: c("score"),
+                to: Type::Decimal,
+            },
+            Step::Split {
+                column: c("tags"),
+                separator: c(";"),
+                parts: 2,
+            },
+            Step::RemoveEmpty { column: c("note") },
+            Step::Remove { column: c("tags") },
+            Step::Rename {
+                column: c("id"),
+                to: c("person"),
+            },
+        ];
+        let run = fx.engine.clean(&csv, &steps, "", "person").unwrap();
+        let Outcome::Rows { path, rows } = run.outcome else {
+            panic!("rows expected");
+        };
+        assert_eq!(rows, 2, "a duplicate and an empty note removed");
+        let ds = Dataset::open(path).unwrap();
+        let names: Vec<&str> = ds.columns().iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["person", "name", "score", "note", "tags_1", "tags_2"],
+            "renamed in place, split pieces last"
+        );
+        assert_eq!(
+            ds.columns()[2].kind,
+            dataworks_data::ColumnKind::Float,
+            "converted"
+        );
+        let page = ds.page(0, 2).unwrap();
+        let row =
+            |i: usize| -> Vec<Option<&str>> { page.rows[i].iter().map(Option::as_deref).collect() };
+        assert_eq!(
+            row(0),
+            [
+                Some("1"),
+                Some("Ann"),
+                Some("7"),
+                Some("x"),
+                Some("a"),
+                Some("b")
+            ],
+            "trimmed, converted, split"
+        );
+        assert_eq!(
+            row(1),
+            [Some("2"), Some("Bo"), Some("0"), Some("y"), Some("c"), None],
+            "filled; a missing piece is empty"
+        );
+    }
+
+    #[test]
+    fn cleaning_failures() {
+        use crate::recipe::Type;
+        let mut fx = Fixture::new();
+        let csv = fx.file("people.csv", "id,name\n1,Ann\n2,Bo\n");
+        let c = |s: &str| s.to_owned();
+        // Values that do not convert become empty instead of failing.
+        let dates = [Step::Convert {
+            column: c("name"),
+            to: Type::Date,
+        }];
+        let run = fx.engine.clean(&csv, &dates, "name IS NULL", "").unwrap();
+        assert!(
+            matches!(run.outcome, Outcome::Rows { rows: 2, .. }),
+            "all empty"
+        );
+        let bad = [Step::Trim { column: c("nope") }];
+        assert!(
+            fx.engine.clean(&csv, &bad, "", "").is_err(),
+            "unknown column"
         );
     }
 

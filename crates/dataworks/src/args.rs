@@ -78,7 +78,8 @@ OPTIONS:
         --line <N>           Select line N of the first FILE
         --task <NAME>        Run the pixi task NAME
         --tool <NAME>        Open a tool window: project | database | packages | console |
-                             results | problems | terminal | inspector | notifications
+                             results | run | problems | terminal | inspector | clean |
+                             notifications
         --size <WxH>         Start with a window of W by H pixels, e.g. 900x560
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
