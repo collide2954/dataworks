@@ -178,6 +178,32 @@ impl Tokens {
         }
     }
 
+    /// These tokens with every color's opacity scaled by `opacity` (`0..=1`):
+    /// fading a whole surface in or out without touching its widgets.
+    #[must_use]
+    pub fn faded(self, opacity: f32) -> Self {
+        let o = opacity.clamp(0.0, 1.0);
+        let f = |c: Color| Color { a: c.a * o, ..c };
+        Self {
+            appearance: self.appearance,
+            bg_canvas: f(self.bg_canvas),
+            bg_base: f(self.bg_base),
+            bg_panel: f(self.bg_panel),
+            bg_raised: f(self.bg_raised),
+            bg_hover: f(self.bg_hover),
+            bg_stripe: f(self.bg_stripe),
+            border: f(self.border),
+            text: f(self.text),
+            text_dim: f(self.text_dim),
+            text_faint: f(self.text_faint),
+            accent: f(self.accent),
+            accent_soft: f(self.accent_soft),
+            success: f(self.success),
+            warning: f(self.warning),
+            danger: f(self.danger),
+        }
+    }
+
     /// An iced [`Theme`] derived from these tokens, so stock widgets match.
     #[must_use]
     pub fn iced_theme(&self) -> Theme {
@@ -284,6 +310,36 @@ mod tests {
             Tokens::for_appearance(Appearance::Dark),
             Tokens::DARK,
             "dark"
+        );
+    }
+
+    #[test]
+    fn fading_scales_every_alpha() {
+        let half = Tokens::DARK.faded(0.5);
+        for (name, full, faded) in [
+            ("canvas", Tokens::DARK.bg_canvas, half.bg_canvas),
+            ("base", Tokens::DARK.bg_base, half.bg_base),
+            ("panel", Tokens::DARK.bg_panel, half.bg_panel),
+            ("raised", Tokens::DARK.bg_raised, half.bg_raised),
+            ("hover", Tokens::DARK.bg_hover, half.bg_hover),
+            ("stripe", Tokens::DARK.bg_stripe, half.bg_stripe),
+            ("border", Tokens::DARK.border, half.border),
+            ("text", Tokens::DARK.text, half.text),
+            ("dim", Tokens::DARK.text_dim, half.text_dim),
+            ("faint", Tokens::DARK.text_faint, half.text_faint),
+            ("accent", Tokens::DARK.accent, half.accent),
+            ("soft", Tokens::DARK.accent_soft, half.accent_soft),
+            ("success", Tokens::DARK.success, half.success),
+            ("warning", Tokens::DARK.warning, half.warning),
+            ("danger", Tokens::DARK.danger, half.danger),
+        ] {
+            assert!((faded.a - full.a * 0.5).abs() < 1e-6, "{name} alpha halved");
+            assert!((faded.r - full.r).abs() < f32::EPSILON, "{name} hue kept");
+        }
+        assert_eq!(Tokens::LIGHT.faded(3.0), Tokens::LIGHT, "clamped to opaque");
+        assert!(
+            Tokens::DARK.faded(-1.0).text.a.abs() < f32::EPSILON,
+            "clamped to clear"
         );
     }
 

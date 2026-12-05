@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use dataworks_data::{ColumnProfile, Dataset, Format, Page};
 use dataworks_platform::{Chrome, Platform};
 use dataworks_ui::grid::{self, Layout, Metrics, View};
+use dataworks_ui::motion::{self, Tween};
 use dataworks_ui::titlebar;
 use dataworks_ui::{Appearance, Tokens};
 use iced::keyboard::key::Physical;
@@ -48,6 +49,10 @@ pub(crate) struct Table {
     pub selected: Option<usize>,
     pub profile: Option<ColumnProfile>,
     pub open_time: Duration,
+    /// Smooth wheel scrolling: the vertical offset, eased.
+    pub scroll: Tween,
+    /// Profile charts growing in (`0..=1`).
+    pub grow: Tween,
     pending_page: Option<u64>,
     viewport: Size,
 }
@@ -137,6 +142,10 @@ pub(crate) enum Message {
     SelectTab(TabId),
     CloseTab(TabId),
     Scrolled(View),
+    /// A mouse-wheel notch: scroll smoothly to this view.
+    Wheel(View),
+    /// An animation frame.
+    Frame(Instant),
     Resized(Size),
     PageLoaded(TabId, Result<Page, String>),
     SelectColumn(usize),
@@ -172,6 +181,12 @@ pub(crate) struct App {
     pub notifications: Vec<Notification>,
     pub expanded_tables: HashSet<PathBuf>,
     pub notice: Option<String>,
+    /// Whether transitions animate (off when capturing screenshots).
+    pub motion: bool,
+    /// The time views render at: the latest animation frame.
+    pub now: Instant,
+    /// Search Everywhere appearing (`0..=1`).
+    pub popup_fade: Tween,
     saved_tools: Option<ToolWindows>,
     double_shift: DoubleShift,
     started: Instant,
@@ -196,6 +211,7 @@ impl App {
                 relative: explorer.relative(n.path.parent().unwrap_or(&n.path)),
             })
             .collect();
+        let now = Instant::now();
         let mut app = Self {
             tokens: Tokens::for_appearance(args.appearance),
             chrome,
@@ -217,9 +233,12 @@ impl App {
             notifications: Vec::new(),
             expanded_tables: HashSet::new(),
             notice: None,
+            motion: args.screenshot.is_none(),
+            now,
+            popup_fade: Tween::settled(1.0, now),
             saved_tools: None,
             double_shift: DoubleShift::default(),
-            started: Instant::now(),
+            started: now,
             indexing: false,
             next_id: 0,
             pending_select: args.select_column,
@@ -406,6 +425,8 @@ impl App {
                 Task::none()
             }
             Message::Scrolled(view) => self.scrolled(view),
+            Message::Wheel(view) => self.wheel(view),
+            Message::Frame(now) => self.frame(now),
             Message::Resized(size) => {
                 let Some((_, table)) = self.active_table_mut() else {
                     return Task::none();
@@ -589,6 +610,17 @@ impl App {
     }
 
     fn open_popup(&mut self, scope: Scope) -> Task<Message> {
+        if self.popup.is_none() {
+            let now = self.tick();
+            self.popup_fade = Tween::settled(0.0, now);
+            ease(
+                &mut self.popup_fade,
+                1.0,
+                now,
+                motion::STANDARD,
+                self.motion,
+            );
+        }
         let popup = self.popup.get_or_insert_with(SearchPopup::default);
         popup.scope = scope;
         popup.selected = 0;
@@ -652,6 +684,7 @@ impl App {
         } else {
             None
         };
+        let now = self.now;
         let Some(tab) = self.tab_mut(id) else {
             return Task::none();
         };
@@ -682,6 +715,8 @@ impl App {
                     selected: None,
                     profile: None,
                     open_time: elapsed,
+                    scroll: Tween::settled(0.0, now),
+                    grow: Tween::settled(1.0, now),
                     pending_page: None,
                     viewport: Size::new(1200.0, 800.0),
                 };
@@ -708,6 +743,7 @@ impl App {
         col: usize,
         result: Result<ColumnProfile, String>,
     ) -> Task<Message> {
+        let (now, motion) = (self.tick(), self.motion);
         let mut line = None;
         if let Some(Tab {
             content: TabContent::Table(t),
@@ -725,6 +761,8 @@ impl App {
                         thousands(p.nulls)
                     );
                     t.profile = Some(p);
+                    t.grow = Tween::settled(0.0, now);
+                    ease(&mut t.grow, 1.0, now, motion::EMPHASIZED, motion);
                     (Level::Info, text)
                 }
                 Err(e) => (Level::Error, e),
@@ -752,8 +790,50 @@ impl App {
     fn scrolled(&mut self, view: View) -> Task<Message> {
         if let Some((_, t)) = self.active_table_mut() {
             t.view = view;
+            t.scroll.jump(view.y);
         }
         self.ensure_page()
+    }
+
+    /// Eases towards a wheel notch's destination; horizontal moves are
+    /// immediate.
+    fn wheel(&mut self, view: View) -> Task<Message> {
+        let (now, motion) = (self.tick(), self.motion);
+        if let Some((_, t)) = self.active_table_mut() {
+            t.view.x = view.x;
+            ease(&mut t.scroll, view.y, now, motion::FAST, motion);
+            t.view.y = t.scroll.value(now);
+        }
+        self.ensure_page()
+    }
+
+    /// Advances every animation to `now`.
+    fn frame(&mut self, now: Instant) -> Task<Message> {
+        self.now = now;
+        for tab in &mut self.tabs {
+            if let TabContent::Table(t) = &mut tab.content {
+                t.view.y = t.scroll.value(now);
+            }
+        }
+        self.ensure_page()
+    }
+
+    /// Whether any transition is still moving, so frames are needed.
+    pub(crate) fn is_animating(&self) -> bool {
+        self.motion
+            && (self.popup_fade.is_animating(self.now)
+                || self.tabs.iter().any(|tab| match &tab.content {
+                    TabContent::Table(t) => {
+                        t.scroll.is_animating(self.now) || t.grow.is_animating(self.now)
+                    }
+                    _ => false,
+                }))
+    }
+
+    /// Brings `now` up to date before starting a transition.
+    fn tick(&mut self) -> Instant {
+        self.now = self.now.max(Instant::now());
+        self.now
     }
 
     /// Fetches the page covering the viewport if it is not loaded yet.
@@ -907,6 +987,15 @@ fn load(path: &Path) -> Result<Opened, String> {
     Ok(Opened::Text(text.into()))
 }
 
+/// Moves `tween` to `to` over `duration`, or jumps there when motion is off.
+fn ease(tween: &mut Tween, to: f64, now: Instant, duration: Duration, motion: bool) {
+    if motion {
+        tween.go(to, now, duration);
+    } else {
+        tween.jump(to);
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -1054,6 +1143,92 @@ pub(crate) mod tests {
         assert!(table(&a).profile.is_none(), "profile reset while loading");
         let _task = a.update(Message::Profiled(id, 0, Err("boom".into())));
         assert_eq!(a.notice.as_deref(), Some("boom"), "profile errors surface");
+    }
+
+    #[test]
+    fn wheel_scrolls_smoothly_then_settles() {
+        let d = workspace();
+        let mut a = app(Args::default());
+        let id = open_now(&mut a, d.path().join("t.csv"));
+        assert!(a.motion, "motion on outside screenshot mode");
+        assert!(!a.is_animating(), "idle after opening");
+        let _task = a.update(Message::Wheel(View { y: 260.0, x: 12.0 }));
+        assert!(a.is_animating(), "wheel starts a transition");
+        assert!(
+            (table(&a).view.x - 12.0).abs() < 1e-6,
+            "horizontal is immediate"
+        );
+        assert!(table(&a).view.y < 260.0, "vertical eases");
+        assert!(
+            (table(&a).scroll.target() - 260.0).abs() < 1e-9,
+            "heading to the notch"
+        );
+        let start = a.now;
+        let _task = a.update(Message::Frame(start + motion::FAST / 2));
+        let mid = table(&a).view.y;
+        assert!(mid > 0.0 && mid < 260.0, "part way: {mid}");
+        let _task = a.update(Message::Frame(start + motion::FAST));
+        assert!((table(&a).view.y - 260.0).abs() < 1e-9, "lands exactly");
+        assert!(!a.is_animating(), "frames stop when settled");
+        let _task = a.update(Message::Scrolled(View { y: 52.0, x: 0.0 }));
+        assert!(
+            (table(&a).scroll.target() - 52.0).abs() < 1e-9,
+            "drags retarget instantly"
+        );
+        let _task = a.update(Message::Frame(a.now + motion::FAST));
+        assert!((table(&a).view.y - 52.0).abs() < 1e-9, "frames keep drags");
+        let profile = table(&a).dataset.profile(1).unwrap();
+        let _task = a.update(Message::SelectColumn(1));
+        let _task = a.update(Message::Profiled(id, 1, Ok(profile)));
+        assert!(a.is_animating(), "charts grow in");
+        assert!(table(&a).grow.value(a.now) < 1.0, "starts small");
+        let _task = a.update(Message::Frame(a.now + motion::EMPHASIZED));
+        assert!(
+            (table(&a).grow.value(a.now) - 1.0).abs() < 1e-9,
+            "full size"
+        );
+        assert!(!a.is_animating(), "settled");
+    }
+
+    #[test]
+    fn popup_fades_in_once() {
+        let mut a = app(Args::default());
+        let _task = a.update(Message::Command(Command::SearchEverywhere));
+        assert!(a.popup_fade.value(a.now) < 1.0, "starts transparent");
+        assert!(a.is_animating(), "fading");
+        let _task = a.update(Message::Frame(a.now + motion::STANDARD));
+        assert!(
+            (a.popup_fade.value(a.now) - 1.0).abs() < 1e-9,
+            "fully shown"
+        );
+        let _task = a.update(Message::Command(Command::GoToFile));
+        assert!(!a.is_animating(), "switching scope does not re-fade");
+    }
+
+    #[test]
+    fn screenshots_disable_motion() {
+        let d = workspace();
+        let mut a = app(Args {
+            screenshot: Some(d.path().join("shot.png")),
+            ..Args::default()
+        });
+        assert!(!a.motion, "no motion while capturing");
+        let id = open_now(&mut a, d.path().join("t.csv"));
+        let _task = a.update(Message::Wheel(View { y: 130.0, x: 0.0 }));
+        assert!((table(&a).view.y - 130.0).abs() < 1e-9, "wheel jumps");
+        let _task = a.update(Message::Command(Command::SearchEverywhere));
+        assert!(
+            (a.popup_fade.value(a.now) - 1.0).abs() < 1e-9,
+            "popup appears"
+        );
+        let profile = table(&a).dataset.profile(0).unwrap();
+        let _task = a.update(Message::SelectColumn(0));
+        let _task = a.update(Message::Profiled(id, 0, Ok(profile)));
+        assert!(
+            (table(&a).grow.value(a.now) - 1.0).abs() < 1e-9,
+            "charts full"
+        );
+        assert!(!a.is_animating(), "never animating");
     }
 
     #[test]

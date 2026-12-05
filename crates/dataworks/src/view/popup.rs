@@ -20,12 +20,19 @@ const TAB_PAD: f32 = 8.0;
 /// Gap between the card edge and a result's highlight; result text still
 /// starts on the shared [`INSET`] line.
 const ROW_MARGIN: f32 = 6.0;
+/// Distance from the window top to the popup.
+const TOP: f32 = 84.0;
+/// How far the popup drifts down while appearing.
+const SETTLE: f32 = 8.0;
 
 pub(super) fn search_everywhere(app: &App) -> El<'_> {
-    let t = app.tokens;
     let Some(popup) = &app.popup else {
         return Space::new().into();
     };
+    // Appears with a short fade and a small downward settle.
+    #[allow(clippy::cast_possible_truncation, reason = "0..=1")]
+    let shown = app.popup_fade.value(app.now) as f32;
+    let t = app.tokens.faded(shown);
     let hits = app.search_hits();
     let tabs = Scope::ALL
         .into_iter()
@@ -48,7 +55,7 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
             .padding(28)
             .into()
     } else {
-        scrollable(results(app, &hits, popup.selected, popup.scope))
+        scrollable(results(app, t, &hits, popup.selected, popup.scope))
             .height(Length::Shrink)
             .into()
     };
@@ -76,7 +83,7 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
             radius: 12.0.into(),
         },
         shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45 * shown),
             offset: Vector::new(0.0, 12.0),
             blur_radius: 40.0,
         },
@@ -90,7 +97,7 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
         container(opaque(card))
             .center_x(Length::Fill)
             .padding(Padding {
-                top: 84.0,
+                top: TOP - SETTLE * (1.0 - shown),
                 ..Padding::ZERO
             }),
     ]
@@ -155,8 +162,7 @@ fn scope_tab<'a>(t: Tokens, scope: Scope, active: bool) -> El<'a> {
     .into()
 }
 
-fn results<'a>(app: &'a App, hits: &[Hit], selected: usize, scope: Scope) -> El<'a> {
-    let t = app.tokens;
+fn results<'a>(app: &'a App, t: Tokens, hits: &[Hit], selected: usize, scope: Scope) -> El<'a> {
     let mut col = column![].spacing(1).padding([6.0, ROW_MARGIN]);
     let mut section = None;
     for (i, hit) in hits.iter().enumerate() {
@@ -172,13 +178,12 @@ fn results<'a>(app: &'a App, hits: &[Hit], selected: usize, scope: Scope) -> El<
                     }),
             );
         }
-        col = col.push(result_row(app, hit, i, i == selected));
+        col = col.push(result_row(app, t, hit, i, i == selected));
     }
     col.into()
 }
 
-fn result_row<'a>(app: &'a App, hit: &Hit, index: usize, selected: bool) -> El<'a> {
-    let t = app.tokens;
+fn result_row<'a>(app: &'a App, t: Tokens, hit: &Hit, index: usize, selected: bool) -> El<'a> {
     let (icon, color, trailing) = match &hit.target {
         Target::File(path) => {
             let format = Format::from_path(path);

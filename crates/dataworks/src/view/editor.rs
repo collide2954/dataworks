@@ -81,6 +81,8 @@ fn table_view<'a>(app: &'a App, table: &'a Table) -> El<'a> {
     .view(table.view)
     .selected(table.selected)
     .on_scroll(Message::Scrolled)
+    .on_wheel(Message::Wheel)
+    .scroll_target(Some(table.scroll.target()))
     .on_select(Message::SelectColumn)
     .rounded_bottom(style::RADIUS_ISLAND, t.bg_canvas)
     .into_element();

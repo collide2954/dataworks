@@ -13,6 +13,7 @@ pub struct Histogram {
     counts: Vec<u64>,
     color: Color,
     baseline: Color,
+    growth: f32,
 }
 
 impl Histogram {
@@ -23,7 +24,15 @@ impl Histogram {
             counts,
             color,
             baseline,
+            growth: 1.0,
         }
+    }
+
+    /// Scales bar heights by `growth` (`0..=1`), for the grow-in animation.
+    #[must_use]
+    pub const fn growth(mut self, growth: f32) -> Self {
+        self.growth = growth.clamp(0.0, 1.0);
+        self
     }
 
     /// Bar rectangles `(x, y, w, h)` for a canvas of `size`.
@@ -43,7 +52,7 @@ impl Histogram {
             .enumerate()
             .filter(|(_, c)| **c > 0)
             .map(|(i, c)| {
-                let h = (*c as f32 / max as f32 * usable).max(1.5);
+                let h = (*c as f32 / max as f32 * usable).max(1.5) * self.growth;
                 Rectangle::new(
                     Point::new(i as f32 * slot + gap / 2.0, usable - h),
                     Size::new((slot - gap).max(1.0), h),
@@ -117,6 +126,19 @@ mod tests {
                 .bars(Size::new(1.0, 1.0))
                 .is_empty(),
             "all zero"
+        );
+        let half = h.clone().growth(0.5).bars(Size::new(100.0, 41.0));
+        assert!(
+            (half[1].height - 20.0).abs() < 1e-4,
+            "growth scales heights"
+        );
+        assert!(
+            (half[1].y + half[1].height - 40.0).abs() < 1e-4,
+            "growing bars stay on the baseline"
+        );
+        assert!(
+            (h.clone().growth(7.0).bars(Size::new(100.0, 41.0))[1].height - 40.0).abs() < 1e-4,
+            "growth clamped"
         );
         let _element: Element<'_, ()> = h.into_element(40.0);
     }

@@ -27,6 +27,7 @@ use iced_test::simulator::Simulator;
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
     Scrolled(View),
+    Wheel(View),
     Selected(usize),
     Bar(Action),
 }
@@ -154,6 +155,40 @@ fn grid_scrolls_selects_and_drags() {
     );
     let last = scrolls.last().unwrap();
     assert!(last.y > 250_000.0, "thumb drag reaches the end: {last:?}");
+}
+
+#[test]
+fn grid_wheel_notches_accumulate_smoothly() {
+    let fx = GridFixture::new(10_000, 100);
+    let grid = DataGrid::new(
+        fx.ds.columns(),
+        &fx.widths,
+        fx.ds.row_count(),
+        &fx.page,
+        Tokens::DARK,
+    )
+    .on_scroll(Msg::Scrolled)
+    .on_wheel(Msg::Wheel)
+    // A previous notch is still easing towards 3 rows down.
+    .scroll_target(Some(78.0))
+    .into_element();
+    let mut ui = sim(Size::new(240.0, 400.0), grid);
+    ui.point_at(Point::new(150.0, 200.0));
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
+    })]);
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Pixels { x: 0.0, y: -10.0 },
+    })]);
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert_eq!(
+        msgs,
+        [
+            Msg::Wheel(View { y: 156.0, x: 0.0 }),
+            Msg::Scrolled(View { y: 10.0, x: 0.0 }),
+        ],
+        "notches add to the target; touchpad pixels stay immediate"
+    );
 }
 
 #[test]

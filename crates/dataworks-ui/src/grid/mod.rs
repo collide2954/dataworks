@@ -36,6 +36,9 @@ pub struct DataGrid<'a, Message> {
     /// Rounded bottom corners `(radius, outside color)`, matching an island.
     corners: Option<(f32, Color)>,
     on_scroll: Option<Box<dyn Fn(View) -> Message + 'a>>,
+    on_wheel: Option<Box<dyn Fn(View) -> Message + 'a>>,
+    /// Where an in-flight smooth scroll is heading; wheel notches add to it.
+    scroll_target: Option<f64>,
     on_select: Option<Box<dyn Fn(usize) -> Message + 'a>>,
 }
 
@@ -61,6 +64,8 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
             metrics: Metrics::default(),
             corners: None,
             on_scroll: None,
+            on_wheel: None,
+            scroll_target: None,
             on_select: None,
         }
     }
@@ -91,6 +96,24 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
     #[must_use]
     pub fn on_scroll(mut self, f: impl Fn(View) -> Message + 'a) -> Self {
         self.on_scroll = Some(Box::new(f));
+        self
+    }
+
+    /// Message produced by mouse-wheel notches (not touchpad pixels or the
+    /// scrollbar), for callers that animate them smoothly. Receives the
+    /// clamped destination. Without it, notches go to [`Self::on_scroll`].
+    #[must_use]
+    pub fn on_wheel(mut self, f: impl Fn(View) -> Message + 'a) -> Self {
+        self.on_wheel = Some(Box::new(f));
+        self
+    }
+
+    /// The vertical destination of an in-flight smooth scroll, so quick
+    /// successive notches accumulate instead of restarting from the
+    /// on-screen position.
+    #[must_use]
+    pub const fn scroll_target(mut self, y: Option<f64>) -> Self {
+        self.scroll_target = y;
         self
     }
 
@@ -159,20 +182,36 @@ impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
         let local = cursor.position_in(bounds);
         match event {
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if local.is_some() => {
-                let (dx, dy) = match *delta {
+                let (dx, dy, notch) = match *delta {
                     ScrollDelta::Lines { x, y } => (
                         f64::from(x) * self.metrics.row_height * LINES_PER_NOTCH,
                         f64::from(y) * self.metrics.row_height * LINES_PER_NOTCH,
+                        true,
                     ),
-                    ScrollDelta::Pixels { x, y } => (f64::from(x), f64::from(y)),
+                    ScrollDelta::Pixels { x, y } => (f64::from(x), f64::from(y), false),
+                };
+                let smooth = notch && self.on_wheel.is_some();
+                let base = if smooth {
+                    self.scroll_target.unwrap_or(self.view.y)
+                } else {
+                    self.view.y
                 };
                 #[allow(clippy::cast_possible_truncation, reason = "pixel deltas are small")]
                 let next = layout.clamp(View {
-                    y: self.view.y - dy,
+                    y: base - dy,
                     x: self.view.x - dx as f32,
                 });
-                if next == self.view {
+                if next
+                    == (View {
+                        y: base,
+                        ..self.view
+                    })
+                {
                     None
+                } else if smooth {
+                    self.on_wheel
+                        .as_ref()
+                        .map(|f| Action::publish(f(next)).and_capture())
                 } else {
                     self.scrolled(next)
                 }

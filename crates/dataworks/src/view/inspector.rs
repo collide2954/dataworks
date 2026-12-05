@@ -13,7 +13,11 @@ use crate::app::{App, Table};
 pub(super) fn inspector(app: &App) -> El<'_> {
     let t = app.tokens;
     match app.active_table() {
-        Some(table) => table_inspector(t, table),
+        Some(table) => {
+            #[allow(clippy::cast_possible_truncation, reason = "0..=1")]
+            let growth = table.grow.value(app.now) as f32;
+            table_inspector(t, table, growth)
+        }
         None => empty_state(
             t,
             Icon::ChartColumn,
@@ -23,7 +27,8 @@ pub(super) fn inspector(app: &App) -> El<'_> {
     }
 }
 
-fn table_inspector<'a>(t: Tokens, table: &'a Table) -> El<'a> {
+/// `growth` (`0..=1`) scales every bar, so a fresh profile's charts grow in.
+fn table_inspector<'a>(t: Tokens, table: &'a Table, growth: f32) -> El<'a> {
     let body: El<'a> = match (
         table.selected.and_then(|i| table.dataset.columns().get(i)),
         &table.profile,
@@ -48,7 +53,7 @@ fn table_inspector<'a>(t: Tokens, table: &'a Table) -> El<'a> {
         ]
         .spacing(14)
         .into(),
-        (Some(c), Some(p)) => profile_view(t, p, &c.dtype),
+        (Some(c), Some(p)) => profile_view(t, p, &c.dtype, growth),
     };
     container(scrollable(container(body).padding(Padding {
         left: INSET,
@@ -77,12 +82,12 @@ fn section_title<'a>(t: Tokens, kind: ColumnKind, name: &'a str, dtype: &'a str)
     .into()
 }
 
-fn profile_view<'a>(t: Tokens, p: &'a ColumnProfile, dtype: &'a str) -> El<'a> {
+fn profile_view<'a>(t: Tokens, p: &'a ColumnProfile, dtype: &'a str, growth: f32) -> El<'a> {
     let completeness = 1.0 - p.null_fraction();
     let mut col = column![
         section_title(t, p.kind, &p.name, dtype),
         stat_cards(t, p),
-        meter(t, "Completeness", completeness, t.success),
+        meter(t, "Completeness", completeness, growth, t.success),
     ]
     .spacing(18);
     match &p.stats {
@@ -98,6 +103,7 @@ fn profile_view<'a>(t: Tokens, p: &'a ColumnProfile, dtype: &'a str) -> El<'a> {
                 column![
                     label("DISTRIBUTION", 10.5, t.text_faint).font(fonts::UI_SEMIBOLD),
                     Histogram::new(histogram.counts.clone(), t.kind_color(p.kind), t.border)
+                        .growth(growth)
                         .into_element(84.0),
                     row![
                         label(format_float(*min), 11.0, t.text_faint).font(fonts::MONO),
@@ -123,7 +129,7 @@ fn profile_view<'a>(t: Tokens, p: &'a ColumnProfile, dtype: &'a str) -> El<'a> {
             let bars = top.iter().map(|(v, n)| {
                 #[allow(clippy::cast_precision_loss, reason = "a ratio for display")]
                 let frac = *n as f32 / total as f32;
-                top_value(t, v, *n, frac, t.kind_color(p.kind))
+                top_value(t, v, *n, frac * growth, t.kind_color(p.kind))
             });
             col = col.push(
                 column![label("MOST FREQUENT", 10.5, t.text_faint).font(fonts::UI_SEMIBOLD)]
@@ -162,7 +168,13 @@ fn stat_cards<'a>(t: Tokens, p: &ColumnProfile) -> El<'a> {
     .into()
 }
 
-fn meter<'a>(t: Tokens, name: &'static str, fraction: f64, color: iced::Color) -> El<'a> {
+fn meter<'a>(
+    t: Tokens,
+    name: &'static str,
+    fraction: f64,
+    growth: f32,
+    color: iced::Color,
+) -> El<'a> {
     #[allow(clippy::cast_possible_truncation, reason = "a ratio for display")]
     let f = fraction.clamp(0.0, 1.0) as f32;
     column![
@@ -171,7 +183,7 @@ fn meter<'a>(t: Tokens, name: &'static str, fraction: f64, color: iced::Color) -
             Space::new().width(Length::Fill),
             label(format!("{:.1}%", f * 100.0), 12.0, t.text).font(fonts::MONO),
         ],
-        bar(t, f, color),
+        bar(t, f * growth, color),
     ]
     .spacing(6)
     .into()

@@ -22,7 +22,8 @@
   The grid is GPU-drawn and virtualized, and its scroll math is pixel-exact past 50M rows.
 - **Feels like a JetBrains IDE.** Islands layout, tool windows on both stripes,
   the JetBrains keymap, and **Search Everywhere** (press Shift twice) across files,
-  every dataset's columns, and actions.
+  every dataset's columns, and actions. Motion is short and subtle: popups fade
+  in, wheel scrolling glides, and profile charts grow into place.
 - **See your data immediately.** Click a column to profile it: completeness,
   distinct values, mean/median/std, a histogram, or the most frequent values.
 - **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace

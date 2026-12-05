@@ -68,10 +68,16 @@ fn main() -> ExitCode {
     }
 }
 
-fn subscription(_app: &App) -> Subscription<Message> {
+fn subscription(app: &App) -> Subscription<Message> {
+    let frames = if app.is_animating() {
+        window::frames().map(Message::Frame)
+    } else {
+        Subscription::none()
+    };
     Subscription::batch([
         window::resize_events().map(|(_, size)| Message::Resized(size)),
         iced::event::listen_with(key_event),
+        frames,
     ])
 }
 

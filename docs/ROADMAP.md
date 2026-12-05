@@ -9,7 +9,8 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Tool windows: Project, Database, Packages, Console, Problems, Terminal, Column Inspector, Notifications
 - [x] Search Everywhere (Double Shift) over files, every dataset's columns, and actions; JetBrains default keymap
 - [x] Idiomatic custom title bars: macOS traffic lights, Windows 11 captions, Linux CSD with GNOME button layout
-- [x] Virtualized GPU data grid (f64 scroll math, placeholder rows, scrollbar drag)
+- [x] Virtualized GPU data grid (f64 scroll math, placeholder rows, scrollbar drag, smooth wheel scrolling)
+- [x] Subtle motion: eased tweens (120–260 ms), frames only while animating, none in screenshot mode
 - [x] Polars engine: CSV, TSV, Parquet, Arrow IPC, JSON, NDJSON, Excel/ODS; lazy columnar scans
 - [x] Column inspector: completeness, distinct values, stats, histogram, top values
 - [x] DataWorks Engine Protocol v1: messages + sans-IO framing (property-tested)

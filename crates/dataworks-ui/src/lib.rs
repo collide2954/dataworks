@@ -8,12 +8,14 @@
 //! * [`titlebar`]: idiomatic custom window chrome per OS.
 //! * [`grid`]: a virtualized, GPU-drawn data grid for tables of any size.
 //! * [`chart`]: small, fast charts for the column inspector.
+//! * [`motion`]: short eased transitions, as pure functions of time.
 #![forbid(unsafe_code)]
 
 pub mod chart;
 pub mod fonts;
 pub mod grid;
 pub mod icon;
+pub mod motion;
 pub mod style;
 pub mod theme;
 pub mod titlebar;
