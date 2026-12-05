@@ -60,7 +60,6 @@ jobs:
           tool: cargo-nextest
       - run: cargo nextest run --workspace --locked --profile ci
       - run: cargo test --workspace --doc --locked
-      - run: cargo build --release --locked -p dataworks
 
   msrv:
     name: MSRV (rust-version in Cargo.toml)

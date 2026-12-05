@@ -37,7 +37,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Run the current Python file with the default environment (Shift+F10), output streamed to a Run tool window, Stop
 - [x] pixi tasks: listed in the Packages tool window and run with their `depends-on` tasks, in the system shell (pixi's `deno_task_shell` syntax is not emulated)
 - [x] Editor actions on iced's `text_editor` until the custom widget lands: Find/Replace, Go to Line:Column, comment, duplicate and move lines, undo/redo, traceback links from Run output
-- [ ] Custom rope-based editor widget, phase 1 (tree-sitter highlighting, selection, undo)
+- [ ] Custom rope-based editor widget, phase 1 (line numbers, tree-sitter highlighting, undo, multi-cursor, folding; 100 MB files)
 - [x] Performance budgets enforced in CI for the data paths: first screen of a 10M-row Parquet file, paging, profiling, SQL (`.config/budgets.toml`)
 - [ ] Budgets for the window: cold start < 300 ms, frame < 8 ms, idle RAM < 150 MB
 - [ ] Windows 11 Snap Layouts (quarantined FFI in `dataworks-platform`)
@@ -58,7 +58,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 ## M4: Visualization and polish
 - [x] Quick bar chart for small grouped results (one click in the Results window)
 - [ ] Native GPU charts (scatter/line/bar with LTTB downsampling) from any table
-- [ ] Editor phase 2: multi-cursor, folding, minimap
+- [ ] Editor phase 2: minimap
 - [ ] Distribution: MSI, DMG, AppImage/.deb, Flatpak, Homebrew, winget (cargo-dist)
 - [ ] Screen readers via AccessKit
 - [ ] Opt-in, anonymous telemetry (off by default, documented schema)
@@ -86,3 +86,13 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 | Motion | Short eased transitions (120–260 ms), frames only while animating |
 | Notebooks | `# %%` cells in plain `.py` / `.sql` files, not `.ipynb` |
 | SQL editor | iced `text_editor` in M2, replaced by the custom editor |
+| Next milestone | The custom editor: our own iced widget on a rope (ropey), tree-sitter and cosmic-text, laying out only visible lines |
+| Editor phase 1 | Line numbers and current line, tree-sitter highlighting, real undo, multi-cursor and folding; fast on 100 MB / 1M-line files, enforced by a budget |
+| Python intelligence | Completion and diagnostics wait for the Python agent: tree-sitter analysis plus live runtime state, built once |
+| Plots | Agent captures PNG/SVG into a native Plots tool window; no webview |
+| First alpha | v0.1.0-alpha with installers once the custom editor lands |
+| CI | Pushes and PRs test in debug on all three OSes; release builds run nightly |
+| Logo | Geometric SVG mark in the accent blue, exported to every OS icon size |
+| Keymaps | JetBrains only |
+| User docs | In-app Help tool window with searchable bundled docs, plus the README |
+| Crashes | Local crash report (no user data) and, on next start, a button that opens a prefilled GitHub issue; nothing sent automatically |

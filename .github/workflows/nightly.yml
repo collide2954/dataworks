@@ -10,6 +10,18 @@ permissions:
   contents: read
 
 jobs:
+  release:
+    name: Release build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p dataworks
+
   mutants:
     name: Full mutation run (core crates)
     runs-on: ubuntu-latest
