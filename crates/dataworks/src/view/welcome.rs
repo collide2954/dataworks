@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use dataworks_ui::titlebar::TitleBar;
-use dataworks_ui::{Icon, Tokens, fonts, style};
+use dataworks_ui::{Icon, Tokens, brand, fonts, style};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
@@ -16,8 +16,6 @@ use crate::keymap::Command;
 
 /// Width of the left column.
 const SIDEBAR: f32 = 248.0;
-/// Text in the 36 px logo tile.
-const LOGO_TEXT: f32 = 15.0;
 /// The first-run greeting.
 const HERO_TEXT: f32 = 20.0;
 /// Initials in a project's 32 px tile.
@@ -58,22 +56,7 @@ pub(super) fn welcome<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
 }
 
 fn sidebar<'a>(t: Tokens) -> El<'a> {
-    let logo = container(
-        text("DW")
-            .size(LOGO_TEXT)
-            .font(fonts::UI_SEMIBOLD)
-            .color(Color::WHITE),
-    )
-    .center_x(36)
-    .center_y(36)
-    .style(move |_: &Theme| container::Style {
-        background: Some(t.accent.into()),
-        border: Border {
-            radius: 9.0.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    });
+    let logo = brand::logo(36.0);
     let brand = row![
         logo,
         column![
@@ -121,6 +104,12 @@ fn sidebar<'a>(t: Tokens) -> El<'a> {
                 "Customize",
                 false,
                 Message::Command(Command::OpenSettings)
+            ),
+            item(
+                Icon::Sparkles,
+                "Learn",
+                false,
+                Message::Command(Command::Help)
             ),
         ]
         .spacing(2),

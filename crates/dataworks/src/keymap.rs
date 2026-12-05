@@ -43,11 +43,14 @@ pub(crate) enum Command {
     ToggleTheme,
     OpenSettings,
     CloseProject,
+    Help,
+    ReportProblem,
+    About,
 }
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 36] = [
+    pub(crate) const ALL: [Self; 39] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -84,6 +87,9 @@ impl Command {
         Self::ToggleTheme,
         Self::OpenSettings,
         Self::CloseProject,
+        Self::Help,
+        Self::ReportProblem,
+        Self::About,
     ];
 
     /// Human-readable name, as shown in Find Action.
@@ -127,6 +133,9 @@ impl Command {
             Self::ToggleTheme => "Switch Light/Dark Theme",
             Self::OpenSettings => "Settings…",
             Self::CloseProject => "Close Project",
+            Self::Help => "Help",
+            Self::ReportProblem => "Report a Problem…",
+            Self::About => "About DataWorks",
         }
     }
 }
@@ -352,6 +361,7 @@ impl Keymap {
                 (c(Left).ctrl(), Command::PreviousTab),
                 (c(Char('`')).ctrl(), Command::ToggleTheme),
                 (c(Char(',')).logo(), Command::OpenSettings),
+                (c(F(1)), Command::Help),
             ]
         } else {
             vec![
@@ -385,6 +395,7 @@ impl Keymap {
                 (c(Left).alt(), Command::PreviousTab),
                 (c(Char('`')).ctrl(), Command::ToggleTheme),
                 (c(Char('s')).ctrl().alt(), Command::OpenSettings),
+                (c(F(1)), Command::Help),
             ]
         };
         Self { platform, bindings }

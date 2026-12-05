@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Desktop preferences: where settings live and whether the user asked the
-//! OS to reduce motion.
+//! Desktop integration: where settings live, whether the user asked the OS
+//! to reduce motion, and opening links and files in their default apps.
 //!
 //! Each OS keeps these in a different place, so every lookup is split into a
 //! pure part (paths from environment variables, parsing command output) that
@@ -92,6 +92,33 @@ pub fn reduced_motion() -> Option<bool> {
     parse_reduced_motion(os, &String::from_utf8_lossy(&out.stdout))
 }
 
+/// The command that opens a link or file in `os`'s default app. The target
+/// is passed as the last argument, never through a shell, so `&` and other
+/// characters in links are safe.
+#[must_use]
+pub const fn opener(os: Platform) -> (&'static str, &'static [&'static str]) {
+    match os {
+        Platform::MacOs => ("open", &[]),
+        Platform::Windows => ("rundll32", &["url.dll,FileProtocolHandler"]),
+        Platform::Linux => ("xdg-open", &[]),
+    }
+}
+
+/// Opens `target`, a link or a file path, in the default app, without
+/// waiting for it.
+///
+/// # Errors
+///
+/// When the opener command cannot be started.
+pub fn open(target: &str) -> std::io::Result<()> {
+    let (program, args) = opener(Platform::current());
+    Command::new(program)
+        .args(args)
+        .arg(target)
+        .spawn()
+        .map(drop)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +193,16 @@ mod tests {
         }
         // Whatever this host says, asking must not fail.
         let _ = reduced_motion();
+    }
+
+    #[test]
+    fn opens_with_each_os_default_app() {
+        assert_eq!(opener(Platform::MacOs), ("open", &[][..]), "macOS");
+        assert_eq!(opener(Platform::Linux), ("xdg-open", &[][..]), "Linux");
+        assert_eq!(
+            opener(Platform::Windows).0,
+            "rundll32",
+            "Windows, without cmd's quoting rules"
+        );
     }
 }

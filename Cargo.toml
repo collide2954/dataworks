@@ -33,6 +33,7 @@ iced = { version = "0.14", default-features = false, features = [
   "tokio",
   "canvas",
   "advanced",
+  "svg",
 ] }
 iced_test = "0.14"
 
@@ -107,6 +108,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "proce
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 png = "0.18"
+# The Windows executable's icon.
+embed-resource = "3"
+# Icons: `cargo xtask icons` rasterizes the logo.
+resvg = { version = "0.45", default-features = false }
 tempfile = "3"
 proptest = "1"
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }

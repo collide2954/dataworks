@@ -8,6 +8,7 @@ mod export;
 mod filter;
 mod find;
 mod goto;
+mod help;
 mod lines;
 mod run;
 mod settings;
@@ -31,7 +32,7 @@ use iced::keyboard::{Key, Modifiers};
 use iced::widget::Id;
 use iced::{Size, Task, window};
 
-use crate::args::Args;
+use crate::args::{Args, StartDialog};
 use crate::capture;
 use crate::explorer::{Explorer, Stamp};
 use crate::keymap::{Chord, Command, DoubleShift, KeyCode, Keymap};
@@ -51,6 +52,7 @@ pub(crate) use export::ExportEvent;
 pub(crate) use filter::{FilterEvent, FilterField};
 pub(crate) use find::{FIND_INPUT, Find, FindEvent, REPLACE_INPUT};
 pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
+pub(crate) use help::{Help, HelpEvent, HelpPage, REPOSITORY};
 use lines::LineEdit;
 pub(crate) use run::{Run, RunEvent, RunStatus};
 pub(crate) use settings::{
@@ -179,6 +181,8 @@ pub(crate) struct Notification {
     pub level: Level,
     pub title: String,
     pub body: String,
+    /// A button that runs a command: its label and the command.
+    pub action: Option<(&'static str, Command)>,
 }
 
 /// State of the Search Everywhere popup.
@@ -224,6 +228,7 @@ pub(crate) enum Message {
     Sql(SqlEvent),
     Filter(FilterEvent),
     Settings(SettingsEvent),
+    Help(HelpEvent),
     Welcome(WelcomeEvent),
     Profiled(TabId, usize, Result<ColumnProfile, String>),
     Indexed(Result<Vec<IndexedColumn>, String>),
@@ -300,6 +305,8 @@ pub(crate) struct App {
     pub recent: Recent,
     /// The Settings dialog, when open.
     pub dialog: Option<SettingsDialog>,
+    /// The Help window, when open.
+    pub help: Option<Help>,
     /// The Go to Line box's input, while it is open.
     pub go_to: Option<String>,
     /// The find bar, while it is open.
@@ -381,6 +388,7 @@ impl App {
             welcome: root.is_none().then(Welcome::default),
             recent: Recent::default(),
             dialog: None,
+            help: None,
             go_to: None,
             find: None,
             settings: Settings::default(),
@@ -413,12 +421,7 @@ impl App {
         }
         app.load_settings(args.theme);
         let line = args.line;
-        let task = app.start(
-            args.open,
-            root.as_deref(),
-            args.settings,
-            args.sql.as_deref(),
-        );
+        let task = app.start(args.open, root.as_deref(), args.dialog, args.sql.as_deref());
         let run = app.go_to(line, args.task);
         (app, Task::batch(restored.into_iter().chain([task, run])))
     }
@@ -440,7 +443,7 @@ impl App {
         &mut self,
         files: Vec<PathBuf>,
         root: Option<&Path>,
-        settings: bool,
+        dialog: Option<StartDialog>,
         sql: Option<&str>,
     ) -> Task<Message> {
         let mut tasks: Vec<_> = files
@@ -453,9 +456,11 @@ impl App {
         tasks.push(self.start_sql(self.state_dir.clone()));
         tasks.push(self.load_env());
         tasks.push(self.query_system_motion());
-        if settings {
-            tasks.push(self.settings_event(SettingsEvent::Open));
-        }
+        tasks.push(match dialog {
+            Some(StartDialog::Settings) => self.settings_event(SettingsEvent::Open),
+            Some(StartDialog::Help(page)) => self.help_event(HelpEvent::Open(page)),
+            None => Task::none(),
+        });
         if let Some(sql) = sql {
             tasks.push(self.console_with(sql));
         }
@@ -466,6 +471,7 @@ impl App {
     }
 
     fn welcome(&mut self) {
+        self.announce_crash();
         let search = self
             .keymap
             .shortcut(Command::SearchEverywhere)
@@ -480,6 +486,7 @@ impl App {
             body: format!(
                 "{search} searches files, columns and actions. {action} finds any action."
             ),
+            action: Some(("Getting started", Command::Help)),
         });
         let env = match &self.pixi {
             Some(Ok(m)) => format!(
@@ -492,6 +499,7 @@ impl App {
                     level: Level::Warning,
                     title: "pixi.toml could not be read".to_owned(),
                     body: e.clone(),
+                    action: None,
                 });
                 format!("pixi.toml is invalid: {e}")
             }
@@ -924,6 +932,7 @@ impl App {
             Message::Sql(event) => self.sql_event(event),
             Message::Filter(event) => self.filter_event(event),
             Message::Settings(event) => self.settings_event(event),
+            Message::Help(event) => self.help_event(event),
             Message::Welcome(event) => self.welcome_event(event),
             Message::Profiled(id, col, result) => self.profiled(id, col, result),
             Message::Indexed(result) => self.indexed(result),
@@ -1060,6 +1069,12 @@ impl App {
                 _ => Task::none(),
             };
         }
+        if self.help.is_some() {
+            return match chord.key {
+                KeyCode::Escape => self.help_event(HelpEvent::Close),
+                _ => Task::none(),
+            };
+        }
         if self.popup.is_some()
             && let Some(task) = self.popup_key(chord)
         {
@@ -1144,7 +1159,13 @@ impl App {
                 };
                 self.keep(settings)
             }
-            Command::OpenSettings => self.settings_event(SettingsEvent::Open),
+            Command::OpenSettings => {
+                self.help = None;
+                self.settings_event(SettingsEvent::Open)
+            }
+            Command::Help => self.help_event(HelpEvent::Open(HelpPage::GettingStarted)),
+            Command::About => self.help_event(HelpEvent::Open(HelpPage::About)),
+            Command::ReportProblem => self.help_event(HelpEvent::Open(HelpPage::Report)),
             Command::CloseProject => self.close_project(),
             // Every command writes pending text; Save All asks for just that.
             Command::SaveAll => Task::none(),

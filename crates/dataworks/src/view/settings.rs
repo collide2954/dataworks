@@ -46,7 +46,12 @@ pub(super) fn dialog(app: &App) -> El<'_> {
         nav = nav.push(container(hint(t, "Nothing found")).padding([6.0, 10.0]));
     }
     for p in pages {
-        nav = nav.push(nav_item(t, p, p == d.page));
+        nav = nav.push(nav_item(
+            t,
+            p.label(),
+            p == d.page,
+            Message::Settings(SettingsEvent::Page(p)),
+        ));
     }
     let page = match d.page {
         SettingsPage::Appearance => appearance(app, d),
@@ -68,9 +73,20 @@ pub(super) fn dialog(app: &App) -> El<'_> {
     ]
     .spacing(8)
     .padding([12.0, INSET]);
-    let card = container(column![header, hline(t), body, hline(t), footer])
-        .width(WIDTH)
-        .height(HEIGHT)
+    modal(
+        t,
+        column![header, hline(t), body, hline(t), footer].into(),
+        (WIDTH, HEIGHT),
+        Message::Settings(SettingsEvent::Page(d.page)),
+    )
+}
+
+/// A dialog card over the dimmed window; clicks on the dimmed part send
+/// `scrim` (the window behind ignores the mouse).
+pub(super) fn modal(t: Tokens, content: El<'_>, size: (f32, f32), scrim: Message) -> El<'_> {
+    let card = container(content)
+        .width(size.0)
+        .height(size.1)
         .clip(true)
         .style(move |_: &Theme| container::Style {
             background: Some(t.bg_raised.into()),
@@ -86,8 +102,7 @@ pub(super) fn dialog(app: &App) -> El<'_> {
             },
             ..container::Style::default()
         });
-    // A modal dialog: the dimmed window behind it ignores the mouse.
-    let scrim = mouse_area(
+    let dim = mouse_area(
         container(Space::new())
             .width(Length::Fill)
             .height(Length::Fill)
@@ -96,20 +111,21 @@ pub(super) fn dialog(app: &App) -> El<'_> {
                 ..container::Style::default()
             }),
     )
-    .on_press(Message::Settings(SettingsEvent::Page(d.page)));
-    iced::widget::stack![scrim, container(opaque(card)).center(Length::Fill)].into()
+    .on_press(scrim);
+    iced::widget::stack![dim, container(opaque(card)).center(Length::Fill)].into()
 }
 
-fn nav_item<'a>(t: Tokens, page: SettingsPage, active: bool) -> El<'a> {
+/// An entry in a dialog's page list.
+pub(super) fn nav_item(t: Tokens, title: &str, active: bool, msg: Message) -> El<'_> {
     button(label(
-        page.label(),
+        title,
         TextSize::Body,
         if active { t.text } else { t.text_dim },
     ))
     .width(Length::Fill)
     .padding([6.0, 10.0])
     .style(style::ghost(t, active))
-    .on_press(Message::Settings(SettingsEvent::Page(page)))
+    .on_press(msg)
     .into()
 }
 
@@ -132,7 +148,7 @@ fn footer_button(t: Tokens, title: &str, event: SettingsEvent, primary: bool) ->
     }
 }
 
-fn heading(t: Tokens, title: &str) -> El<'_> {
+pub(super) fn heading(t: Tokens, title: &str) -> El<'_> {
     text(title)
         .size(fonts::BODY)
         .font(fonts::UI_SEMIBOLD)
@@ -140,7 +156,7 @@ fn heading(t: Tokens, title: &str) -> El<'_> {
         .into()
 }
 
-fn hint<'a>(t: Tokens, s: impl text::IntoFragment<'a>) -> El<'a> {
+pub(super) fn hint<'a>(t: Tokens, s: impl text::IntoFragment<'a>) -> El<'a> {
     label(s, TextSize::Small, t.text_faint).into()
 }
 

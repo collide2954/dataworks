@@ -6,6 +6,7 @@
 //! islands for the tool windows and the editor.
 
 mod editor;
+mod help;
 mod inspector;
 mod popup;
 mod settings;
@@ -44,6 +45,9 @@ pub(crate) fn view(app: &App) -> El<'_> {
     }
     if app.dialog.is_some() {
         layers = layers.push(settings::dialog(app));
+    }
+    if app.help.is_some() {
+        layers = layers.push(help::window(app));
     }
     if !(app.chrome.native_buttons || app.maximized) {
         layers = layers.push(resize_edges());
@@ -574,7 +578,7 @@ mod tests {
         for (config, motion) in [(None, None), (Some(".".into()), Some(true))] {
             let mut a = app(Args {
                 config,
-                settings: true,
+                dialog: Some(crate::args::StartDialog::Settings),
                 ..Args::default()
             });
             let _task = a.update(Message::Settings(SettingsEvent::SystemMotion(motion)));
@@ -589,6 +593,32 @@ mod tests {
         for query in ["tab", "zzz"] {
             let _task = a.update(Message::Settings(SettingsEvent::Search(query.into())));
             render(&a); // filtered shortcuts, then nothing found
+        }
+    }
+
+    /// Renders every Help page, with and without crash reports, with each
+    /// platform's shortcuts.
+    #[test]
+    fn renders_help() {
+        use crate::app::{HelpEvent, HelpPage};
+        let d = tempfile::tempdir().unwrap();
+        let crashes = d.path().join("crashes");
+        std::fs::create_dir_all(&crashes).unwrap();
+        std::fs::write(crashes.join("crash-001796493480-000000000.txt"), "boom").unwrap();
+        for (config, platform) in [
+            (None, Platform::MacOs),
+            (Some(d.path().into()), Platform::Linux),
+        ] {
+            let mut a = app(Args {
+                config,
+                chrome: Some(platform),
+                ..Args::default()
+            });
+            render(&a); // a notification with an action
+            for page in HelpPage::ALL {
+                let _task = a.update(Message::Help(HelpEvent::Open(page)));
+                render(&a);
+            }
         }
     }
 

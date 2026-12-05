@@ -530,6 +530,7 @@ fn welcome(app: &App) -> El<'_> {
         Command::FindAction,
         Command::Tool(Tool::Project),
         Command::HideAllTools,
+        Command::Help,
     ]
     .into_iter()
     .map(|c| {

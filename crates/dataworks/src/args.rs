@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use dataworks_platform::Platform;
 
+use crate::app::HelpPage;
 use crate::tools::Tool;
 
 /// Parsed command line.
@@ -23,8 +24,8 @@ pub(crate) struct Args {
     /// Folder holding `settings.toml` and `themes/` (default: the OS's
     /// user config folder).
     pub config: Option<PathBuf>,
-    /// Open the Settings dialog at startup.
-    pub settings: bool,
+    /// A dialog to open at startup.
+    pub dialog: Option<StartDialog>,
     /// Open Search Everywhere with this query at startup.
     pub search: Option<String>,
     /// Open a SQL console with this query and run it once DuckDB is ready.
@@ -45,6 +46,13 @@ pub(crate) struct Args {
     pub help: bool,
 }
 
+/// A dialog to open at startup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartDialog {
+    Settings,
+    Help(HelpPage),
+}
+
 pub(crate) const USAGE: &str = "\
 DataWorks: a fast, visual data science IDE
 
@@ -60,6 +68,7 @@ OPTIONS:
         --light              Same as --theme light
         --config <DIR>       Folder with settings.toml and themes/ (default: user config)
         --settings           Open Settings
+        --help-page <PAGE>   Open Help: getting-started | shortcuts | report | about
         --search <QUERY>     Open Search Everywhere with QUERY
         --sql <QUERY>        Open a SQL console with QUERY and run it
         --where <CONDITION>  Filter the first table with CONDITION
@@ -96,7 +105,15 @@ impl Args {
                 "--light" => out.theme = Some("light".into()),
                 "--theme" => out.theme = Some(value(&arg)?),
                 "--config" => out.config = Some(value(&arg)?.into()),
-                "--settings" => out.settings = true,
+                "--settings" => out.dialog = Some(StartDialog::Settings),
+                "--help-page" => {
+                    let v = value(&arg)?;
+                    let page = HelpPage::ALL
+                        .into_iter()
+                        .find(|p| p.id() == v)
+                        .ok_or_else(|| format!("no help page {v:?}"))?;
+                    out.dialog = Some(StartDialog::Help(page));
+                }
                 "--run" => out.run = true,
                 "--task" => out.task = Some(value(&arg)?),
                 "--line" => {
@@ -140,6 +157,21 @@ mod tests {
     }
 
     #[test]
+    fn parses_help_pages() {
+        assert_eq!(
+            parse(&["--help-page", "about"]).unwrap().dialog,
+            Some(StartDialog::Help(HelpPage::About)),
+            "help"
+        );
+        assert!(
+            parse(&["--help-page", "x"])
+                .unwrap_err()
+                .contains("no help page"),
+            "unknown help page"
+        );
+    }
+
+    #[test]
     fn parses_all_options() {
         let a = parse(&[
             "-w",
@@ -176,7 +208,7 @@ mod tests {
         assert_eq!(a.chrome, Some(Platform::Windows), "chrome");
         assert_eq!(a.theme.as_deref(), Some("light"), "light");
         assert_eq!(a.config, Some("/cfg".into()), "config");
-        assert!(a.settings, "settings");
+        assert_eq!(a.dialog, Some(StartDialog::Settings), "settings");
         assert_eq!(
             parse(&["--theme", "midnight"]).unwrap().theme.as_deref(),
             Some("midnight"),

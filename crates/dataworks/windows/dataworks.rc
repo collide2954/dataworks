@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: Apache-2.0
+// Windows resources: the icon Explorer, the taskbar and shortcuts show.
+1 ICON "../../../assets/icons/dataworks.ico"

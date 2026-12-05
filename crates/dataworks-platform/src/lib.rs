@@ -21,7 +21,8 @@ mod dialog;
 mod layout;
 
 pub use desktop::{
-    config_dir, parse_reduced_motion, reduced_motion, reduced_motion_query, user_config_dir,
+    config_dir, open, opener, parse_reduced_motion, reduced_motion, reduced_motion_query,
+    user_config_dir,
 };
 pub use dialog::{pick_folder, save_file, start_folder};
 pub use layout::{ButtonLayout, WindowButton};

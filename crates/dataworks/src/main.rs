@@ -6,7 +6,9 @@
 
 mod app;
 mod args;
+mod brand;
 mod capture;
+mod crash;
 mod explorer;
 mod keymap;
 mod project;
@@ -46,6 +48,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(config) = &args.config {
+        crash::install(config.join("crashes"));
+    }
     if args.help {
         let _ignored = std::io::stdout().write_all(USAGE.as_bytes());
         return ExitCode::SUCCESS;
@@ -120,6 +125,7 @@ fn window_settings(chrome: &Chrome) -> window::Settings {
     window::Settings {
         size: Size::new(1440.0, 900.0),
         min_size: Some(Size::new(900.0, 560.0)),
+        icon: brand::window_icon(),
         // macOS keeps native decorations (traffic lights) under a transparent
         // title bar; Windows and Linux draw everything themselves.
         decorations: chrome.native_buttons,

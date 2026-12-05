@@ -1047,6 +1047,12 @@ fn notifications(app: &App) -> El<'_> {
                     label(&n.title, TextSize::Body, t.text).font(fonts::UI_SEMIBOLD),
                     label(&n.body, TextSize::Body, t.text_dim),
                 ]
+                .push(n.action.map(|(title, command)| {
+                    button(label(title, TextSize::Body, t.accent))
+                        .padding([2.0, 0.0])
+                        .style(|_: &Theme, _| button::Style::default())
+                        .on_press(Message::Command(command))
+                }))
                 .spacing(4)
                 .width(Length::Fill),
                 close,

@@ -3,6 +3,7 @@
 //!
 //! The DataWorks design system and custom widgets, built on iced:
 //!
+//! * [`brand`]: the logo.
 //! * [`theme`]: semantic color tokens (dark-first) with WCAG-checked contrast.
 //! * [`fonts`] and [`icon`]: embedded Inter, JetBrains Mono and Lucide.
 //! * [`titlebar`]: idiomatic custom window chrome per OS.
@@ -13,6 +14,7 @@
 //! * [`splitter`]: draggable gaps that resize islands.
 #![forbid(unsafe_code)]
 
+pub mod brand;
 pub mod chart;
 pub mod code;
 pub mod fonts;

@@ -10,6 +10,8 @@ use std::process::{Command, ExitCode};
 
 use anyhow::{Context as _, Result, bail};
 
+mod icons;
+
 const HELP: &str = "\
 cargo xtask <COMMAND>
 
@@ -17,6 +19,7 @@ COMMANDS:
     lint-policy    Check SPDX headers, the unsafe-code policy and UI typography rules
     coverage       Run tests under llvm-cov and enforce per-crate thresholds
     budgets        Time the data paths and the editor; enforce .config/budgets.toml
+    icons          Render assets/logo/dataworks.svg into assets/icons (--check: verify)
     ci             lint-policy + fmt + clippy + tests + coverage (what CI runs)
 ";
 
@@ -29,6 +32,7 @@ fn main() -> ExitCode {
         "lint-policy" => lint_policy(&root()),
         "coverage" => coverage(&root()),
         "budgets" => budgets(&root()),
+        "icons" => icons::icons(&root(), std::env::args().any(|a| a == "--check")),
         "ci" => ci(&root()),
         _ => {
             let _ignored = std::io::stdout().write_all(HELP.as_bytes());

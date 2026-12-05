@@ -332,6 +332,9 @@ fn command_icon(c: Command, app: &App) -> Icon {
         },
         Command::OpenSettings => Icon::Settings,
         Command::CloseProject => Icon::FolderOpen,
+        Command::Help => Icon::Sparkles,
+        Command::ReportProblem => Icon::Bug,
+        Command::About => Icon::Info,
     }
 }
 
