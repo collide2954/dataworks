@@ -1150,6 +1150,8 @@ impl App {
             Command::Replace => self.find_event(FindEvent::OpenReplace),
             Command::CommentLine => self.edit_lines(LineEdit::Comment),
             Command::DuplicateLine => self.edit_lines(LineEdit::Duplicate),
+            Command::MoveLineUp => self.edit_lines(LineEdit::MoveUp),
+            Command::MoveLineDown => self.edit_lines(LineEdit::MoveDown),
         }
     }
 

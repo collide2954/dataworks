@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Line edits, JetBrains style: Comment with Line Comment (Ctrl+/, ⌘/ on
 //! macOS) and Duplicate Line or Selection (Ctrl+D, ⌘D). Both work on every
-//! line the cursor or selection touches.
+//! line the cursor or selection touches, as do Move Line Up and Down
+//! (Alt+Shift+↑/↓, ⌥⇧↑/↓).
 
 use std::sync::Arc;
 
@@ -15,6 +16,8 @@ use super::{App, Document, Language, Message, TabContent, document};
 pub(crate) enum LineEdit {
     Comment,
     Duplicate,
+    MoveUp,
+    MoveDown,
 }
 
 /// The line comment marker of `language`.
@@ -167,6 +170,38 @@ impl Document {
     }
 }
 
+impl Document {
+    /// Swaps the covered lines with the line above (or below), keeping the
+    /// cursor and selection on them.
+    pub(crate) fn move_lines(&mut self, up: bool) {
+        let c = self.editor.cursor();
+        let (first, last) = self.covered();
+        if (up && first == 0) || (!up && last + 1 >= self.editor.line_count()) {
+            return;
+        }
+        let (from, to) = if up {
+            (first - 1, last)
+        } else {
+            (first, last + 1)
+        };
+        let mut lines: Vec<String> = (from..=to).map(|i| self.line_text(i)).collect();
+        if up {
+            lines.rotate_left(1);
+        } else {
+            lines.rotate_right(1);
+        }
+        self.replace_lines(from, to, &lines);
+        let moved = |p: Position| Position {
+            line: if up { p.line - 1 } else { p.line + 1 },
+            column: p.column,
+        };
+        self.place(Cursor {
+            position: moved(c.position),
+            selection: c.selection.map(moved),
+        });
+    }
+}
+
 impl App {
     /// Applies `edit` to the active file.
     pub(super) fn edit_lines(&mut self, edit: LineEdit) -> Task<Message> {
@@ -180,6 +215,8 @@ impl App {
         match edit {
             LineEdit::Comment => doc.comment(),
             LineEdit::Duplicate => doc.duplicate(),
+            LineEdit::MoveUp => doc.move_lines(true),
+            LineEdit::MoveDown => doc.move_lines(false),
         }
         self.refresh_matches();
         iced::widget::operation::focus(document::editor_id(id))
@@ -313,6 +350,39 @@ mod tests {
             Some(at(2, 0)),
             "the copy selected"
         );
+    }
+
+    #[test]
+    fn moves_lines() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("a.sql");
+        fs::write(&file, "a\nb\nc").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        open_now(&mut a, file);
+        let _task = a.update(Message::Command(Command::MoveLineUp));
+        assert_eq!(text(&a), "a\nb\nc", "already first");
+        let _task = a.update(Message::Command(Command::MoveLineDown));
+        assert_eq!(text(&a), "b\na\nc", "down");
+        assert_eq!(doc(&mut a).editor.cursor().position, at(1, 0), "follows");
+        let _task = a.update(Message::Command(Command::MoveLineDown));
+        let _task = a.update(Message::Command(Command::MoveLineDown));
+        assert_eq!(text(&a), "b\nc\na", "already last");
+        doc(&mut a).place(Cursor {
+            position: at(2, 1),
+            selection: Some(at(1, 0)),
+        });
+        let _task = a.update(Message::Command(Command::MoveLineUp));
+        assert_eq!(text(&a), "c\na\nb", "a selection moves whole");
+        assert_eq!(
+            doc(&mut a).editor.cursor().selection,
+            Some(at(0, 0)),
+            "still selected"
+        );
+        let _task = a.update(Message::Command(Command::CommentLine));
+        assert_eq!(text(&a), "-- c\n-- a\nb", "SQL comments");
     }
 
     #[test]

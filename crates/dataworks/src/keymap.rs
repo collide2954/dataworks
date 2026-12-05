@@ -26,6 +26,8 @@ pub(crate) enum Command {
     Replace,
     CommentLine,
     DuplicateLine,
+    MoveLineUp,
+    MoveLineDown,
     FindAction,
     NewConsole,
     Tool(Tool),
@@ -43,7 +45,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 32] = [
+    pub(crate) const ALL: [Self; 34] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -54,6 +56,8 @@ impl Command {
         Self::Replace,
         Self::CommentLine,
         Self::DuplicateLine,
+        Self::MoveLineUp,
+        Self::MoveLineDown,
         Self::FindAction,
         Self::NewConsole,
         Self::Tool(Tool::Project),
@@ -91,6 +95,8 @@ impl Command {
             Self::Replace => "Replace…",
             Self::CommentLine => "Comment with Line Comment",
             Self::DuplicateLine => "Duplicate Line or Selection",
+            Self::MoveLineUp => "Move Line Up",
+            Self::MoveLineDown => "Move Line Down",
             Self::FindAction => "Find Action…",
             Self::NewConsole => "New SQL Console",
             Self::Tool(tool) => match tool {
@@ -304,7 +310,7 @@ pub(crate) struct Keymap {
 impl Keymap {
     /// The default JetBrains keymap ("macOS" variant on macOS).
     pub(crate) fn jetbrains(platform: Platform) -> Self {
-        use KeyCode::{Char, F, Left, Right};
+        use KeyCode::{Char, Down, F, Left, Right, Up};
         let c = Chord::new;
         let bindings = if platform == Platform::MacOs {
             vec![
@@ -317,6 +323,8 @@ impl Keymap {
                 (c(Char('r')).logo(), Command::Replace),
                 (c(Char('/')).logo(), Command::CommentLine),
                 (c(Char('d')).logo(), Command::DuplicateLine),
+                (c(Up).alt().shift(), Command::MoveLineUp),
+                (c(Down).alt().shift(), Command::MoveLineDown),
                 (c(Char('a')).shift().logo(), Command::FindAction),
                 (c(Char('1')).logo(), Command::Tool(Tool::Project)),
                 (c(Char('4')).logo(), Command::Tool(Tool::Console)),
@@ -346,6 +354,8 @@ impl Keymap {
                 (c(Char('r')).ctrl(), Command::Replace),
                 (c(Char('/')).ctrl(), Command::CommentLine),
                 (c(Char('d')).ctrl(), Command::DuplicateLine),
+                (c(Up).alt().shift(), Command::MoveLineUp),
+                (c(Down).alt().shift(), Command::MoveLineDown),
                 (c(Char('a')).ctrl().shift(), Command::FindAction),
                 (c(Char('1')).alt(), Command::Tool(Tool::Project)),
                 (c(Char('4')).alt(), Command::Tool(Tool::Console)),
