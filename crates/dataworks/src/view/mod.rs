@@ -10,6 +10,7 @@ mod editor;
 mod help;
 mod inspector;
 mod popup;
+mod preview;
 mod settings;
 mod toolbar;
 mod tools;
@@ -529,6 +530,67 @@ mod tests {
         let _task = a.update(Message::SelectColumn(id, 0));
         let _task = a.update(Message::Profiled(id, 0, Ok(p)));
         render(&a);
+    }
+
+    /// Renders `a` with the pointer resting at `at` long enough for a hover
+    /// card to show.
+    fn render_hovering(a: &App, at: iced::Point, name: &str) {
+        let settings = iced::Settings {
+            default_font: fonts::UI,
+            fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
+            ..iced::Settings::default()
+        };
+        let mut ui = Simulator::with_size(settings, iced::Size::new(1280.0, 800.0), view(a));
+        let moved = || iced::Event::Mouse(mouse::Event::CursorMoved { position: at });
+        ui.point_at(at);
+        let _statuses = ui.simulate([moved()]);
+        std::thread::sleep(crate::app::PREVIEW_DELAY + std::time::Duration::from_millis(50));
+        let _statuses = ui.simulate([moved()]);
+        let snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+        if let Some(dir) = std::env::var_os("DW_SNAPSHOT_DIR").filter(|_| !name.is_empty()) {
+            snap.matches_image(std::path::PathBuf::from(dir).join(name))
+                .unwrap();
+        }
+    }
+
+    /// Renders the hover cards of a data file and of a tab.
+    #[test]
+    fn renders_hover_previews() {
+        use std::fmt::Write as _;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("taxi-insights");
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("trips.csv");
+        let mut csv = String::from(
+            "trip_id,borough,distance_km,fare_usd,tip_usd,passengers,payment,rating,is_shared\n",
+        );
+        for (i, b) in ["Manhattan", "Brooklyn", "Queens", "Bronx"]
+            .iter()
+            .enumerate()
+        {
+            let _ok = writeln!(
+                csv,
+                "{i},{b},{}.4,{}.25,1.5,{},card,4.{i},false",
+                i + 2,
+                i * 3 + 9,
+                i % 3 + 1
+            );
+        }
+        std::fs::write(&path, csv).unwrap();
+        let mut a = app(Args {
+            workspace: Some(root),
+            ..Args::default()
+        });
+        let preview = crate::app::read_preview(&path).unwrap();
+        let _task = a.update(Message::Preview(crate::app::PreviewEvent::Loaded(
+            path.clone(),
+            Ok(preview),
+        )));
+        render_hovering(&a, iced::Point::new(150.0, 88.0), "hover-file");
+        open_now(&mut a, path);
+        render_hovering(&a, iced::Point::new(380.0, 56.0), "hover-tab");
+        a.settings.previews = false;
+        render_hovering(&a, iced::Point::new(380.0, 56.0), "");
     }
 
     /// Renders the Clean tool window in every state.

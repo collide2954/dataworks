@@ -120,6 +120,9 @@ impl App {
         }
         let (changed, removed) = explorer::changes(&self.watcher.stamps, &scan.stamps);
         self.watcher.stamps = scan.stamps;
+        for path in changed.iter().chain(&removed) {
+            self.previews.forget(path);
+        }
         if changed.is_empty() && removed.is_empty() {
             return Task::none();
         }

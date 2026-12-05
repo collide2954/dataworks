@@ -6,7 +6,7 @@ use std::path::Path;
 use dataworks_data::ColumnKind;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{
-    Space, button, column, container, rich_text, row, scrollable, span, stack, text,
+    Space, button, column, container, mouse_area, rich_text, row, scrollable, span, stack, text,
     tooltip::Position,
 };
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
@@ -16,7 +16,8 @@ use super::{
     label, thousands, tip,
 };
 use crate::app::{
-    App, EnvEvent, EnvJob, ExportEvent, Level, Message, Run, RunEvent, RunStatus, TabContent,
+    App, EnvEvent, EnvJob, ExportEvent, Level, Message, PreviewEvent, Run, RunEvent, RunStatus,
+    TabContent,
 };
 use crate::explorer::Node;
 use crate::keymap::Command;
@@ -275,7 +276,7 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
     } else {
         Message::Open(n.path.clone())
     };
-    tree_button(
+    let row = tree_button(
         t,
         n.depth,
         row![
@@ -285,6 +286,17 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
         ],
         is_active,
         msg,
+    );
+    if n.is_dir || n.format.is_none() {
+        return row;
+    }
+    // A data file: a card with its columns and first rows.
+    let row = mouse_area(row).on_enter(Message::Preview(PreviewEvent::Hover(n.path.clone())));
+    super::preview::hover(
+        app,
+        row,
+        || super::preview::file_card(app, &n.path, &n.name),
+        Position::Right,
     )
 }
 

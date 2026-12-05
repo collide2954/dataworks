@@ -80,6 +80,9 @@ pub(crate) struct Settings {
     pub theme: String,
     /// Reduced motion.
     pub motion: Motion,
+    /// Cards that show what a file or tab holds when the pointer rests on
+    /// it.
+    pub previews: bool,
 }
 
 impl Default for Settings {
@@ -87,6 +90,7 @@ impl Default for Settings {
         Self {
             theme: DARK.to_owned(),
             motion: Motion::default(),
+            previews: true,
         }
     }
 }
@@ -116,6 +120,12 @@ impl Settings {
         if let Some(motion) = get("reduced_motion").and_then(Motion::from_id) {
             out.motion = motion;
         }
+        if let Some(previews) = appearance
+            .and_then(|a| a.get("hover_previews"))
+            .and_then(toml::Value::as_bool)
+        {
+            out.previews = previews;
+        }
         Ok(out)
     }
 
@@ -127,9 +137,12 @@ impl Settings {
              [appearance]\n\
              theme = {}\n\
              # system | on | off\n\
-             reduced_motion = \"{}\"\n",
+             reduced_motion = \"{}\"\n\
+             # Cards that show what a file or tab holds when the pointer rests on it\n\
+             hover_previews = {}\n",
             quoted(&self.theme),
             self.motion.id(),
+            self.previews,
         )
     }
 
@@ -379,6 +392,7 @@ mod tests {
         let s = Settings {
             theme: "my \"theme\" \\ \u{1}".into(),
             motion: Motion::Reduced,
+            previews: false,
         };
         s.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), Ok(s.clone()), "saved and loaded");

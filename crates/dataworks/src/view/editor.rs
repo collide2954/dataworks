@@ -61,12 +61,18 @@ pub(super) fn editor(app: &App) -> El<'_> {
 
 fn tab_strip(app: &App) -> El<'_> {
     let tabs = app.tabs.iter().map(|tab| {
-        tab_button(
+        let button = tab_button(
             app.tokens,
             tab,
             app.active == Some(tab.id),
             Message::SelectTab(tab.id),
             Message::CloseTab(tab.id),
+        );
+        super::preview::hover(
+            app,
+            button,
+            || super::preview::tab_card(app, tab),
+            Position::Bottom,
         )
     });
     container(row(tabs).spacing(4).height(34).align_y(Alignment::Center))

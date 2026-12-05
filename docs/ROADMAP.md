@@ -59,7 +59,8 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Our own incremental lexers for Python and SQL replace tree-sitter for highlighting and folding, within the same editor budgets
 - [x] Our own SQL formatter and linter in Rust: Reformat Code (Ctrl+Alt+L) and checks for `= NULL`, `NOT IN` over a subquery, joins without a condition, `SELECT *` over a join and unused CTEs, with findings in Problems
 - [ ] SQL checks, next: underlines in the editor, quick fixes, Reformat Code for Python (ruff in the project's environment)
-- [ ] Hover previews, on by default with a setting to turn them off: data files in the Project tree (rows, columns and types, first rows), editor tabs (path, saved state, filter and sort), tables and columns in SQL (type, stats, histogram), cut-off grid cells (full value, JSON pretty-printed) and column headers (summary)
+- [x] Hover previews, on by default with a setting to turn them off: data files in the Project tree (size, rows, columns and types, first rows) and editor tabs (path, saved state, cleaning steps, filter and sort)
+- [ ] Hover previews, next: tables and columns in SQL (type, stats, histogram), cut-off grid cells (full value, JSON pretty-printed) and column headers (summary)
 - [ ] Data overview page per table: a card per column, a map of missing values, correlations
 - [ ] Sample mode for huge files: open a random or stratified sample at once, switch to the full data on demand; the status bar says it is a sample
 

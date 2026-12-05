@@ -38,7 +38,8 @@ impl SettingsPage {
     const fn keywords(self) -> &'static str {
         match self {
             Self::Appearance => {
-                "theme color colour dark light high contrast accessibility motion animation reduce"
+                "theme color colour dark light high contrast accessibility motion animation reduce \
+                 hover preview tooltip card"
             }
             Self::Keymap => "keyboard shortcuts keys bindings",
         }
@@ -82,6 +83,8 @@ pub(crate) enum SettingsEvent {
     Search(String),
     Theme(String),
     Motion(Motion),
+    /// Hover previews on or off.
+    Previews(bool),
     /// Keep the changes and stay open.
     Apply,
     /// Keep the changes and close.
@@ -134,6 +137,7 @@ impl App {
             }
             SettingsEvent::Theme(id) => return self.edit_draft(|s| s.theme = id),
             SettingsEvent::Motion(m) => return self.edit_draft(|s| s.motion = m),
+            SettingsEvent::Previews(on) => return self.edit_draft(|s| s.previews = on),
             SettingsEvent::Apply => return self.keep_draft(),
             SettingsEvent::Ok => {
                 let task = self.keep_draft();

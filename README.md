@@ -78,6 +78,11 @@ such as `= NULL`, `NOT IN` over a subquery that can return a `NULL`, a join
 without a condition, `SELECT *` over a join and a CTE that nothing reads; a
 click selects the code.
 
+Rest the pointer on a data file in the Project tree and a card shows its size,
+rows, columns and types and its first rows; rest it on a tab and the card says
+where the file is and what the tab shows, cleaning steps and filter included.
+Settings, Appearance, Hover previews turns the cards off.
+
 ### Editor
 
 Python, SQL and other text files open in DataWorks's own editor, which uses a
@@ -120,6 +125,8 @@ columns and actions. Settings (Ctrl+Alt+S, or ⌘, on macOS) are written to a
 ![A grouped query's result as a bar chart in the Results window](docs/screenshots/results-chart.png)
 
 ![Problems lists what the SQL linter found in an open file](docs/screenshots/sql-problems.png)
+
+![A hover card on a data file: size, rows, columns with their types, and the first rows](docs/screenshots/hover-preview.png)
 
 ![The Clean window: actions on the selected column and the steps that make one SQL query](docs/screenshots/clean.png)
 

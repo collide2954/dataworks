@@ -204,6 +204,17 @@ fn appearance<'a>(app: &'a App, d: &'a SettingsDialog) -> El<'a> {
         heading(t, "Reduce motion"),
         motions,
         hint(t, format!("Animations become instant changes. {system}")),
+        Space::new().height(14),
+        heading(t, "Hover previews"),
+        row![
+            segment(t, "On", d.draft.previews, SettingsEvent::Previews(true)),
+            segment(t, "Off", !d.draft.previews, SettingsEvent::Previews(false)),
+        ]
+        .spacing(4),
+        hint(
+            t,
+            "Rest the pointer on a data file or a tab to see what it holds."
+        ),
     ]
     .spacing(10)
     .into()

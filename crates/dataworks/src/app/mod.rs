@@ -12,6 +12,7 @@ mod goto;
 mod help;
 mod lines;
 mod lint;
+mod preview;
 mod run;
 mod settings;
 mod sql;
@@ -58,6 +59,9 @@ pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
 pub(crate) use help::{Help, HelpEvent, HelpPage, REPOSITORY};
 use lines::LineEdit;
 pub(crate) use lint::Lints;
+#[cfg(test)]
+pub(crate) use preview::read as read_preview;
+pub(crate) use preview::{DELAY as PREVIEW_DELAY, FilePreview, PreviewEvent, Previews};
 pub(crate) use run::{Run, RunEvent, RunStatus};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
@@ -219,6 +223,7 @@ pub(crate) enum Message {
     Opened(TabId, Result<Opened, String>),
     SelectTab(TabId),
     CloseTab(TabId),
+    Preview(PreviewEvent),
     /// Show a linter finding: tab, and the characters it is about.
     ShowProblem(TabId, std::ops::Range<usize>),
     Scrolled(TabId, View),
@@ -299,6 +304,8 @@ pub(crate) struct App {
     pub sql: SqlState,
     /// What the linter finds in the open SQL editors.
     pub lints: Lints,
+    /// What hover previews show of data files.
+    pub previews: Previews,
     pub tools: ToolWindows,
     /// Island sizes, as saved.
     pub layout: project::Layout,
@@ -391,9 +398,7 @@ impl App {
             sql: SqlState::default(),
             tools: ToolWindows::default(),
             layout: project::Layout::default(),
-            window: args
-                .size
-                .map_or(Size::new(1440.0, 900.0), |(w, h)| Size::new(w, h)),
+            window: initial_size(args.size),
             drag: None,
             saved: ProjectState::default(),
             state_dir: state_dir(root.as_deref()),
@@ -413,6 +418,7 @@ impl App {
             config: args.config,
             system_motion: None,
             lints: Lints::default(),
+            previews: Previews::default(),
             log: Vec::new(),
             notifications: Vec::new(),
             expanded_tables: HashSet::new(),
@@ -933,14 +939,8 @@ impl App {
             Message::ResizeFrom(direction) => {
                 window::latest().and_then(move |id| window::drag_resize(id, direction))
             }
-            Message::ToggleFolder(dir) => {
-                self.explorer.toggle(&dir);
-                Task::none()
-            }
-            Message::ToggleTable(path) => {
-                if !self.expanded_tables.remove(&path) {
-                    self.expanded_tables.insert(path);
-                }
+            Message::ToggleFolder(_) | Message::ToggleTable(_) => {
+                self.tree_message(message);
                 Task::none()
             }
             Message::Open(path) => self.open(path),
@@ -954,6 +954,7 @@ impl App {
                 Task::none()
             }
             Message::ShowProblem(id, range) => self.show_problem(id, range),
+            Message::Preview(event) => self.preview_event(event),
             Message::Scrolled(id, view) => self.scrolled(id, view),
             Message::Wheel(id, view) => self.wheel(id, view),
             Message::Frame(now) => self.frame(now),
@@ -1007,6 +1008,17 @@ impl App {
                 self.layout_event(message);
                 Task::none()
             }
+        }
+    }
+
+    /// Opens or closes a folder in Project or a table in Database.
+    fn tree_message(&mut self, message: Message) {
+        match message {
+            Message::ToggleFolder(dir) => self.explorer.toggle(&dir),
+            Message::ToggleTable(path) if !self.expanded_tables.remove(&path) => {
+                self.expanded_tables.insert(path);
+            }
+            _ => {}
         }
     }
 
@@ -1580,6 +1592,11 @@ impl App {
     pub(crate) const fn platform(&self) -> Platform {
         self.chrome.os
     }
+}
+
+/// The window's size at start: `--size` if given.
+fn initial_size(size: Option<(f32, f32)>) -> Size {
+    size.map_or(Size::new(1440.0, 900.0), |(w, h)| Size::new(w, h))
 }
 
 /// Runs blocking, CPU-bound work on the blocking thread pool.
