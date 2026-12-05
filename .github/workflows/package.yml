@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Builds the installers for every OS. Called by the nightly and release
 # workflows; the packages are uploaded as artifacts named dataworks-*.
+# Changes to packaging itself are checked on push and in pull requests.
 name: Package
 
 on:
@@ -10,6 +11,21 @@ on:
         description: Names the files, e.g. nightly or 0.1.0-alpha.1
         required: true
         type: string
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/package.yml
+      - xtask/src/package.rs
+      - crates/dataworks/build.rs
+      - crates/dataworks/windows/**
+      - assets/icons/**
+  pull_request:
+    paths:
+      - .github/workflows/package.yml
+      - xtask/src/package.rs
+      - crates/dataworks/build.rs
+      - crates/dataworks/windows/**
+      - assets/icons/**
 
 permissions:
   contents: read
@@ -54,7 +70,7 @@ jobs:
       - name: Build and package
         shell: bash
         run: |
-          args=(--label "${{ inputs.label }}")
+          args=(--label "${{ inputs.label || 'check' }}")
           if [ -n "${{ matrix.target }}" ]; then args+=(--target "${{ matrix.target }}"); fi
           cargo xtask package "${args[@]}"
       - uses: actions/upload-artifact@v4
