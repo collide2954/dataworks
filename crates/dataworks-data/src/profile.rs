@@ -80,14 +80,16 @@ impl ColumnProfile {
 pub(crate) fn profile(column: &Column, s: &Series) -> crate::Result<ColumnProfile> {
     let count = s.len() as u64;
     let nulls = s.null_count() as u64;
-    let distinct = s.n_unique().ok().map(|n| n as u64);
-    let stats = if column.kind.is_numeric() {
-        numeric(s)?
+    let (distinct, stats) = if column.kind.is_numeric() {
+        (s.n_unique().ok(), numeric(s)?)
     } else if matches!(column.kind, ColumnKind::Other) {
-        Stats::None
+        (s.n_unique().ok(), Stats::None)
     } else {
-        top_values(s, 6)?
+        // One hash pass: the value counts also give the distinct count.
+        let (groups, top) = top_values(s, 6)?;
+        (Some(groups), top)
     };
+    let distinct = distinct.map(|n| n as u64);
     Ok(ColumnProfile {
         name: column.name.clone(),
         kind: column.kind,
@@ -173,7 +175,9 @@ fn histogram(values: &[f64], min: f64, max: f64) -> Histogram {
     Histogram { min, max, counts }
 }
 
-fn top_values(s: &Series, k: usize) -> crate::Result<Stats> {
+/// The number of distinct values (null counts as one), and the `k` most
+/// frequent.
+fn top_values(s: &Series, k: usize) -> crate::Result<(usize, Stats)> {
     let counts = s.value_counts(true, false, PlSmallStr::from_static("n"), false)?;
     let values = counts.select_at_idx(0);
     let ns = counts.column("n")?.cast(&DataType::UInt64)?;
@@ -186,7 +190,7 @@ fn top_values(s: &Series, k: usize) -> crate::Result<Stats> {
         );
         top.push((label, ns.get(i).unwrap_or(0)));
     }
-    Ok(Stats::Categorical { top })
+    Ok((counts.height(), Stats::Categorical { top }))
 }
 
 #[cfg(test)]
