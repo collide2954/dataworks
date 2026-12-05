@@ -442,6 +442,22 @@ mod tests {
         render(&a); // unreadable
     }
 
+    /// Renders the inspector for a text column with repeated values.
+    #[test]
+    fn renders_most_frequent_values() {
+        let d = workspace();
+        std::fs::write(d.path().join("c.csv"), "kind\ncash\ncard\ncard\napp\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let id = open_now(&mut a, d.path().join("c.csv"));
+        let p = a.active_table().unwrap().dataset.profile(0).unwrap();
+        let _task = a.update(Message::SelectColumn(id, 0));
+        let _task = a.update(Message::Profiled(id, 0, Ok(p)));
+        render(&a);
+    }
+
     /// Renders file tabs and the Run tool window in every state.
     #[test]
     fn renders_documents_and_runs() {
