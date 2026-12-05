@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use dataworks_sql::complete::{Item, TableInfo, complete};
 use dataworks_sql::names::{identifier, is_database, quote_string, view_names};
-use dataworks_sql::{Engine, Outcome};
+use dataworks_sql::{Engine, Outcome, lex};
 use iced::Task;
 use iced::widget::text_editor::{self, Action, Cursor, Edit, Position};
 
@@ -225,6 +225,20 @@ impl Console {
     }
 }
 
+/// What running `editor` runs: the selection, else the statement at the
+/// cursor, or with `whole` every statement.
+fn query_text(editor: &text_editor::Content, whole: bool) -> String {
+    if let Some(selected) = editor.selection().filter(|s| !s.trim().is_empty()) {
+        return selected;
+    }
+    let text = editor.text();
+    let at = offset_of(&text, editor.cursor().position);
+    match lex::statement_at(&text, at) {
+        Some(r) if !whole => text[r].to_owned(),
+        _ => text,
+    }
+}
+
 /// The byte offset of an editor position. Columns are bytes into the line.
 fn offset_of(text: &str, at: Position) -> usize {
     let line_start: usize = text.split_inclusive('\n').take(at.line).map(str::len).sum();
@@ -254,8 +268,9 @@ pub(crate) struct SqlState {
     /// Whether the engine failed to start.
     pub failed: bool,
     queries: usize,
-    /// A console to run as soon as the engine is ready (`--sql`).
-    run_when_ready: Option<TabId>,
+    /// A console or SQL file to run as soon as the engine is ready
+    /// (`--sql`), and whether all of it.
+    run_when_ready: Option<(TabId, bool)>,
 }
 
 impl SqlState {
@@ -433,7 +448,7 @@ impl App {
             SqlEvent::Started(result) => {
                 self.sql_started(result);
                 match self.sql.run_when_ready.take() {
-                    Some(id) if self.sql.is_ready() => self.run_console(id),
+                    Some((id, whole)) if self.sql.is_ready() => self.run_console(id, whole),
                     _ => {
                         let filter = self.filter_when_ready();
                         Task::batch([filter, self.maybe_capture()])
@@ -454,7 +469,7 @@ impl App {
                 }
                 Task::none()
             }
-            SqlEvent::Run(id) => self.run_console(id),
+            SqlEvent::Run(id) => self.run_console(id, false),
             SqlEvent::Done(id, result) => {
                 self.query_done(id, result);
                 Task::batch([self.ensure_page(id), self.maybe_capture()])
@@ -565,9 +580,9 @@ impl App {
         if let Some(c) = self.console_mut(id) {
             *c = Console::new(sql);
             if self.sql.is_ready() {
-                return Task::batch([focus, self.run_console(id)]);
+                return Task::batch([focus, self.run_console(id, true)]);
             }
-            self.sql.run_when_ready = Some(id);
+            self.sql.run_when_ready = Some((id, true));
         }
         focus
     }
@@ -589,19 +604,18 @@ impl App {
     }
 
     /// Runs the selection, or all of it, of console or SQL file `id`.
-    pub(super) fn run_console(&mut self, id: TabId) -> Task<Message> {
+    /// Runs the selection, else the statement at the cursor (or, with
+    /// `whole`, every statement) of console or SQL file `id`.
+    pub(super) fn run_console(&mut self, id: TabId, whole: bool) -> Task<Message> {
         let editor = match self.tab(id).map(|t| &t.content) {
             Some(TabContent::Console(c)) => &c.editor,
             Some(TabContent::Document(d)) if d.language == Language::Sql => &d.editor,
             _ => return Task::none(),
         };
-        let sql = editor
-            .selection()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| editor.text());
+        let sql = query_text(editor, whole);
         if !self.sql.is_ready() && !self.sql.failed {
             // Runs as soon as DuckDB is up.
-            self.sql.run_when_ready = Some(id);
+            self.sql.run_when_ready = Some((id, whole));
             return Task::none();
         }
         self.sql.queries += 1;
@@ -732,6 +746,33 @@ mod tests {
     fn console(a: &mut App) -> TabId {
         let _task = a.update(Message::Command(Command::NewConsole));
         a.active.unwrap()
+    }
+
+    #[test]
+    fn runs_the_statement_at_the_cursor() {
+        let mut editor = text_editor::Content::with_text("SELECT 1;\nSELECT 2;\n");
+        assert_eq!(query_text(&editor, false), "SELECT 1", "the first");
+        editor.move_to(Cursor {
+            position: Position { line: 1, column: 3 },
+            selection: None,
+        });
+        assert_eq!(
+            query_text(&editor, false),
+            "SELECT 2",
+            "the one under the cursor"
+        );
+        assert_eq!(
+            query_text(&editor, true),
+            "SELECT 1;\nSELECT 2;\n",
+            "everything"
+        );
+        editor.move_to(Cursor {
+            position: Position { line: 0, column: 8 },
+            selection: Some(Position { line: 0, column: 0 }),
+        });
+        assert_eq!(query_text(&editor, true), "SELECT 1", "the selection");
+        let empty = text_editor::Content::with_text("-- nothing");
+        assert_eq!(query_text(&empty, false), "-- nothing", "no statement");
     }
 
     /// Runs `sql` in console `id` the way the app would, synchronously.

@@ -281,7 +281,7 @@ impl App {
                 if let Some(tab) = self.active_tab()
                     && matches!(&tab.content, TabContent::Document(d) if d.language == Language::Sql)
                 {
-                    return self.run_console(tab.id);
+                    return self.run_console(tab.id, true);
                 }
                 let file = self.active_tab().and_then(|t| match &t.content {
                     TabContent::Document(d) if d.language == Language::Python => {

@@ -257,6 +257,19 @@ pub fn statements(text: &str) -> Vec<Range<usize>> {
     out
 }
 
+/// The statement the cursor at byte `offset` is in, DataGrip style: the
+/// last one starting at or before it (so a cursor after `;` or on a blank
+/// line runs the statement above), else the first.
+#[must_use]
+pub fn statement_at(text: &str, offset: usize) -> Option<Range<usize>> {
+    let all = statements(text);
+    all.iter()
+        .rev()
+        .find(|r| r.start <= offset)
+        .or_else(|| all.first())
+        .cloned()
+}
+
 /// The first keyword or identifier of `statement`, upper case, skipping
 /// comments and parentheses.
 #[must_use]
@@ -558,6 +571,19 @@ mod tests {
         }
         assert_eq!(scan("", State::String).1, State::String, "empty line");
         assert_eq!(scan("x", State::Normal).1, State::Normal, "normal");
+    }
+
+    #[test]
+    fn finds_the_statement_at_the_cursor() {
+        let text = "  SELECT 1;\n\nSELECT 2;\nSELECT 3";
+        let at = |offset| statement_at(text, offset).map(|r| &text[r]);
+        assert_eq!(at(0), Some("SELECT 1"), "before the first");
+        assert_eq!(at(5), Some("SELECT 1"), "inside");
+        assert_eq!(at(11), Some("SELECT 1"), "after its semicolon");
+        assert_eq!(at(12), Some("SELECT 1"), "on the blank line below");
+        assert_eq!(at(13), Some("SELECT 2"), "at the start of the next");
+        assert_eq!(at(text.len()), Some("SELECT 3"), "at the end");
+        assert_eq!(statement_at("-- none", 0), None, "no statements");
     }
 
     #[test]
