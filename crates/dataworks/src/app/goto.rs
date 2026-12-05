@@ -105,7 +105,7 @@ mod tests {
     fn moves_the_cursor() {
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("a.py");
-        fs::write(&file, "one\ntwo\nthree\n").unwrap();
+        fs::write(&file, "one\ntwo\nthrée\n").unwrap();
         let mut a = app(Args {
             workspace: Some(d.path().into()),
             ..Args::default()
@@ -131,6 +131,19 @@ mod tests {
             (2, 2),
             "line 3, column 3"
         );
+        assert_eq!(doc.position(), (3, 3), "as the status bar shows it");
+        let _task = a.update(Message::GoTo(GoToEvent::Open));
+        let _task = a.update(Message::GoTo(GoToEvent::Input("3:5".into())));
+        let _task = a.update(Message::GoTo(GoToEvent::Submit));
+        let TabContent::Document(doc) = &a.active_tab().unwrap().content else {
+            unreachable!("a document");
+        };
+        assert_eq!(
+            doc.editor.cursor().position.column,
+            5,
+            "a byte offset past é"
+        );
+        assert_eq!(doc.position(), (3, 5), "counted in characters");
         assert_eq!(c.selection, None, "a caret");
         let _task = a.update(Message::GoTo(GoToEvent::Open));
         let _task = a.update(Message::GoTo(GoToEvent::Close));

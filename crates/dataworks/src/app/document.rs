@@ -53,6 +53,17 @@ pub(crate) fn editor_id(id: TabId) -> iced::widget::Id {
 }
 
 impl Document {
+    /// The cursor's line and column, 1-based, the column in characters.
+    pub(crate) fn position(&self) -> (usize, usize) {
+        let at = self.editor.cursor().position;
+        let column = self.editor.line(at.line).map_or(0, |l| {
+            l.text
+                .get(..at.column)
+                .map_or(at.column, |s| s.chars().count())
+        });
+        (at.line + 1, column + 1)
+    }
+
     /// The index of 1-based `line`, clamped to the text.
     fn line_index(&self, line: usize) -> usize {
         line.saturating_sub(1)

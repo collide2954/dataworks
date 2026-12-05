@@ -214,6 +214,22 @@ fn status_bar(app: &App) -> El<'_> {
                 Language::Sql => "SQL",
                 Language::Plain => "Text",
             };
+            let (line, column) = doc.position();
+            let position = button(label(
+                format!("{line}:{column}"),
+                TextSize::Small,
+                t.text_dim,
+            ))
+            .padding([1, 4])
+            .style(style::ghost(t, false))
+            .on_press(Message::GoTo(crate::app::GoToEvent::Open));
+            right = right.push(tip(
+                t,
+                position,
+                "Go to Line:Column",
+                app.keymap.shortcut(crate::keymap::Command::GoToLine),
+                tooltip::Position::Top,
+            ));
             right = right.push(item(language.to_owned()));
             right = right.push(item(doc.line_ending().to_owned()));
             right = right.push(item("UTF-8".to_owned()));
