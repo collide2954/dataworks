@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The main toolbar (title bar): project, branch and run widgets, like the
+//! JetBrains New UI.
+
+use dataworks_platform::Platform;
+use dataworks_ui::titlebar::TitleBar;
+use dataworks_ui::{Icon, Tokens, fonts, style};
+use iced::widget::{Space, button, container, row, text, tooltip::Position};
+use iced::{Alignment, Border, Color, Length, Theme};
+
+use super::{El, icon_button, interpreter, label, tip};
+use crate::app::{App, Message};
+use crate::keymap::Command;
+use crate::tools::Tool;
+
+/// Tile colors for the project widget, picked by project name.
+const TILE_COLORS: [u32; 6] = [
+    0x35_74_F0, 0x2F_A4_A9, 0x95_5A_E0, 0xE0_88_55, 0x5F_B8_65, 0xD5_56_8B,
+];
+
+pub(super) fn main_toolbar(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let mut leading = row![].spacing(2).align_y(Alignment::Center).padding([0, 6]);
+    if app.platform() != Platform::MacOs {
+        // Windows and Linux: the main menu lives behind a hamburger button.
+        leading = leading.push(tip(
+            t,
+            icon_button(
+                t,
+                Icon::Menu,
+                30.0,
+                Some(Message::Command(Command::FindAction)),
+            ),
+            "Main Menu",
+            None,
+            Position::Bottom,
+        ));
+    }
+    leading = leading.push(project_widget(app)).push(widget_button(
+        t,
+        row![
+            Icon::GitBranch.view(13.0).color(t.text_dim),
+            label(
+                app.branch
+                    .clone()
+                    .unwrap_or_else(|| "Version control".to_owned()),
+                13.0,
+                t.text
+            ),
+            Icon::ChevronDown.view(10.0).color(t.text_faint),
+        ],
+        None,
+    ));
+    let shortcut = |c| app.keymap.shortcut(c);
+    let trailing = row![
+        run_widget(app),
+        Space::new().width(10),
+        tip(
+            t,
+            icon_button(
+                t,
+                Icon::Search,
+                30.0,
+                Some(Message::Command(Command::SearchEverywhere))
+            ),
+            "Search Everywhere",
+            shortcut(Command::SearchEverywhere),
+            Position::Bottom,
+        ),
+        tip(
+            t,
+            icon_button(
+                t,
+                Icon::Settings,
+                30.0,
+                Some(Message::Command(Command::FindAction))
+            ),
+            "Find Action",
+            shortcut(Command::FindAction),
+            Position::Bottom,
+        ),
+        Space::new().width(6),
+    ]
+    .spacing(2)
+    .align_y(Alignment::Center);
+    TitleBar::new(&app.chrome, t)
+        .maximized(app.maximized)
+        .leading(leading)
+        .trailing(trailing)
+        .view(Message::TitleBar)
+}
+
+/// A borderless toolbar widget button (project, branch, environment).
+fn widget_button(
+    t: Tokens,
+    content: iced::widget::Row<'_, Message>,
+    on_press: Option<Message>,
+) -> El<'_> {
+    button(content.spacing(7).align_y(Alignment::Center))
+        .padding([5, 8])
+        .style(style::ghost(t, false))
+        .on_press_maybe(on_press)
+        .into()
+}
+
+fn project_widget(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let name = app.explorer.name();
+    let color = tile_color(&name);
+    let tile = container(
+        text(initials(&name))
+            .size(10.0)
+            .font(fonts::UI_SEMIBOLD)
+            .color(Color::WHITE),
+    )
+    .center_x(20)
+    .center_y(20)
+    .style(move |_: &Theme| container::Style {
+        background: Some(color.into()),
+        border: Border {
+            radius: 5.0.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    });
+    widget_button(
+        t,
+        row![
+            tile,
+            text(name).size(13.0).font(fonts::UI_SEMIBOLD).color(t.text),
+            Icon::ChevronDown.view(10.0).color(t.text_faint),
+        ],
+        Some(Message::Command(Command::Tool(Tool::Project))),
+    )
+}
+
+fn run_widget(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let has_env = matches!(app.pixi, Some(Ok(_)));
+    let env = widget_button(
+        t,
+        row![
+            Icon::Box
+                .view(13.0)
+                .color(if has_env { t.success } else { t.text_faint }),
+            label(interpreter(app), 13.0, t.text),
+            Icon::ChevronDown.view(10.0).color(t.text_faint),
+        ],
+        Some(Message::Command(Command::Tool(Tool::Packages))),
+    );
+    // Run and Debug light up once language agents land (milestone 3).
+    let run = tip(
+        t,
+        container(Icon::Play.view(15.0).color(t.text_faint)).center(30),
+        "Run",
+        Some("Python agent arrives in M3".to_owned()),
+        Position::Bottom,
+    );
+    let debug = tip(
+        t,
+        container(Icon::Bug.view(14.0).color(t.text_faint)).center(30),
+        "Debug",
+        Some("Python agent arrives in M3".to_owned()),
+        Position::Bottom,
+    );
+    row![env, run, debug, icon_button(t, Icon::More, 30.0, None)]
+        .spacing(2)
+        .align_y(Alignment::Center)
+        .width(Length::Shrink)
+        .into()
+}
+
+/// Up to two initials: the first letters of the first two words of `name`.
+pub(super) fn initials(name: &str) -> String {
+    let mut words = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty());
+    let first: Vec<char> = words
+        .next()
+        .map(|w| w.chars().collect())
+        .unwrap_or_default();
+    let second = words.next().and_then(|w| w.chars().next());
+    let picked: String = match (first.as_slice(), second) {
+        ([], _) => "?".to_owned(),
+        ([a, ..], Some(b)) => [*a, b].iter().collect(),
+        (letters, None) => letters.iter().take(2).collect(),
+    };
+    picked.to_uppercase()
+}
+
+/// A stable tile color for `name`.
+pub(super) fn tile_color(name: &str) -> Color {
+    let sum = name.bytes().fold(0_usize, |acc, b| {
+        acc.wrapping_mul(31).wrapping_add(usize::from(b))
+    });
+    let hex = TILE_COLORS[sum % TILE_COLORS.len()];
+    let [_, r, g, b] = hex.to_be_bytes();
+    Color::from_rgb8(r, g, b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_initials() {
+        assert_eq!(initials("taxi-insights"), "TI", "two words");
+        assert_eq!(initials("dataworks"), "DA", "one word");
+        assert_eq!(initials("x"), "X", "single letter");
+        assert_eq!(initials("my cool_project"), "MC", "first two words");
+        assert_eq!(initials("--"), "?", "no letters");
+        assert_eq!(initials(""), "?", "empty");
+    }
+
+    #[test]
+    fn tile_colors_are_stable() {
+        assert_eq!(
+            tile_color("taxi-insights"),
+            tile_color("taxi-insights"),
+            "deterministic"
+        );
+        let distinct: std::collections::HashSet<String> = ["a", "b", "c", "d", "e", "f", "g", "h"]
+            .iter()
+            .map(|n| format!("{:?}", tile_color(n)))
+            .collect();
+        assert!(distinct.len() > 3, "names spread over the palette");
+    }
+}

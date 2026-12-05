@@ -85,44 +85,44 @@ const fn alpha(c: Color, a: f32) -> Color {
 }
 
 impl Tokens {
-    /// The dark palette.
+    /// The dark palette, after JetBrains Islands Dark: neutral grays and a blue accent.
     pub const DARK: Self = Self {
         appearance: Appearance::Dark,
-        bg_canvas: rgb(0x08_0A_0E),
-        bg_base: rgb(0x12_15_1B),
-        bg_panel: rgb(0x16_1A_21),
-        bg_raised: rgb(0x1E_23_2C),
-        bg_hover: rgb(0x25_2B_36),
-        bg_stripe: rgb(0x15_18_1F),
-        border: rgb(0x26_2C_37),
-        text: rgb(0xE6_E9_EF),
-        text_dim: rgb(0x9A_A3_B2),
-        text_faint: rgb(0x5F_68_79),
-        accent: rgb(0x7C_6C_FF),
-        accent_soft: alpha(rgb(0x7C_6C_FF), 0.16),
-        success: rgb(0x3F_B9_50),
-        warning: rgb(0xE3_B3_41),
-        danger: rgb(0xE8_11_23),
+        bg_canvas: rgb(0x0F_10_12),
+        bg_base: rgb(0x1C_1D_20),
+        bg_panel: rgb(0x23_24_28),
+        bg_raised: rgb(0x2B_2D_30),
+        bg_hover: rgb(0x2F_31_35),
+        bg_stripe: rgb(0x20_21_24),
+        border: rgb(0x31_33_38),
+        text: rgb(0xDF_E1_E5),
+        text_dim: rgb(0x9C_A0_A8),
+        text_faint: rgb(0x6F_73_7A),
+        accent: rgb(0x35_74_F0),
+        accent_soft: alpha(rgb(0x35_74_F0), 0.24),
+        success: rgb(0x5F_B8_65),
+        warning: rgb(0xE5_B4_3B),
+        danger: rgb(0xE5_48_4D),
     };
 
-    /// The light palette.
+    /// The light palette, after JetBrains Islands Light.
     pub const LIGHT: Self = Self {
         appearance: Appearance::Light,
-        bg_canvas: rgb(0xE6_E9_EE),
+        bg_canvas: rgb(0xE7_E9_ED),
         bg_base: rgb(0xFF_FF_FF),
-        bg_panel: rgb(0xF6_F7_F9),
+        bg_panel: rgb(0xF7_F8_FA),
         bg_raised: rgb(0xFF_FF_FF),
-        bg_hover: rgb(0xEB_ED_F2),
-        bg_stripe: rgb(0xF9_FA_FB),
-        border: rgb(0xE1_E4_EA),
-        text: rgb(0x1B_1F_27),
-        text_dim: rgb(0x55_5E_6E),
-        text_faint: rgb(0x8E_96_A4),
-        accent: rgb(0x5B_4B_F5),
-        accent_soft: alpha(rgb(0x5B_4B_F5), 0.12),
-        success: rgb(0x1A_7F_37),
+        bg_hover: rgb(0xEB_EC_F0),
+        bg_stripe: rgb(0xFA_FA_FB),
+        border: rgb(0xDF_E1_E5),
+        text: rgb(0x1E_1F_22),
+        text_dim: rgb(0x5C_60_6B),
+        text_faint: rgb(0x81_85_94),
+        accent: rgb(0x35_74_F0),
+        accent_soft: alpha(rgb(0x35_74_F0), 0.14),
+        success: rgb(0x20_80_3A),
         warning: rgb(0x9A_67_00),
-        danger: rgb(0xE8_11_23),
+        danger: rgb(0xC9_25_2D),
     };
 
     /// Tokens for an appearance.

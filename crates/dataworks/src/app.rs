@@ -1,25 +1,39 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Application state and update logic (the Elm architecture).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dataworks_data::{ColumnProfile, Dataset, Page};
+use dataworks_data::{ColumnProfile, Dataset, Format, Page};
 use dataworks_platform::{Chrome, Platform};
 use dataworks_ui::grid::{self, Layout, Metrics, View};
 use dataworks_ui::titlebar;
 use dataworks_ui::{Appearance, Tokens};
+use iced::keyboard::key::Physical;
+use iced::keyboard::{Key, Modifiers};
+use iced::widget::Id;
 use iced::{Size, Task, window};
 
 use crate::args::Args;
 use crate::capture;
 use crate::explorer::Explorer;
+use crate::keymap::{Chord, Command, DoubleShift, KeyCode, Keymap};
+use crate::search::{self, Corpus, Hit, IndexedColumn, IndexedFile, Scope, Target};
+use crate::tools::{Tool, ToolWindows};
+use crate::view::thousands;
+use crate::workspace::{self, PixiManifest};
 
 /// Rows fetched per page request.
 const PAGE_ROWS: usize = 512;
 /// Rows fetched above the viewport so scrolling up is instant.
 const PAGE_LEAD: u64 = 128;
+/// Largest non-columnar, non-CSV file whose schema is indexed for search.
+const MAX_EAGER_INDEX_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The Search Everywhere text field.
+pub(crate) const SEARCH_INPUT: Id = Id::new("search-everywhere");
 
 /// Stable identity of an open tab.
 pub(crate) type TabId = u64;
@@ -67,12 +81,57 @@ pub(crate) enum Opened {
     Text(Arc<str>),
 }
 
+/// Severity of a console line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Level {
+    Info,
+    Warning,
+    Error,
+}
+
+/// One line in the console tool window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LogLine {
+    /// Time since startup.
+    pub at: Duration,
+    pub level: Level,
+    pub text: String,
+}
+
+/// A notification balloon in the Notifications tool window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Notification {
+    pub level: Level,
+    pub title: String,
+    pub body: String,
+}
+
+/// State of the Search Everywhere popup.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct SearchPopup {
+    pub query: String,
+    pub scope: Scope,
+    pub selected: usize,
+}
+
+/// A raw key press, as delivered by the keyboard subscription.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct KeyPress {
+    pub key: Key,
+    pub physical: Physical,
+    pub modifiers: Modifiers,
+    pub repeat: bool,
+    /// Whether a widget (e.g. a text field) already handled the key.
+    pub captured: bool,
+}
+
 /// Every event the application reacts to.
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     TitleBar(titlebar::Action),
     ResizeFrom(window::Direction),
     ToggleFolder(PathBuf),
+    ToggleTable(PathBuf),
     Open(PathBuf),
     Opened(TabId, Result<Opened, String>),
     SelectTab(TabId),
@@ -82,9 +141,14 @@ pub(crate) enum Message {
     PageLoaded(TabId, Result<Page, String>),
     SelectColumn(usize),
     Profiled(TabId, usize, Result<ColumnProfile, String>),
-    ToggleAppearance,
-    ToggleSidebar,
-    Search(String),
+    Indexed(Result<Vec<IndexedColumn>, String>),
+    Key(KeyPress),
+    Command(Command),
+    SearchInput(String),
+    SearchScope(Scope),
+    SearchPick(usize),
+    SearchClose,
+    DismissNotification(usize),
     CaptureNow,
     Captured(window::Screenshot),
 }
@@ -93,13 +157,25 @@ pub(crate) enum Message {
 pub(crate) struct App {
     pub tokens: Tokens,
     pub chrome: Chrome,
+    pub keymap: Keymap,
     pub maximized: bool,
     pub explorer: Explorer,
+    pub files: Vec<IndexedFile>,
+    pub columns: Vec<IndexedColumn>,
+    pub pixi: Option<Result<PixiManifest, String>>,
+    pub branch: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: Option<TabId>,
-    pub sidebar: bool,
-    pub search: String,
+    pub tools: ToolWindows,
+    pub popup: Option<SearchPopup>,
+    pub log: Vec<LogLine>,
+    pub notifications: Vec<Notification>,
+    pub expanded_tables: HashSet<PathBuf>,
     pub notice: Option<String>,
+    saved_tools: Option<ToolWindows>,
+    double_shift: DoubleShift,
+    started: Instant,
+    indexing: bool,
     next_id: TabId,
     pending_select: Option<usize>,
     screenshot: Option<PathBuf>,
@@ -108,27 +184,129 @@ pub(crate) struct App {
 impl App {
     /// Builds initial state from the command line and starts opening files.
     pub(crate) fn boot(args: Args) -> (Self, Task<Message>) {
-        let chrome = Chrome::detect_for(args.chrome.unwrap_or_else(Platform::current));
-        let explorer = args
-            .workspace_root()
-            .map(|r| Explorer::scan(&r))
-            .unwrap_or_default();
+        let platform = args.chrome.unwrap_or_else(Platform::current);
+        let chrome = Chrome::detect_for(platform);
+        let root = args.workspace_root();
+        let explorer = root.as_deref().map(Explorer::scan).unwrap_or_default();
+        let files = explorer
+            .files()
+            .map(|n| IndexedFile {
+                path: n.path.clone(),
+                name: n.name.clone(),
+                relative: explorer.relative(n.path.parent().unwrap_or(&n.path)),
+            })
+            .collect();
         let mut app = Self {
             tokens: Tokens::for_appearance(args.appearance),
             chrome,
+            keymap: Keymap::jetbrains(platform),
             maximized: false,
+            pixi: root.as_deref().and_then(PixiManifest::load),
+            branch: root.as_deref().and_then(workspace::git_branch),
             explorer,
+            files,
+            columns: Vec::new(),
             tabs: Vec::new(),
             active: None,
-            sidebar: true,
-            search: String::new(),
+            tools: ToolWindows::default(),
+            popup: args.search.map(|query| SearchPopup {
+                query,
+                ..SearchPopup::default()
+            }),
+            log: Vec::new(),
+            notifications: Vec::new(),
+            expanded_tables: HashSet::new(),
             notice: None,
+            saved_tools: None,
+            double_shift: DoubleShift::default(),
+            started: Instant::now(),
+            indexing: false,
             next_id: 0,
             pending_select: args.select_column,
             screenshot: args.screenshot,
         };
-        let tasks: Vec<_> = args.open.into_iter().map(|p| app.open(p)).collect();
+        app.welcome();
+        let mut tasks: Vec<_> = args.open.into_iter().map(|p| app.open(p)).collect();
+        tasks.push(app.index_columns());
+        if app.popup.is_some() {
+            tasks.push(iced::widget::operation::focus(SEARCH_INPUT));
+        }
         (app, Task::batch(tasks))
+    }
+
+    fn welcome(&mut self) {
+        let search = self
+            .keymap
+            .shortcut(Command::SearchEverywhere)
+            .unwrap_or_default();
+        let action = self
+            .keymap
+            .shortcut(Command::FindAction)
+            .unwrap_or_default();
+        self.notifications.push(Notification {
+            level: Level::Info,
+            title: "Welcome to DataWorks".to_owned(),
+            body: format!(
+                "{search} searches files, columns and actions. {action} finds any action."
+            ),
+        });
+        let env = match &self.pixi {
+            Some(Ok(m)) => format!(
+                "pixi workspace · {} packages · {}",
+                m.packages.len(),
+                m.platforms.join(", ")
+            ),
+            Some(Err(e)) => {
+                self.notifications.push(Notification {
+                    level: Level::Warning,
+                    title: "pixi.toml could not be read".to_owned(),
+                    body: e.clone(),
+                });
+                format!("pixi.toml is invalid: {e}")
+            }
+            None => "no pixi.toml: environments are unmanaged".to_owned(),
+        };
+        self.log(
+            Level::Info,
+            format!("DataWorks started · workspace {}", self.explorer.name()),
+        );
+        self.log(Level::Info, env);
+    }
+
+    /// Appends a console line; errors also show in the status bar.
+    pub(crate) fn log(&mut self, level: Level, text: String) {
+        if level == Level::Error {
+            self.notice = Some(text.clone());
+        }
+        self.log.push(LogLine {
+            at: self.started.elapsed(),
+            level,
+            text,
+        });
+    }
+
+    /// Number of warnings and errors (the Problems badge).
+    pub(crate) fn problem_count(&self) -> usize {
+        self.log.iter().filter(|l| l.level != Level::Info).count()
+    }
+
+    /// Reads every workspace dataset's schema in the background, so Search
+    /// Everywhere can find columns across files.
+    fn index_columns(&mut self) -> Task<Message> {
+        let paths: Vec<PathBuf> = self
+            .explorer
+            .files()
+            .filter(|n| n.format.is_some())
+            .map(|n| n.path.clone())
+            .collect();
+        if paths.is_empty() {
+            return Task::none();
+        }
+        self.indexing = true;
+        Task::perform(
+            blocking(move || Ok(index_schemas(&paths))),
+            Message::Indexed,
+        )
     }
 
     /// Window title.
@@ -141,6 +319,14 @@ impl App {
 
     pub(crate) fn active_tab(&self) -> Option<&Tab> {
         self.tabs.iter().find(|t| Some(t.id) == self.active)
+    }
+
+    /// The active tab's table, if it shows one.
+    pub(crate) fn active_table(&self) -> Option<&Table> {
+        match &self.active_tab()?.content {
+            TabContent::Table(t) => Some(t),
+            _ => None,
+        }
     }
 
     fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
@@ -179,6 +365,19 @@ impl App {
         })
     }
 
+    /// Results for the open Search Everywhere popup.
+    pub(crate) fn search_hits(&self) -> Vec<Hit> {
+        let Some(popup) = &self.popup else {
+            return Vec::new();
+        };
+        let corpus = Corpus {
+            files: &self.files,
+            columns: &self.columns,
+            actions: &Command::ALL,
+        };
+        search::search(&popup.query, popup.scope, corpus)
+    }
+
     /// Applies one message.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         match message {
@@ -188,6 +387,12 @@ impl App {
             }
             Message::ToggleFolder(dir) => {
                 self.explorer.toggle(&dir);
+                Task::none()
+            }
+            Message::ToggleTable(path) => {
+                if !self.expanded_tables.remove(&path) {
+                    self.expanded_tables.insert(path);
+                }
                 Task::none()
             }
             Message::Open(path) => self.open(path),
@@ -208,45 +413,35 @@ impl App {
                 table.viewport = size;
                 self.ensure_page()
             }
-            Message::PageLoaded(id, result) => {
-                if let Some(Tab {
-                    content: TabContent::Table(t),
-                    ..
-                }) = self.tab_mut(id)
-                {
-                    t.pending_page = None;
-                    match result {
-                        Ok(page) => t.page = page,
-                        Err(e) => self.notice = Some(e),
-                    }
-                }
-                self.ensure_page()
-            }
+            Message::PageLoaded(id, result) => self.page_loaded(id, result),
             Message::SelectColumn(col) => self.select_column(col),
-            Message::Profiled(id, col, result) => {
-                if let Some(Tab {
-                    content: TabContent::Table(t),
-                    ..
-                }) = self.tab_mut(id)
-                    && t.selected == Some(col)
-                {
-                    match result {
-                        Ok(p) => t.profile = Some(p),
-                        Err(e) => self.notice = Some(e),
-                    }
+            Message::Profiled(id, col, result) => self.profiled(id, col, result),
+            Message::Indexed(result) => self.indexed(result),
+            Message::Key(press) => self.key(&press),
+            Message::Command(command) => self.command(command),
+            Message::SearchInput(query) => {
+                if let Some(p) = &mut self.popup {
+                    p.query = query;
+                    p.selected = 0;
                 }
-                self.maybe_capture()
-            }
-            Message::ToggleAppearance => {
-                self.tokens = Tokens::for_appearance(self.tokens.appearance.toggled());
                 Task::none()
             }
-            Message::ToggleSidebar => {
-                self.sidebar = !self.sidebar;
+            Message::SearchScope(scope) => {
+                if let Some(p) = &mut self.popup {
+                    p.scope = scope;
+                    p.selected = 0;
+                }
+                iced::widget::operation::focus(SEARCH_INPUT)
+            }
+            Message::SearchPick(index) => self.activate(index),
+            Message::SearchClose => {
+                self.popup = None;
                 Task::none()
             }
-            Message::Search(q) => {
-                self.search = q;
+            Message::DismissNotification(index) => {
+                if index < self.notifications.len() {
+                    self.notifications.remove(index);
+                }
                 Task::none()
             }
             Message::CaptureNow => window::latest()
@@ -254,6 +449,186 @@ impl App {
                 .map(Message::Captured),
             Message::Captured(shot) => self.save_screenshot(&shot),
         }
+    }
+
+    fn page_loaded(&mut self, id: TabId, result: Result<Page, String>) -> Task<Message> {
+        let mut failed = None;
+        if let Some(Tab {
+            content: TabContent::Table(t),
+            ..
+        }) = self.tab_mut(id)
+        {
+            t.pending_page = None;
+            match result {
+                Ok(page) => t.page = page,
+                Err(e) => failed = Some(e),
+            }
+        }
+        if let Some(e) = failed {
+            self.log(Level::Error, e);
+        }
+        self.ensure_page()
+    }
+
+    fn indexed(&mut self, result: Result<Vec<IndexedColumn>, String>) -> Task<Message> {
+        self.indexing = false;
+        match result {
+            Ok(columns) => {
+                let files = columns
+                    .iter()
+                    .map(|c| &c.path)
+                    .collect::<HashSet<_>>()
+                    .len();
+                self.log(
+                    Level::Info,
+                    format!(
+                        "Indexed {} columns in {files} datasets for Search Everywhere",
+                        thousands(columns.len() as u64)
+                    ),
+                );
+                self.columns = columns;
+            }
+            Err(e) => self.log(Level::Error, e),
+        }
+        self.maybe_capture()
+    }
+
+    fn key(&mut self, press: &KeyPress) -> Task<Message> {
+        let chord = Chord::from_iced(&press.key, press.physical, press.modifiers);
+        let is_shift = chord.is_some_and(|c| c.key == KeyCode::Shift);
+        if press.repeat && is_shift {
+            return Task::none();
+        }
+        if self.double_shift.press(is_shift, Instant::now()) {
+            return self.command(Command::SearchEverywhere);
+        }
+        let Some(chord) = chord else {
+            return Task::none();
+        };
+        if self.popup.is_some()
+            && let Some(task) = self.popup_key(chord)
+        {
+            return task;
+        }
+        if press.captured && !chord.is_global() {
+            return Task::none();
+        }
+        self.keymap
+            .command(chord)
+            .map_or_else(Task::none, |c| self.command(c))
+    }
+
+    /// Navigation inside the Search Everywhere popup.
+    fn popup_key(&mut self, chord: Chord) -> Option<Task<Message>> {
+        if chord.is_global() {
+            return None;
+        }
+        let count = self.search_hits().len();
+        let popup = self.popup.as_mut()?;
+        match chord.key {
+            KeyCode::Escape => {
+                self.popup = None;
+                Some(Task::none())
+            }
+            KeyCode::Down => {
+                popup.selected = if count == 0 {
+                    0
+                } else {
+                    (popup.selected + 1) % count
+                };
+                Some(Task::none())
+            }
+            KeyCode::Up => {
+                popup.selected = popup
+                    .selected
+                    .checked_sub(1)
+                    .unwrap_or_else(|| count.saturating_sub(1));
+                Some(Task::none())
+            }
+            KeyCode::Tab => {
+                popup.scope = popup.scope.next();
+                popup.selected = 0;
+                Some(Task::none())
+            }
+            KeyCode::Enter => {
+                let selected = popup.selected;
+                Some(self.activate(selected))
+            }
+            _ => None,
+        }
+    }
+
+    /// Runs a command from the keymap, Find Action or a button.
+    fn command(&mut self, command: Command) -> Task<Message> {
+        match command {
+            Command::SearchEverywhere => self.open_popup(Scope::All),
+            Command::GoToFile => self.open_popup(Scope::Files),
+            Command::GoToColumn => self.open_popup(Scope::Columns),
+            Command::FindAction => self.open_popup(Scope::Actions),
+            Command::Tool(tool) => {
+                self.tools.toggle(tool);
+                Task::none()
+            }
+            Command::HideAllTools => {
+                self.tools.toggle_all(&mut self.saved_tools);
+                Task::none()
+            }
+            Command::CloseTab => {
+                if let Some(id) = self.active {
+                    self.close_tab(id);
+                }
+                Task::none()
+            }
+            Command::NextTab => self.cycle_tab(true),
+            Command::PreviousTab => self.cycle_tab(false),
+            Command::ToggleTheme => {
+                self.tokens = Tokens::for_appearance(self.tokens.appearance.toggled());
+                Task::none()
+            }
+        }
+    }
+
+    fn open_popup(&mut self, scope: Scope) -> Task<Message> {
+        let popup = self.popup.get_or_insert_with(SearchPopup::default);
+        popup.scope = scope;
+        popup.selected = 0;
+        iced::widget::operation::focus(SEARCH_INPUT)
+    }
+
+    /// Activates the `index`-th search result.
+    fn activate(&mut self, index: usize) -> Task<Message> {
+        let Some(hit) = self.search_hits().into_iter().nth(index) else {
+            return Task::none();
+        };
+        self.popup = None;
+        match hit.target {
+            Target::File(path) => self.open(path),
+            Target::Column { path, index } => {
+                self.tools.show(Tool::Inspector);
+                if let Some(tab) = self.tabs.iter().find(|t| t.path == path) {
+                    self.active = Some(tab.id);
+                    self.select_column(index)
+                } else {
+                    self.pending_select = Some(index);
+                    self.open(path)
+                }
+            }
+            Target::Action(command) => self.command(command),
+        }
+    }
+
+    fn cycle_tab(&mut self, forward: bool) -> Task<Message> {
+        let n = self.tabs.len();
+        let Some(i) = self.tabs.iter().position(|t| Some(t.id) == self.active) else {
+            return Task::none();
+        };
+        let next = if forward {
+            (i + 1) % n
+        } else {
+            (i + n - 1) % n
+        };
+        self.active = Some(self.tabs[next].id);
+        self.ensure_page()
     }
 
     fn window_action(&mut self, action: titlebar::Action) -> Task<Message> {
@@ -271,7 +646,7 @@ impl App {
     }
 
     fn opened(&mut self, id: TabId, result: Result<Opened, String>) -> Task<Message> {
-        // A startup column selection applies to the tab in focus.
+        // A pending column selection applies to the tab in focus.
         let select = if self.active == Some(id) {
             self.pending_select.take()
         } else {
@@ -280,14 +655,26 @@ impl App {
         let Some(tab) = self.tab_mut(id) else {
             return Task::none();
         };
-        tab.content = match result {
+        let (content, line) = match result {
             Ok(Opened::Table {
                 dataset,
                 page,
                 elapsed,
             }) => {
                 let widths = grid::auto_widths(dataset.columns(), &page, Metrics::default());
-                TabContent::Table(Box::new(Table {
+                let line = format!(
+                    "Opened {}: {} rows × {} columns in {} ms ({})",
+                    tab.title,
+                    thousands(dataset.row_count()),
+                    dataset.columns().len(),
+                    elapsed.as_millis(),
+                    if dataset.is_lazy() {
+                        "lazy scan"
+                    } else {
+                        "in memory"
+                    }
+                );
+                let table = Table {
                     dataset,
                     widths,
                     page,
@@ -297,16 +684,56 @@ impl App {
                     open_time: elapsed,
                     pending_page: None,
                     viewport: Size::new(1200.0, 800.0),
-                }))
+                };
+                (TabContent::Table(Box::new(table)), (Level::Info, line))
             }
-            Ok(Opened::Text(text)) => TabContent::Text(text),
-            Err(e) => TabContent::Failed(e),
+            Ok(Opened::Text(text)) => {
+                let line = format!("Opened {} ({} lines)", tab.title, text.lines().count());
+                (TabContent::Text(text), (Level::Info, line))
+            }
+            Err(e) => (TabContent::Failed(e.clone()), (Level::Error, e)),
         };
+        tab.content = content;
         let is_table = matches!(tab.content, TabContent::Table(_));
+        self.log(line.0, line.1);
         match select {
             Some(col) if is_table => self.select_column(col),
             _ => self.maybe_capture(),
         }
+    }
+
+    fn profiled(
+        &mut self,
+        id: TabId,
+        col: usize,
+        result: Result<ColumnProfile, String>,
+    ) -> Task<Message> {
+        let mut line = None;
+        if let Some(Tab {
+            content: TabContent::Table(t),
+            ..
+        }) = self.tab_mut(id)
+            && t.selected == Some(col)
+        {
+            line = Some(match result {
+                Ok(p) => {
+                    let text = format!(
+                        "Profiled {}.{}: {} distinct, {} nulls",
+                        t.dataset.name(),
+                        p.name,
+                        p.distinct.map_or_else(|| "—".to_owned(), thousands),
+                        thousands(p.nulls)
+                    );
+                    t.profile = Some(p);
+                    (Level::Info, text)
+                }
+                Err(e) => (Level::Error, e),
+            });
+        }
+        if let Some((level, text)) = line {
+            self.log(level, text);
+        }
+        self.maybe_capture()
     }
 
     fn close_tab(&mut self, id: TabId) {
@@ -375,6 +802,7 @@ impl App {
     /// In screenshot mode, waits for rendering to settle, then captures.
     fn maybe_capture(&self) -> Task<Message> {
         let busy = self.pending_select.is_some()
+            || self.indexing
             || self
                 .tabs
                 .iter()
@@ -404,6 +832,11 @@ impl App {
     pub(crate) const fn appearance(&self) -> Appearance {
         self.tokens.appearance
     }
+
+    /// The platform whose conventions (chrome, shortcuts) are in effect.
+    pub(crate) const fn platform(&self) -> Platform {
+        self.chrome.os
+    }
 }
 
 /// Runs blocking, CPU-bound work on the blocking thread pool.
@@ -415,11 +848,45 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| e.to_string())?
 }
 
+/// Reads the schema of every dataset in `paths`, skipping unreadable files and
+/// large files that would have to be parsed in full.
+fn index_schemas(paths: &[PathBuf]) -> Vec<IndexedColumn> {
+    let mut out = Vec::new();
+    for path in paths {
+        let cheap = Format::from_path(path)
+            .is_some_and(|f| f.is_random_access() || matches!(f, Format::Csv | Format::Tsv));
+        let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= MAX_EAGER_INDEX_BYTES);
+        if !(cheap || small) {
+            continue;
+        }
+        let Ok(columns) = Dataset::read_schema(path) else {
+            continue;
+        };
+        let file = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        out.extend(
+            columns
+                .into_iter()
+                .enumerate()
+                .map(|(index, c)| IndexedColumn {
+                    path: path.clone(),
+                    file: file.clone(),
+                    index,
+                    name: c.name,
+                    kind: c.kind,
+                    dtype: c.dtype,
+                }),
+        );
+    }
+    out
+}
+
 /// Largest text file previewed in a tab (bytes).
 const MAX_TEXT_PREVIEW: u64 = 2 * 1024 * 1024;
 
 fn load(path: &Path) -> Result<Opened, String> {
-    if dataworks_data::Format::from_path(path).is_some() {
+    if Format::from_path(path).is_some() {
         let start = Instant::now();
         let dataset = Dataset::open(path).map_err(|e| e.to_string())?;
         let page = dataset.page(0, PAGE_ROWS).map_err(|e| e.to_string())?;
@@ -459,6 +926,10 @@ pub(crate) mod tests {
 
     pub(crate) fn app(args: Args) -> App {
         App::boot(args).0
+    }
+
+    pub(crate) fn index(d: &tempfile::TempDir) -> Vec<IndexedColumn> {
+        index_schemas(&[d.path().join("t.csv")])
     }
 
     pub(crate) fn open_now(app: &mut App, path: PathBuf) -> TabId {
@@ -558,6 +1029,9 @@ pub(crate) mod tests {
         assert!(table(&a).pending_page.is_none(), "request cleared");
         let _task = a.update(Message::PageLoaded(id, Err("disk vanished".into())));
         assert_eq!(a.notice.as_deref(), Some("disk vanished"), "errors surface");
+        assert_eq!(a.problem_count(), 1, "errors are problems");
+        let _task = a.update(Message::PageLoaded(999, Ok(Page::default())));
+        assert_eq!(a.problem_count(), 1, "unknown tab ignored");
     }
 
     #[test]
@@ -592,12 +1066,9 @@ pub(crate) mod tests {
         });
         assert_eq!(a.chrome.os, Platform::Windows, "chrome override");
         assert_eq!(a.appearance(), Appearance::Dark, "dark first");
-        let _task = a.update(Message::ToggleAppearance);
+        assert_eq!(a.platform(), Platform::Windows, "platform follows chrome");
+        let _task = a.update(Message::Command(Command::ToggleTheme));
         assert_eq!(a.appearance(), Appearance::Light, "toggled");
-        let _task = a.update(Message::ToggleSidebar);
-        assert!(!a.sidebar, "sidebar hidden");
-        let _task = a.update(Message::Search("csv".into()));
-        assert_eq!(a.search, "csv", "search stored");
         let _task = a.update(Message::TitleBar(titlebar::Action::ToggleMaximize));
         assert!(a.maximized, "maximize tracked");
         for action in [
@@ -611,6 +1082,11 @@ pub(crate) mod tests {
         let folder = d.path().join("sub");
         let _task = a.update(Message::ToggleFolder(folder.clone()));
         assert!(a.explorer.is_expanded(&folder), "folder toggled");
+        let table = d.path().join("t.csv");
+        let _task = a.update(Message::ToggleTable(table.clone()));
+        assert!(a.expanded_tables.contains(&table), "table expanded");
+        let _task = a.update(Message::ToggleTable(table.clone()));
+        assert!(!a.expanded_tables.contains(&table), "table collapsed");
         let _task = a.update(Message::CaptureNow);
     }
 
@@ -627,5 +1103,302 @@ pub(crate) mod tests {
         let _task = a.update(Message::Captured(shot.clone()));
         assert!(out.is_file(), "png written");
         let _task = a.update(Message::Captured(shot));
+    }
+
+    fn press(key: Key, physical: Physical, modifiers: Modifiers) -> Message {
+        Message::Key(KeyPress {
+            key,
+            physical,
+            modifiers,
+            repeat: false,
+            captured: false,
+        })
+    }
+
+    fn named(n: iced::keyboard::key::Named) -> Message {
+        press(
+            Key::Named(n),
+            Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+            Modifiers::empty(),
+        )
+    }
+
+    fn ws_app(d: &tempfile::TempDir) -> App {
+        app(Args {
+            workspace: Some(d.path().into()),
+            chrome: Some(Platform::Linux),
+            ..Args::default()
+        })
+    }
+
+    #[test]
+    fn boot_reads_workspace() {
+        let d = workspace();
+        fs::write(d.path().join("pixi.toml"), "[workspace]\nname = \"w\"\nplatforms = [\"linux-64\"]\n[dependencies]\npython = \"3.13.*\"\n").unwrap();
+        let a = ws_app(&d);
+        assert!(
+            matches!(&a.pixi, Some(Ok(m)) if m.packages.len() == 1),
+            "manifest parsed"
+        );
+        assert!(
+            a.log[1].text.contains("1 packages"),
+            "env logged: {:?}",
+            a.log
+        );
+        assert_eq!(a.notifications.len(), 1, "welcome notification");
+        assert!(
+            a.notifications[0].body.contains("Double Shift"),
+            "shortcut hint"
+        );
+        assert_eq!(a.files.len(), 3, "files indexed");
+        assert!(a.indexing, "schema indexing started");
+
+        fs::write(d.path().join("pixi.toml"), "[[[").unwrap();
+        let broken = ws_app(&d);
+        assert_eq!(broken.notifications.len(), 2, "invalid manifest notified");
+        assert_eq!(
+            broken.notifications[1].level,
+            Level::Warning,
+            "as a warning"
+        );
+        assert!(broken.log[1].text.contains("invalid"), "and logged");
+
+        let none = app(Args::default());
+        assert!(none.log[1].text.contains("no pixi.toml"), "unmanaged");
+        assert!(!none.indexing, "nothing to index");
+    }
+
+    #[test]
+    fn indexes_schemas_for_search() {
+        let d = workspace();
+        let big = d.path().join("big.json");
+        fs::write(
+            &big,
+            vec![b' '; usize::try_from(MAX_EAGER_INDEX_BYTES).unwrap() + 1],
+        )
+        .unwrap();
+        fs::write(d.path().join("bad.csv"), [0xff, 0xfe, 0x00]).unwrap();
+        let cols = index_schemas(&[
+            d.path().join("t.csv"),
+            big,
+            d.path().join("bad.csv"),
+            d.path().join("nope.parquet"),
+        ]);
+        let names: Vec<_> = cols
+            .iter()
+            .map(|c| (c.file.as_str(), c.name.as_str(), c.index))
+            .collect();
+        assert!(
+            names.starts_with(&[("t.csv", "id", 0), ("t.csv", "g", 1)]),
+            "t.csv columns: {names:?}"
+        );
+        assert!(
+            names.iter().all(|(f, _, _)| *f != "big.json"),
+            "large eager files skipped"
+        );
+
+        let mut a = ws_app(&d);
+        let _task = a.update(Message::Indexed(Ok(cols)));
+        assert!(!a.indexing, "done");
+        assert!(a.columns.len() >= 2, "columns stored");
+        assert!(a.log.last().unwrap().text.starts_with("Indexed"), "logged");
+        let _task = a.update(Message::Indexed(Err("io".into())));
+        assert_eq!(a.notice.as_deref(), Some("io"), "index errors surface");
+    }
+
+    #[test]
+    fn search_everywhere_flow() {
+        let d = workspace();
+        let mut a = ws_app(&d);
+        let _task = a.update(Message::Indexed(Ok(index_schemas(&[d
+            .path()
+            .join("t.csv")]))));
+        assert!(a.search_hits().is_empty(), "no popup, no hits");
+
+        // Double Shift opens the popup.
+        let _task = a.update(named(iced::keyboard::key::Named::Shift));
+        let _task = a.update(named(iced::keyboard::key::Named::Shift));
+        assert_eq!(
+            a.popup.as_ref().map(|p| p.scope),
+            Some(Scope::All),
+            "opened"
+        );
+        let _task = a.update(Message::SearchInput("t.c".into()));
+        let hits = a.search_hits();
+        assert_eq!(
+            hits[0].target,
+            Target::File(d.path().join("t.csv")),
+            "file first"
+        );
+        let _task = a.update(named(iced::keyboard::key::Named::Enter));
+        assert!(a.popup.is_none(), "closed after activation");
+        assert_eq!(a.tabs.len(), 1, "file opened");
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Opened(id, load(&d.path().join("t.csv"))));
+
+        // Columns open their file and select the column.
+        let _task = a.update(Message::Command(Command::GoToColumn));
+        let _task = a.update(Message::SearchInput("g".into()));
+        let pick = a.search_hits().iter().position(|h| h.title == "g").unwrap();
+        let _task = a.update(Message::SearchPick(pick));
+        assert_eq!(
+            a.active_table().unwrap().selected,
+            Some(1),
+            "column selected"
+        );
+
+        // A column of a file that is not open yet opens it first.
+        let _task = a.update(Message::CloseTab(id));
+        let _task = a.update(Message::Command(Command::GoToColumn));
+        let _task = a.update(Message::SearchInput("id".into()));
+        let _task = a.update(Message::SearchPick(0));
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Opened(id, load(&d.path().join("t.csv"))));
+        assert_eq!(
+            a.active_table().unwrap().selected,
+            Some(0),
+            "pending selection applied"
+        );
+
+        // Actions run commands; Tab cycles scopes; arrows wrap; Esc closes.
+        let _task = a.update(Message::Command(Command::FindAction));
+        let _task = a.update(Message::SearchInput("terminal".into()));
+        let _task = a.update(named(iced::keyboard::key::Named::Enter));
+        assert!(a.tools.is_open(Tool::Terminal), "action ran");
+        let _task = a.update(Message::Command(Command::SearchEverywhere));
+        let _task = a.update(Message::SearchInput(String::new()));
+        let _task = a.update(named(iced::keyboard::key::Named::Tab));
+        assert_eq!(a.popup.as_ref().unwrap().scope, Scope::Files, "tab cycles");
+        let _task = a.update(Message::SearchScope(Scope::Actions));
+        let n = a.search_hits().len();
+        let _task = a.update(named(iced::keyboard::key::Named::ArrowUp));
+        assert_eq!(
+            a.popup.as_ref().unwrap().selected,
+            n - 1,
+            "up wraps to last"
+        );
+        let _task = a.update(named(iced::keyboard::key::Named::ArrowDown));
+        assert_eq!(a.popup.as_ref().unwrap().selected, 0, "down wraps to first");
+        let _task = a.update(named(iced::keyboard::key::Named::ArrowLeft));
+        assert!(a.popup.is_some(), "other keys pass through");
+        let _task = a.update(Message::SearchInput("zzzzqqq".into()));
+        let _task = a.update(named(iced::keyboard::key::Named::ArrowDown));
+        assert_eq!(a.popup.as_ref().unwrap().selected, 0, "no hits: stays");
+        let _task = a.update(Message::SearchPick(5));
+        assert!(a.popup.is_some(), "picking nothing keeps the popup");
+        let _task = a.update(named(iced::keyboard::key::Named::Escape));
+        assert!(a.popup.is_none(), "escape closes");
+        let _task = a.update(Message::SearchInput("ignored".into()));
+        let _task = a.update(Message::SearchScope(Scope::Files));
+        assert!(a.popup.is_none(), "input without popup ignored");
+        let _task = a.update(Message::Command(Command::SearchEverywhere));
+        let _task = a.update(Message::SearchClose);
+        assert!(a.popup.is_none(), "closed by click outside");
+    }
+
+    #[test]
+    fn keymap_drives_commands() {
+        use iced::keyboard::key::Code;
+        let d = workspace();
+        let mut a = ws_app(&d);
+        let first = open_now(&mut a, d.path().join("t.csv"));
+        let second = open_now(&mut a, d.path().join("notes.md"));
+        let alt = |c, ch: &str| press(Key::Character(ch.into()), Physical::Code(c), Modifiers::ALT);
+        let _task = a.update(alt(Code::Digit1, "1"));
+        assert!(!a.tools.is_open(Tool::Project), "Alt+1 hides project");
+        let _task = a.update(alt(Code::Digit1, "1"));
+        assert!(a.tools.is_open(Tool::Project), "Alt+1 shows project");
+        // Typing into a text field never triggers plain-key bindings…
+        let _task = a.update(Message::Key(KeyPress {
+            key: Key::Character("1".into()),
+            physical: Physical::Code(Code::Digit1),
+            modifiers: Modifiers::empty(),
+            repeat: false,
+            captured: true,
+        }));
+        assert!(a.tools.is_open(Tool::Project), "captured plain key ignored");
+        // …but modifier chords still work while it has focus.
+        let _task = a.update(Message::Key(KeyPress {
+            key: Key::Character("6".into()),
+            physical: Physical::Code(Code::Digit6),
+            modifiers: Modifiers::ALT,
+            repeat: false,
+            captured: true,
+        }));
+        assert!(a.tools.is_open(Tool::Problems), "Alt+6 while typing");
+        let named_alt = |n| {
+            press(
+                Key::Named(n),
+                Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+                Modifiers::ALT,
+            )
+        };
+        assert_eq!(a.active, Some(second), "last opened is active");
+        let _task = a.update(named_alt(iced::keyboard::key::Named::ArrowRight));
+        assert_eq!(a.active, Some(first), "next tab wraps");
+        let _task = a.update(named_alt(iced::keyboard::key::Named::ArrowLeft));
+        assert_eq!(a.active, Some(second), "previous tab wraps");
+        let _task = a.update(press(
+            Key::Named(iced::keyboard::key::Named::F12),
+            Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+            Modifiers::CTRL | Modifiers::SHIFT,
+        ));
+        assert_eq!(a.tools.left, None, "hide all tool windows");
+        let _task = a.update(Message::Command(Command::HideAllTools));
+        assert!(a.tools.left.is_some(), "restored");
+        let _task = a.update(press(
+            Key::Named(iced::keyboard::key::Named::F4),
+            Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+            Modifiers::CTRL,
+        ));
+        assert_eq!(a.tabs.len(), 1, "Ctrl+F4 closes the tab");
+        let _task = a.update(press(
+            Key::Character("q".into()),
+            Physical::Code(Code::KeyQ),
+            Modifiers::empty(),
+        ));
+        let _task = a.update(press(
+            Key::Unidentified,
+            Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+            Modifiers::empty(),
+        ));
+        assert_eq!(a.tabs.len(), 1, "unbound keys do nothing");
+        // Held Shift repeats never count as a double press.
+        let shift_repeat = KeyPress {
+            key: Key::Named(iced::keyboard::key::Named::Shift),
+            physical: Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+            modifiers: Modifiers::SHIFT,
+            repeat: true,
+            captured: false,
+        };
+        let _task = a.update(named(iced::keyboard::key::Named::Shift));
+        let _task = a.update(Message::Key(shift_repeat));
+        assert!(a.popup.is_none(), "repeat ignored");
+        let _task = a.update(Message::Command(Command::CloseTab));
+        let _task = a.update(Message::Command(Command::CloseTab));
+        let _task = a.update(Message::Command(Command::NextTab));
+        assert!(a.tabs.is_empty(), "closing with no tabs is harmless");
+    }
+
+    #[test]
+    fn notifications_dismiss() {
+        let mut a = app(Args::default());
+        let _task = a.update(Message::DismissNotification(7));
+        assert_eq!(a.notifications.len(), 1, "out of range ignored");
+        let _task = a.update(Message::DismissNotification(0));
+        assert!(a.notifications.is_empty(), "dismissed");
+    }
+
+    #[test]
+    fn search_arg_opens_popup() {
+        let a = app(Args {
+            search: Some("fare".into()),
+            ..Args::default()
+        });
+        assert_eq!(
+            a.popup.as_ref().map(|p| p.query.as_str()),
+            Some("fare"),
+            "popup open"
+        );
     }
 }

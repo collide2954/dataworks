@@ -69,6 +69,24 @@ impl Explorer {
         self.expanded.contains(dir)
     }
 
+    /// Every scanned file (not folders), in tree order.
+    pub(crate) fn files(&self) -> impl Iterator<Item = &Node> {
+        self.nodes.iter().filter(|n| !n.is_dir)
+    }
+
+    /// `path` relative to the workspace root, with `/` separators.
+    pub(crate) fn relative(&self, path: &Path) -> String {
+        let rel = self
+            .root
+            .as_deref()
+            .and_then(|r| path.strip_prefix(r).ok())
+            .unwrap_or(path);
+        rel.components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
     /// Nodes to display: children of collapsed folders are hidden. A
     /// non-empty `filter` instead shows every file whose name matches.
     pub(crate) fn visible(&self, filter: &str) -> Vec<&Node> {
@@ -179,6 +197,13 @@ mod tests {
             .unwrap();
         assert_eq!(csv.format, Some(Format::Csv), "format detected");
         assert_eq!(csv.depth, 1, "depth");
+        assert_eq!(e.files().count(), 4, "files only");
+        assert_eq!(e.relative(&csv.path), "data/a.csv", "relative path");
+        assert_eq!(
+            Explorer::default().relative(Path::new("x/y")),
+            "x/y",
+            "no root: unchanged"
+        );
     }
 
     #[test]

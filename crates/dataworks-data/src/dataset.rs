@@ -137,7 +137,7 @@ impl Dataset {
         };
         let byte_size = std::fs::metadata(path).map_err(io)?.len();
         let source = match format {
-            Format::Csv | Format::Tsv => Source::Eager(read_delimited(path, format)?),
+            Format::Csv | Format::Tsv => Source::Eager(read_delimited(path, format, None)?),
             Format::Json | Format::NdJson => {
                 let file = File::open(path).map_err(io)?;
                 let json_format = if format == Format::Json {
@@ -172,6 +172,26 @@ impl Dataset {
         Ok(ds)
     }
 
+    /// Reads only the column schema of a file, as cheaply as the format allows.
+    ///
+    /// Parquet and Arrow IPC read metadata; CSV and TSV infer types from the
+    /// first [`SCHEMA_SAMPLE_ROWS`] rows; other formats are parsed in full, so
+    /// callers should bound the file size they pass.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Dataset::open`].
+    pub fn read_schema(path: impl AsRef<Path>) -> crate::Result<Vec<Column>> {
+        let path = path.as_ref();
+        match Format::from_path(path) {
+            Some(format @ (Format::Csv | Format::Tsv)) => {
+                let df = read_delimited(path, format, Some(SCHEMA_SAMPLE_ROWS))?;
+                Ok(columns_of(df.schema()))
+            }
+            _ => Ok(Self::open(path)?.columns),
+        }
+    }
+
     /// Wraps an in-memory frame (e.g. one streamed from a language agent).
     ///
     /// # Errors
@@ -192,14 +212,7 @@ impl Dataset {
                 (schema, rows)
             }
         };
-        let columns = schema
-            .iter()
-            .map(|(name, dtype)| Column {
-                name: name.to_string(),
-                kind: ColumnKind::of(dtype),
-                dtype: dtype.to_string(),
-            })
-            .collect();
+        let columns = columns_of(&schema);
         Ok(Self {
             name,
             path: None,
@@ -305,10 +318,25 @@ impl Dataset {
     }
 }
 
-fn read_delimited(path: &Path, format: Format) -> crate::Result<DataFrame> {
+/// Rows sampled to infer a delimited file's schema in [`Dataset::read_schema`].
+pub const SCHEMA_SAMPLE_ROWS: usize = 500;
+
+fn columns_of(schema: &Schema) -> Vec<Column> {
+    schema
+        .iter()
+        .map(|(name, dtype)| Column {
+            name: name.to_string(),
+            kind: ColumnKind::of(dtype),
+            dtype: dtype.to_string(),
+        })
+        .collect()
+}
+
+fn read_delimited(path: &Path, format: Format, rows: Option<usize>) -> crate::Result<DataFrame> {
     let separator = if format == Format::Tsv { b'\t' } else { b',' };
     Ok(CsvReadOptions::default()
         .with_has_header(true)
+        .with_n_rows(rows)
         .with_infer_schema_length(Some(10_000))
         .with_parse_options(
             CsvParseOptions::default()
@@ -402,6 +430,29 @@ mod tests {
             let page = ds.page(0, 10).unwrap();
             assert_eq!(page.rows[1][1].as_deref(), Some("b"), "{}", p.display());
         }
+    }
+
+    #[test]
+    fn reads_schemas_cheaply() {
+        let dir = tempfile::tempdir().unwrap();
+        let csv = write(&dir, "a.tsv", b"x\ty\n1\thello\n2\tworld\n");
+        let cols = Dataset::read_schema(&csv).unwrap();
+        let names: Vec<_> = cols.iter().map(|c| (c.name.as_str(), c.kind)).collect();
+        assert_eq!(
+            names,
+            [("x", ColumnKind::Integer), ("y", ColumnKind::Text)],
+            "tsv schema"
+        );
+        let json = write(&dir, "a.json", br#"[{"k": true}]"#);
+        assert_eq!(
+            Dataset::read_schema(&json).unwrap()[0].kind,
+            ColumnKind::Boolean,
+            "json schema"
+        );
+        assert!(
+            Dataset::read_schema(dir.path().join("a.txt")).is_err(),
+            "unsupported"
+        );
     }
 
     #[test]

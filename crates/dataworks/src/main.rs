@@ -8,7 +8,11 @@ mod app;
 mod args;
 mod capture;
 mod explorer;
+mod keymap;
+mod search;
+mod tools;
 mod view;
+mod workspace;
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -17,7 +21,7 @@ use dataworks_platform::Chrome;
 use dataworks_ui::fonts;
 use iced::{Size, Subscription, window};
 
-use crate::app::{App, Message};
+use crate::app::{App, KeyPress, Message};
 use crate::args::{Args, USAGE};
 
 fn main() -> ExitCode {
@@ -65,7 +69,31 @@ fn main() -> ExitCode {
 }
 
 fn subscription(_app: &App) -> Subscription<Message> {
-    window::resize_events().map(|(_, size)| Message::Resized(size))
+    Subscription::batch([
+        window::resize_events().map(|(_, size)| Message::Resized(size)),
+        iced::event::listen_with(key_event),
+    ])
+}
+
+/// Forwards key presses, noting whether a widget already handled them.
+fn key_event(event: iced::Event, status: iced::event::Status, _: window::Id) -> Option<Message> {
+    let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+        key,
+        physical_key,
+        modifiers,
+        repeat,
+        ..
+    }) = event
+    else {
+        return None;
+    };
+    Some(Message::Key(KeyPress {
+        key,
+        physical: physical_key,
+        modifiers,
+        repeat,
+        captured: status == iced::event::Status::Captured,
+    }))
 }
 
 /// Native window configuration matching the custom chrome.
@@ -124,5 +152,31 @@ mod tests {
             );
             assert!(s.min_size.is_some(), "min size set");
         }
+    }
+
+    #[test]
+    fn forwards_key_presses() {
+        use iced::keyboard::{Event, Key, Location, Modifiers, key};
+        let physical = key::Physical::Code(key::Code::KeyA);
+        let pressed = iced::Event::Keyboard(Event::KeyPressed {
+            key: Key::Character("a".into()),
+            modified_key: Key::Character("a".into()),
+            physical_key: physical,
+            location: Location::Standard,
+            modifiers: Modifiers::CTRL,
+            text: None,
+            repeat: false,
+        });
+        let id = window::Id::unique();
+        let Some(Message::Key(k)) = key_event(pressed, iced::event::Status::Captured, id) else {
+            panic!("key press forwarded");
+        };
+        assert!(k.captured, "capture status kept");
+        assert_eq!(k.modifiers, Modifiers::CTRL, "modifiers kept");
+        let released = iced::Event::Keyboard(Event::ModifiersChanged(Modifiers::empty()));
+        assert!(
+            key_event(released, iced::event::Status::Ignored, id).is_none(),
+            "other events dropped"
+        );
     }
 }

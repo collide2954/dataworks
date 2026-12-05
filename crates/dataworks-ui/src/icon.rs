@@ -52,6 +52,19 @@ pub enum Icon {
     Binary,
     Command,
     Box,
+    Menu,
+    Bell,
+    More,
+    Bug,
+    PanelRight,
+    SquareTerminal,
+    Info,
+    AlertTriangle,
+    Check,
+    ArrowUpDown,
+    CornerDownLeft,
+    FolderTree,
+    CircleX,
 }
 
 impl Icon {
@@ -101,6 +114,19 @@ impl Icon {
             Self::Binary => '\u{e1f2}',
             Self::Command => '\u{e09a}',
             Self::Box => '\u{e061}',
+            Self::Menu => '\u{e115}',
+            Self::Bell => '\u{e059}',
+            Self::More => '\u{e0b7}',
+            Self::Bug => '\u{e20c}',
+            Self::PanelRight => '\u{e431}',
+            Self::SquareTerminal => '\u{e20a}',
+            Self::Info => '\u{e0f9}',
+            Self::AlertTriangle => '\u{e193}',
+            Self::Check => '\u{e06c}',
+            Self::ArrowUpDown => '\u{e211}',
+            Self::CornerDownLeft => '\u{e0a1}',
+            Self::FolderTree => '\u{e33c}',
+            Self::CircleX => '\u{e084}',
         }
     }
 
@@ -187,6 +213,19 @@ mod tests {
             Icon::Binary,
             Icon::Command,
             Icon::Box,
+            Icon::Menu,
+            Icon::Bell,
+            Icon::More,
+            Icon::Bug,
+            Icon::PanelRight,
+            Icon::SquareTerminal,
+            Icon::Info,
+            Icon::AlertTriangle,
+            Icon::Check,
+            Icon::ArrowUpDown,
+            Icon::CornerDownLeft,
+            Icon::FolderTree,
+            Icon::CircleX,
         ];
         let mut seen = std::collections::HashSet::new();
         for icon in all {

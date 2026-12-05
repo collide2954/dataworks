@@ -11,14 +11,18 @@
 
 </div>
 
-> **Status: early development (milestone 1).** The data explorer works today; the
-> editor, SQL and language agents are next. See the [roadmap](docs/ROADMAP.md).
+> **Status: early development (milestone 1).** The data explorer works today;
+> DuckDB SQL consoles, pixi environments and the editor are next. See the
+> [roadmap](docs/ROADMAP.md).
 
 ## Why DataWorks
 
 - **Instant on big data.** Parquet and Arrow files are scanned lazily: a 1M-row,
   11-column Parquet file opens in ~30 ms because only the rows on screen are read.
   The grid is GPU-drawn and virtualized, and its scroll math is pixel-exact past 50M rows.
+- **Feels like a JetBrains IDE.** Islands layout, tool windows on both stripes,
+  the JetBrains keymap, and **Search Everywhere** (press Shift twice) across files,
+  every dataset's columns, and actions.
 - **See your data immediately.** Click a column to profile it: completeness,
   distinct values, mean/median/std, a histogram, or the most frequent values.
 - **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace
@@ -31,6 +35,8 @@
 | macOS | Windows | Linux |
 |---|---|---|
 | ![macOS](docs/screenshots/macos-light.png) | ![Windows](docs/screenshots/windows-dark.png) | ![Linux](docs/screenshots/linux-dark.png) |
+
+![Search Everywhere finds columns across every dataset in the workspace](docs/screenshots/search-everywhere.png)
 
 ## Formats
 
@@ -45,7 +51,13 @@ cargo run --release -- -w target/demo/taxi-insights target/demo/taxi-insights/da
 ```
 
 Options: `--select N` (profile column N), `--light`, `--chrome macos|windows|linux`
-(preview another OS's title bar), `--screenshot out.png`.
+(preview another OS's title bar), `--search QUERY` (open Search Everywhere),
+`--screenshot out.png`.
+
+Shortcuts follow the JetBrains default keymap: Double Shift (Search Everywhere),
+Ctrl+Shift+A / ⇧⌘A (Find Action), Ctrl+Shift+N / ⇧⌘O (Go to File),
+Alt+1 / ⌘1 (Project), Alt+4 / ⌘4 (Console), Alt+7 / ⌘7 (Column Inspector),
+Ctrl+Shift+F12 / ⇧⌘F12 (Hide All Tool Windows).
 
 ## Engineering standards
 

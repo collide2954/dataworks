@@ -19,6 +19,8 @@ pub(crate) struct Args {
     pub chrome: Option<Platform>,
     /// Initial appearance.
     pub appearance: Appearance,
+    /// Open Search Everywhere with this query at startup.
+    pub search: Option<String>,
     /// Save a PNG screenshot here once loaded, then exit.
     pub screenshot: Option<PathBuf>,
     /// Print usage and exit.
@@ -36,6 +38,7 @@ OPTIONS:
         --select <N>         Select column N of the first table
         --chrome <OS>        Preview window chrome: macos | windows | linux
         --light              Start in light appearance
+        --search <QUERY>     Open Search Everywhere with QUERY
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
 ";
@@ -50,6 +53,7 @@ impl Args {
             match arg.as_str() {
                 "-h" | "--help" => out.help = true,
                 "-w" | "--workspace" => out.workspace = Some(value(&arg)?.into()),
+                "--search" => out.search = Some(value(&arg)?),
                 "--select" => {
                     let v = value(&arg)?;
                     out.select_column = Some(
@@ -98,6 +102,8 @@ mod tests {
             "--chrome",
             "windows",
             "--light",
+            "--search",
+            "fare",
             "--screenshot",
             "out.png",
             "a.csv",
@@ -109,6 +115,7 @@ mod tests {
         assert_eq!(a.chrome, Some(Platform::Windows), "chrome");
         assert_eq!(a.appearance, Appearance::Light, "light");
         assert_eq!(a.screenshot, Some("out.png".into()), "screenshot");
+        assert_eq!(a.search.as_deref(), Some("fare"), "search");
         assert_eq!(
             a.open,
             vec![PathBuf::from("a.csv"), "b.parquet".into()],

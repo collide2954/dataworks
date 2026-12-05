@@ -53,6 +53,9 @@ polars = { version = "0.55", default-features = false, features = [
 ] }
 calamine = "0.39"
 
+# Workspace files (pixi manifests)
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+
 # Protocol
 serde = { version = "1", features = ["derive"] }
 rmp-serde = "1.3"

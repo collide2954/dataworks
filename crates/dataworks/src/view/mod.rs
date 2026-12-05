@@ -1,0 +1,430 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Rendering: turns [`App`] state into widgets.
+//!
+//! The window follows JetBrains' Islands layout: a main toolbar and status bar
+//! on the window canvas, tool-window stripes along both edges, and rounded
+//! islands for the tool windows and the editor.
+
+mod editor;
+mod inspector;
+mod popup;
+mod toolbar;
+mod tools;
+
+use dataworks_ui::{Icon, Tokens, fonts, style};
+use iced::widget::{Space, button, column, container, mouse_area, row, stack, text, tooltip};
+use iced::window::Direction;
+use iced::{Alignment, Color, Element, Length, mouse};
+
+use crate::app::{App, Message, TabContent};
+
+/// Width of the left tool-window island.
+const LEFT_TOOL: f32 = 264.0;
+/// Width of the right tool-window island.
+const RIGHT_TOOL: f32 = 300.0;
+/// Height of the bottom tool-window island.
+const BOTTOM_TOOL: f32 = 214.0;
+
+type El<'a> = Element<'a, Message>;
+
+/// The root view.
+pub(crate) fn view(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let gap = style::ISLAND_GAP;
+    let mut body = row![tools::left_stripe(app)].spacing(gap);
+    if let Some(tool) = app.tools.left {
+        body = body.push(island(t, tools::tool_window(app, tool)).width(LEFT_TOOL));
+    }
+    let mut center = column![island(t, editor::editor(app))].spacing(gap);
+    if let Some(tool) = app.tools.bottom {
+        center = center.push(island(t, tools::tool_window(app, tool)).height(BOTTOM_TOOL));
+    }
+    body = body.push(center.width(Length::Fill));
+    if let Some(tool) = app.tools.right {
+        body = body.push(island(t, tools::tool_window(app, tool)).width(RIGHT_TOOL));
+    }
+    body = body.push(tools::right_stripe(app));
+    let content = column![
+        toolbar::main_toolbar(app),
+        body.height(Length::Fill),
+        status_bar(app)
+    ];
+    let mut layers = stack![container(content).style(style::surface(t.bg_canvas))];
+    if app.popup.is_some() {
+        layers = layers.push(popup::search_everywhere(app));
+    }
+    if !(app.chrome.native_buttons || app.maximized) {
+        layers = layers.push(resize_edges());
+    }
+    layers.into()
+}
+
+fn island(t: Tokens, content: El<'_>) -> container::Container<'_, Message> {
+    container(content)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .clip(true)
+        .style(style::island(t, t.bg_base))
+}
+
+fn hline<'a>(t: Tokens) -> El<'a> {
+    container(Space::new())
+        .width(Length::Fill)
+        .height(1)
+        .style(style::divider(t))
+        .into()
+}
+
+fn label<'a>(s: impl text::IntoFragment<'a>, size: f32, color: Color) -> text::Text<'a> {
+    text(s).size(size).color(color).font(fonts::UI)
+}
+
+/// A small square icon button.
+fn icon_button<'a>(t: Tokens, icon: Icon, size: f32, msg: Option<Message>) -> El<'a> {
+    let b = button(container(icon.view(14.0)).center(Length::Fill))
+        .width(size)
+        .height(size)
+        .padding(0)
+        .style(style::ghost(t, false));
+    match msg {
+        Some(m) => b.on_press(m).into(),
+        None => b.into(),
+    }
+}
+
+/// Wraps `content` in a JetBrains-style tooltip: a title and an optional
+/// shortcut in a dimmer color.
+fn tip<'a>(
+    t: Tokens,
+    content: impl Into<El<'a>>,
+    title: &'a str,
+    shortcut: Option<String>,
+    position: tooltip::Position,
+) -> El<'a> {
+    let mut body = row![label(title, 12.0, t.text)].spacing(10);
+    if let Some(s) = shortcut {
+        body = body.push(label(s, 12.0, t.text_faint));
+    }
+    tooltip(
+        content,
+        container(body).padding([5, 9]).style(style::card(t)),
+        position,
+    )
+    .gap(6)
+    .into()
+}
+
+/// A centered icon, title and hint, for empty tool windows and editors.
+fn empty_state(t: Tokens, icon: Icon, title: &str, hint: String) -> El<'_> {
+    container(
+        column![
+            icon.view(24.0).color(t.text_faint),
+            label(title, 13.0, t.text_dim).font(fonts::UI_MEDIUM),
+            label(hint, 12.0, t.text_faint).center(),
+        ]
+        .spacing(8)
+        .align_x(Alignment::Center)
+        .max_width(260),
+    )
+    .center(Length::Fill)
+    .into()
+}
+
+// ---------------------------------------------------------------- status bar
+
+fn status_bar(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let item = |icon: Option<Icon>, s: String| -> El<'_> {
+        let mut r = row![].spacing(5).align_y(Alignment::Center);
+        if let Some(i) = icon {
+            r = r.push(i.view(11.0).color(t.text_faint));
+        }
+        r.push(label(s, 11.5, t.text_dim)).into()
+    };
+    let mut left = row![breadcrumbs(app)]
+        .spacing(16)
+        .align_y(Alignment::Center);
+    if let Some(n) = &app.notice {
+        left = left.push(
+            row![
+                Icon::CircleAlert.view(11.0).color(t.danger),
+                label(n, 11.5, t.danger)
+            ]
+            .spacing(5)
+            .align_y(Alignment::Center),
+        );
+    }
+    let mut right = row![].spacing(16).align_y(Alignment::Center);
+    match app.active_tab().map(|tab| &tab.content) {
+        Some(TabContent::Table(table)) => {
+            let ds = &table.dataset;
+            right = right.push(item(
+                Some(Icon::Table),
+                format!("{} × {}", thousands(ds.row_count()), ds.columns().len()),
+            ));
+            if ds.byte_size() > 0 {
+                right = right.push(item(None, human_bytes(ds.byte_size())));
+            }
+            right = right.push(item(
+                None,
+                format!("opened in {} ms", table.open_time.as_millis()),
+            ));
+            if let Some(f) = ds.format() {
+                right = right.push(item(None, f.to_string()));
+            }
+        }
+        Some(TabContent::Text(_)) => {
+            right = right.push(item(None, "LF".to_owned()));
+            right = right.push(item(None, "UTF-8".to_owned()));
+        }
+        _ => {}
+    }
+    right = right.push(item(Some(Icon::Box), interpreter(app)));
+    container(
+        row![left, Space::new().width(Length::Fill), right]
+            .align_y(Alignment::Center)
+            .padding([0, 12]),
+    )
+    .height(28)
+    .center_y(28)
+    .width(Length::Fill)
+    .into()
+}
+
+/// The environment shown in the status bar and the run widget.
+fn interpreter(app: &App) -> String {
+    match &app.pixi {
+        Some(Ok(_)) => "pixi: default".to_owned(),
+        Some(Err(_)) => "pixi: invalid manifest".to_owned(),
+        None => "No interpreter".to_owned(),
+    }
+}
+
+/// `project › folder › file` for the active tab.
+fn breadcrumbs(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let mut parts = vec![app.explorer.name()];
+    if let Some(tab) = app.active_tab() {
+        parts.extend(
+            app.explorer
+                .relative(&tab.path)
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    let last = parts.len() - 1;
+    let mut r = row![].spacing(4).align_y(Alignment::Center);
+    for (i, p) in parts.into_iter().enumerate() {
+        if i > 0 {
+            r = r.push(Icon::ChevronRight.view(10.0).color(t.text_faint));
+        }
+        r = r.push(label(p, 11.5, if i == last { t.text } else { t.text_dim }));
+    }
+    r.into()
+}
+
+/// Invisible resize handles along the window edges (undecorated windows).
+fn resize_edges<'a>() -> El<'a> {
+    use mouse::Interaction as I;
+    const B: f32 = 5.0;
+    let edge = |d: Direction, w: Length, h: Length, cursor: I| -> El<'a> {
+        mouse_area(Space::new().width(w).height(h))
+            .on_press(Message::ResizeFrom(d))
+            .interaction(cursor)
+            .into()
+    };
+    let fixed = Length::Fixed(B);
+    column![
+        row![
+            edge(
+                Direction::NorthWest,
+                fixed,
+                fixed,
+                I::ResizingDiagonallyDown
+            ),
+            edge(Direction::North, Length::Fill, fixed, I::ResizingVertically),
+            edge(Direction::NorthEast, fixed, fixed, I::ResizingDiagonallyUp),
+        ],
+        row![
+            edge(
+                Direction::West,
+                fixed,
+                Length::Fill,
+                I::ResizingHorizontally
+            ),
+            Space::new().width(Length::Fill).height(Length::Fill),
+            edge(
+                Direction::East,
+                fixed,
+                Length::Fill,
+                I::ResizingHorizontally
+            ),
+        ]
+        .height(Length::Fill),
+        row![
+            edge(Direction::SouthWest, fixed, fixed, I::ResizingDiagonallyUp),
+            edge(Direction::South, Length::Fill, fixed, I::ResizingVertically),
+            edge(
+                Direction::SouthEast,
+                fixed,
+                fixed,
+                I::ResizingDiagonallyDown
+            ),
+        ],
+    ]
+    .into()
+}
+
+/// Formats an integer with thousands separators.
+pub(crate) fn thousands(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Formats a byte count with binary units.
+pub(crate) fn human_bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    #[allow(clippy::cast_precision_loss, reason = "display only")]
+    let mut v = n as f64;
+    let mut unit = 0;
+    while v >= 1024.0 && unit < UNITS.len() - 1 {
+        v /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{n} B")
+    } else {
+        format!("{v:.1} {}", UNITS[unit])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::{app, open_now, workspace};
+    use crate::args::Args;
+    use crate::keymap::Command;
+    use crate::search::Scope;
+    use crate::tools::Tool;
+    use dataworks_platform::Platform;
+    use dataworks_ui::Appearance;
+    use iced_test::simulator::Simulator;
+
+    #[test]
+    fn number_formatting() {
+        assert_eq!(thousands(0), "0", "zero");
+        assert_eq!(thousands(999), "999", "no separator");
+        assert_eq!(thousands(1_000), "1,000", "one separator");
+        assert_eq!(thousands(12_345_678), "12,345,678", "many");
+        assert_eq!(human_bytes(512), "512 B", "bytes");
+        assert_eq!(human_bytes(1536), "1.5 KiB", "kib");
+        assert_eq!(human_bytes(3 * 1024 * 1024 * 1024), "3.0 GiB", "gib");
+    }
+
+    fn render(a: &App) {
+        let settings = iced::Settings {
+            default_font: fonts::UI,
+            fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
+            ..iced::Settings::default()
+        };
+        let mut ui = Simulator::with_size(settings, iced::Size::new(1280.0, 800.0), view(a));
+        let _ok = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+    }
+
+    fn profile_all(a: &mut App, id: crate::app::TabId) {
+        for col in [0, 1] {
+            let p = a.active_table().unwrap().dataset.profile(col).unwrap();
+            let _task = a.update(Message::SelectColumn(col));
+            let _task = a.update(Message::Profiled(id, col, Ok(p)));
+            render(a); // numeric and categorical inspector
+        }
+    }
+
+    /// Renders the whole window headlessly in every major state.
+    #[test]
+    fn renders_every_state() {
+        let d = workspace();
+        std::fs::write(
+            d.path().join("pixi.toml"),
+            "[workspace]\nname = \"w\"\nchannels = [\"conda-forge\"]\n[dependencies]\npython = \"3.13.*\"\n[pypi-dependencies]\nrich = \"*\"\n[feature.test.dependencies]\npytest = \"*\"\n",
+        )
+        .unwrap();
+        for platform in Platform::ALL {
+            for appearance in [Appearance::Dark, Appearance::Light] {
+                let mut a = app(Args {
+                    workspace: Some(d.path().into()),
+                    chrome: Some(platform),
+                    appearance,
+                    ..Args::default()
+                });
+                render(&a); // welcome screen, empty inspector
+                let id = open_now(&mut a, d.path().join("t.csv"));
+                let _task = a.update(Message::SelectColumn(0));
+                render(&a); // profiling in progress
+                profile_all(&mut a, id);
+                a.log(crate::app::Level::Warning, "careful".into());
+                a.log(crate::app::Level::Error, "something happened".into());
+                for tool in [
+                    Tool::Database,
+                    Tool::Packages,
+                    Tool::Problems,
+                    Tool::Notifications,
+                ] {
+                    let _task = a.update(Message::Command(Command::Tool(tool)));
+                }
+                let _task = a.update(Message::ToggleTable(d.path().join("t.csv")));
+                let cols = crate::app::tests::index(&d);
+                let _task = a.update(Message::Indexed(Ok(cols)));
+                render(&a); // database, packages, problems, notifications
+                for scope in Scope::ALL {
+                    let _task = a.update(Message::Command(Command::SearchEverywhere));
+                    let _task = a.update(Message::SearchScope(scope));
+                    render(&a); // popup, empty query
+                    let _task = a.update(Message::SearchInput("t".into()));
+                    render(&a); // popup with results
+                }
+                let _task = a.update(Message::SearchInput("zzzqqq".into()));
+                render(&a); // popup, nothing found
+                let _task = a.update(Message::SearchClose);
+                for tool in [Tool::Terminal, Tool::Packages, Tool::Database] {
+                    let _task = a.update(Message::Command(Command::Tool(tool)));
+                }
+                open_now(&mut a, d.path().join("notes.md"));
+                render(&a); // text preview, terminal, closed left tool
+                open_now(&mut a, d.path().join("missing.csv"));
+                render(&a); // failure
+                let _task = a.update(Message::Open(d.path().join("loading.csv")));
+                render(&a); // loading
+                let _task = a.update(Message::Command(Command::HideAllTools));
+                let _task = a.update(Message::TitleBar(
+                    dataworks_ui::titlebar::Action::ToggleMaximize,
+                ));
+                render(&a); // maximized, no tool windows
+            }
+        }
+        // A workspace without pixi or git, and a broken manifest.
+        let bare = tempfile::tempdir().unwrap();
+        let mut a = app(Args {
+            workspace: Some(bare.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Command(Command::Tool(Tool::Packages)));
+        render(&a);
+        std::fs::write(bare.path().join("pixi.toml"), "[[[").unwrap();
+        let mut a = app(Args {
+            workspace: Some(bare.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Command(Command::Tool(Tool::Packages)));
+        let _task = a.update(Message::Command(Command::Tool(Tool::Database)));
+        render(&a);
+    }
+}

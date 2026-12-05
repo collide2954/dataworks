@@ -114,7 +114,7 @@ impl<'a, M: Clone + 'a> TitleBar<'a, M> {
         let surface = container(bar)
             .width(Length::Fill)
             .style(move |_: &Theme| container::Style {
-                background: Some(t.bg_panel.into()),
+                background: Some(t.bg_canvas.into()),
                 border: Border::default(),
                 ..container::Style::default()
             });

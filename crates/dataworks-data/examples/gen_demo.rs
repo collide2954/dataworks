@@ -118,6 +118,28 @@ fn zones() -> PolarsResult<DataFrame> {
     )
 }
 
+const PIXI_TOML: &str = r#"[workspace]
+name = "taxi-insights"
+channels = ["conda-forge"]
+platforms = ["linux-64", "osx-arm64", "win-64"]
+
+[dependencies]
+python = "3.13.*"
+polars = ">=1.20"
+duckdb = ">=1.2"
+pyarrow = ">=19"
+matplotlib = "*"
+
+[pypi-dependencies]
+great-tables = ">=0.15"
+
+[feature.test.dependencies]
+pytest = "*"
+
+[environments]
+test = ["test"]
+"#;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let root = args.next().unwrap_or_else(|| "target/demo".to_owned());
@@ -137,10 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .finish(&mut z)?;
     IpcWriter::new(File::create(root.join("data/zones.arrow"))?).finish(&mut z)?;
 
-    fs::write(
-        root.join("pixi.toml"),
-        "[workspace]\nname = \"taxi-insights\"\nchannels = [\"conda-forge\"]\nplatforms = [\"linux-64\", \"osx-arm64\", \"win-64\"]\n\n[dependencies]\npython = \"3.13.*\"\npolars = \">=1.20\"\n",
-    )?;
+    fs::write(root.join("pixi.toml"), PIXI_TOML)?;
     fs::write(
         root.join("analysis/fares.py"),
         "import polars as pl\n\ntrips = pl.scan_parquet(\"data/trips.parquet\")\n\nby_borough = (\n    trips.group_by(\"borough\")\n    .agg(\n        pl.len().alias(\"trips\"),\n        pl.col(\"fare_usd\").mean().alias(\"avg_fare\"),\n        (pl.col(\"tip_usd\") / pl.col(\"fare_usd\")).mean().alias(\"tip_rate\"),\n    )\n    .sort(\"trips\", descending=True)\n    .collect()\n)\nprint(by_borough)\n",
