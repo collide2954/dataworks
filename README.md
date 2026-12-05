@@ -119,6 +119,8 @@ Every file is listed with its SHA-256 in `SHA256SUMS`.
 
 ![The Welcome screen with recent projects](docs/screenshots/welcome.png)
 
+![Help (F1): getting started, shortcuts, reporting a problem and About](docs/screenshots/help.png)
+
 ## Themes
 
 A theme is a TOML file in `themes/` inside the DataWorks config folder
