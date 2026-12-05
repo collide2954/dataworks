@@ -11,6 +11,9 @@ use super::{App, Document, Message, TabContent, document};
 /// Steps kept per document; the oldest go first.
 const LIMIT: usize = 500;
 
+/// Text kept per document's undo steps, in bytes: big files keep fewer.
+const BYTE_LIMIT: usize = 64 << 20;
+
 /// A document's text and cursor at one point.
 #[derive(Debug, Clone, PartialEq)]
 struct Snapshot {
@@ -28,6 +31,18 @@ pub(crate) struct History {
     pub typing: bool,
 }
 
+/// Drops the oldest steps until at most `steps` remain holding at most
+/// `bytes` of text, always keeping the newest.
+fn trim(undo: &mut Vec<Snapshot>, steps: usize, bytes: usize) {
+    let mut held: usize = undo.iter().map(|s| s.text.len()).sum();
+    let mut drop = 0;
+    while undo.len() - drop > steps.max(1) || (held > bytes && undo.len() - drop > 1) {
+        held -= undo[drop].text.len();
+        drop += 1;
+    }
+    undo.drain(..drop);
+}
+
 impl Document {
     fn snapshot(&self) -> Snapshot {
         Snapshot {
@@ -43,9 +58,7 @@ impl Document {
             let now = self.snapshot();
             let undo = &mut self.history.undo;
             undo.push(now);
-            if undo.len() > LIMIT {
-                undo.remove(0);
-            }
+            trim(undo, LIMIT, BYTE_LIMIT);
             self.history.redo.clear();
         }
         self.history.typing = typing;
@@ -172,5 +185,17 @@ mod tests {
             doc.perform(Action::Edit(Edit::Insert(' ')));
         }
         assert_eq!(doc.history.undo.len(), LIMIT, "oldest dropped");
+
+        let step = |text: &str| Snapshot {
+            text: text.to_owned(),
+            cursor: doc.editor.cursor(),
+        };
+        let mut undo = vec![step("aaaa"), step("bb"), step("cc"), step("dddddd")];
+        trim(&mut undo, 10, 9);
+        assert_eq!(undo, [step("cc"), step("dddddd")], "bytes bound it");
+        trim(&mut undo, 10, 1);
+        assert_eq!(undo, [step("dddddd")], "the newest always stays");
+        trim(&mut undo, 0, 100);
+        assert_eq!(undo.len(), 1, "even with no steps allowed");
     }
 }
