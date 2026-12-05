@@ -141,12 +141,15 @@ impl App {
             blocking(move || {
                 let run = engine
                     .lock()
-                    .map_err(|_| "the SQL engine stopped after an earlier failure".to_owned())?
+                    .map_err(|_| {
+                        "The SQL engine stopped after an earlier error. Restart DataWorks."
+                            .to_owned()
+                    })?
                     .filter(&source, &condition, &order)
                     .map_err(|e| e.to_string())?;
                 match run.outcome {
                     Outcome::Rows { path, .. } => load(&path),
-                    Outcome::Changed(_) => Err("the filter returned no rows".to_owned()),
+                    Outcome::Changed(_) => Err("The filter did not return a table.".to_owned()),
                 }
             }),
             done,
@@ -163,7 +166,7 @@ impl App {
         let (dataset, page) = match result {
             Ok(Opened::Table { dataset, page, .. }) => (dataset, page),
             Ok(Opened::Text(_)) => {
-                t.filter.error = Some("the filter returned text".to_owned());
+                t.filter.error = Some("The filter did not return a table.".to_owned());
                 return self.maybe_capture();
             }
             Err(e) => {

@@ -110,8 +110,12 @@ impl App {
         if let Err(e) = OPEN(target) {
             self.notifications.push(Notification {
                 level: Level::Warning,
-                title: "Could not open a browser".to_owned(),
-                body: format!("{e}. The link: {target}"),
+                title: if target.starts_with("http") {
+                    "Could not open a browser".to_owned()
+                } else {
+                    "Could not open the file".to_owned()
+                },
+                body: format!("{e}. Open it yourself: {target}"),
                 action: None,
             });
         }
@@ -222,7 +226,7 @@ pub(crate) mod tests {
         help(&mut a, HelpEvent::Link("unopenable".to_owned()));
         assert_eq!(
             a.notifications.last().unwrap().title,
-            "Could not open a browser",
+            "Could not open the file",
             "says so"
         );
     }
