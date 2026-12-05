@@ -83,7 +83,7 @@ impl Document {
                 .nth(c.saturating_sub(1))
                 .map_or(text.len(), |(i, _)| i)
         });
-        self.editor.move_to(text_editor::Cursor {
+        self.place(text_editor::Cursor {
             position: text_editor::Position {
                 line: index,
                 column,
@@ -92,11 +92,21 @@ impl Document {
         });
     }
 
+    /// Moves the cursor. Unlike `Content::move_to`, a cursor without a
+    /// selection clears the one there was.
+    pub(crate) fn place(&mut self, cursor: text_editor::Cursor) {
+        if cursor.selection.is_none() {
+            self.editor
+                .perform(Action::Move(text_editor::Motion::DocumentStart));
+        }
+        self.editor.move_to(cursor);
+    }
+
     /// Selects bytes `start..end` of line `line` (0-based), the cursor at
     /// the end.
     pub(crate) fn select(&mut self, line: usize, start: usize, end: usize) {
         let at = |column| text_editor::Position { line, column };
-        self.editor.move_to(text_editor::Cursor {
+        self.place(text_editor::Cursor {
             position: at(end),
             selection: Some(at(start)),
         });
@@ -111,7 +121,7 @@ impl Document {
             line: index,
             column,
         };
-        self.editor.move_to(text_editor::Cursor {
+        self.place(text_editor::Cursor {
             position: at(0),
             selection: Some(at(end)),
         });

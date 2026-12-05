@@ -313,6 +313,8 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::FindNext => Icon::ArrowDown,
         Command::FindPrevious => Icon::ArrowUp,
         Command::Replace => Icon::ArrowUpDown,
+        Command::CommentLine => Icon::Code,
+        Command::DuplicateLine => Icon::Layers,
         Command::FindAction => Icon::Command,
         Command::NewConsole => Icon::Database,
         Command::Tool(tool) => tool.icon(),

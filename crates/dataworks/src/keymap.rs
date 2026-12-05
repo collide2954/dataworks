@@ -24,6 +24,8 @@ pub(crate) enum Command {
     FindNext,
     FindPrevious,
     Replace,
+    CommentLine,
+    DuplicateLine,
     FindAction,
     NewConsole,
     Tool(Tool),
@@ -41,7 +43,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 30] = [
+    pub(crate) const ALL: [Self; 32] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -50,6 +52,8 @@ impl Command {
         Self::FindNext,
         Self::FindPrevious,
         Self::Replace,
+        Self::CommentLine,
+        Self::DuplicateLine,
         Self::FindAction,
         Self::NewConsole,
         Self::Tool(Tool::Project),
@@ -85,6 +89,8 @@ impl Command {
             Self::FindNext => "Find Next",
             Self::FindPrevious => "Find Previous",
             Self::Replace => "Replace…",
+            Self::CommentLine => "Comment with Line Comment",
+            Self::DuplicateLine => "Duplicate Line or Selection",
             Self::FindAction => "Find Action…",
             Self::NewConsole => "New SQL Console",
             Self::Tool(tool) => match tool {
@@ -273,6 +279,7 @@ const fn physical_char(physical: Physical) -> Option<char> {
     };
     Some(match code {
         Code::KeyA => 'a',
+        Code::KeyD => 'd',
         Code::KeyE => 'e',
         Code::KeyN => 'n',
         Code::KeyO => 'o',
@@ -282,6 +289,7 @@ const fn physical_char(physical: Physical) -> Option<char> {
         Code::Digit6 => '6',
         Code::Digit7 => '7',
         Code::Backquote => '`',
+        Code::Slash => '/',
         _ => return None,
     })
 }
@@ -307,6 +315,8 @@ impl Keymap {
                 (c(Char('g')).logo(), Command::FindNext),
                 (c(Char('g')).shift().logo(), Command::FindPrevious),
                 (c(Char('r')).logo(), Command::Replace),
+                (c(Char('/')).logo(), Command::CommentLine),
+                (c(Char('d')).logo(), Command::DuplicateLine),
                 (c(Char('a')).shift().logo(), Command::FindAction),
                 (c(Char('1')).logo(), Command::Tool(Tool::Project)),
                 (c(Char('4')).logo(), Command::Tool(Tool::Console)),
@@ -334,6 +344,8 @@ impl Keymap {
                 (c(F(3)), Command::FindNext),
                 (c(F(3)).shift(), Command::FindPrevious),
                 (c(Char('r')).ctrl(), Command::Replace),
+                (c(Char('/')).ctrl(), Command::CommentLine),
+                (c(Char('d')).ctrl(), Command::DuplicateLine),
                 (c(Char('a')).ctrl().shift(), Command::FindAction),
                 (c(Char('1')).alt(), Command::Tool(Tool::Project)),
                 (c(Char('4')).alt(), Command::Tool(Tool::Console)),

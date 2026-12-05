@@ -7,6 +7,7 @@ mod env;
 mod filter;
 mod find;
 mod goto;
+mod lines;
 mod run;
 mod settings;
 mod sql;
@@ -48,6 +49,7 @@ pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use filter::{FilterEvent, FilterField};
 pub(crate) use find::{FIND_INPUT, Find, FindEvent, REPLACE_INPUT};
 pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
+use lines::LineEdit;
 pub(crate) use run::{Run, RunEvent, RunStatus};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
@@ -1146,6 +1148,8 @@ impl App {
             Command::FindNext => self.find_event(FindEvent::Next),
             Command::FindPrevious => self.find_event(FindEvent::Previous),
             Command::Replace => self.find_event(FindEvent::OpenReplace),
+            Command::CommentLine => self.edit_lines(LineEdit::Comment),
+            Command::DuplicateLine => self.edit_lines(LineEdit::Duplicate),
         }
     }
 

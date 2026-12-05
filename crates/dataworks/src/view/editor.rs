@@ -18,7 +18,7 @@ use crate::app::{
     Language, Message, REPLACE_INPUT, SqlEvent, Suggestions, Tab, TabContent, TabId, Table,
     console_editor_id,
 };
-use crate::keymap::Command;
+use crate::keymap::{Chord, Command};
 use crate::python_editor::Python as PythonHighlighter;
 use crate::sql_editor;
 use crate::tools::Tool;
@@ -486,12 +486,19 @@ const GAP_FIND: f32 = 6.0;
 fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
     let t = app.tokens;
     let sql = doc.language == Language::Sql;
+    let keymap = &app.keymap;
     let editor = iced::widget::TextEditor::new(&doc.editor)
         .id(crate::app::editor_id(id))
         .on_action(move |a| Message::Edit(id, a))
         .key_binding(move |press| match &press.key {
             Key::Named(Named::Enter) if sql && press.modifiers.command() => {
                 Some(Binding::Custom(Message::Sql(SqlEvent::Run(id))))
+            }
+            // The IDE's own shortcuts (⌘D, Ctrl+/) never type into the file.
+            _ if Chord::from_iced(&press.key, press.physical_key, press.modifiers)
+                .is_some_and(|c| c.is_global() && keymap.command(c).is_some()) =>
+            {
+                None
             }
             _ => Binding::from_key_press(press),
         })
