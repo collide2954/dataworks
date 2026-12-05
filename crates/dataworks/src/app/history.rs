@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Undo and Redo for documents (Ctrl+Z and Ctrl+Shift+Z, ⌘Z and ⇧⌘Z on
 //! macOS). Each edit records the text and cursor before it; a run of
-//! typed characters is one step, broken by whitespace or a cursor move.
+//! typed word characters, or of deletes, is one step, broken by anything
+//! else or a cursor move.
 
 use iced::Task;
-use iced::widget::text_editor::{Content, Cursor};
+use iced::widget::text_editor::{Action, Content, Cursor, Edit};
 
 use super::{App, Document, Message, TabContent, document};
 
@@ -26,9 +27,29 @@ struct Snapshot {
 pub(crate) struct History {
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
-    /// Whether the last edit typed a word character, so the next one
-    /// joins its step.
-    pub typing: bool,
+    /// The kind of run the last edit was part of, which the next edit of
+    /// the same kind joins.
+    pub typing: Option<Run>,
+}
+
+/// Edits that group into one undo step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Run {
+    /// Typing word characters.
+    Word,
+    /// Backspace or Delete.
+    Delete,
+}
+
+impl Run {
+    /// The run `action` continues, if any.
+    pub(crate) fn of(action: &Action) -> Option<Self> {
+        match action {
+            Action::Edit(Edit::Insert(c)) if !c.is_whitespace() => Some(Self::Word),
+            Action::Edit(Edit::Backspace | Edit::Delete) => Some(Self::Delete),
+            _ => None,
+        }
+    }
 }
 
 /// Drops the oldest steps until at most `steps` remain holding at most
@@ -51,24 +72,24 @@ impl Document {
         }
     }
 
-    /// Records the state before an edit; `typing` edits join the step
-    /// before them when that was typing too.
-    pub(super) fn record(&mut self, typing: bool) {
-        if !(typing && self.history.typing) {
+    /// Records the state before an edit, unless it continues the run of
+    /// the edit before it.
+    pub(super) fn record(&mut self, run: Option<Run>) {
+        if run.is_none() || run != self.history.typing {
             let now = self.snapshot();
             let undo = &mut self.history.undo;
             undo.push(now);
             trim(undo, LIMIT, BYTE_LIMIT);
             self.history.redo.clear();
         }
-        self.history.typing = typing;
+        self.history.typing = run;
     }
 
     fn restore(&mut self, to: Snapshot) {
         self.editor = Content::with_text(&to.text);
         self.place(to.cursor);
         self.dirty = true;
-        self.history.typing = false;
+        self.history.typing = None;
     }
 
     /// Steps back (or forward, for `redo`). Returns whether anything
@@ -115,7 +136,7 @@ impl App {
 mod tests {
     use std::fs;
 
-    use iced::widget::text_editor::{Action, Edit, Motion};
+    use iced::widget::text_editor::Motion;
 
     use super::*;
     use crate::app::tests::{app, open_now};
@@ -171,8 +192,15 @@ mod tests {
         edit(&mut a, Action::Edit(Edit::Backspace));
         let _task = a.update(Message::Command(Command::Redo));
         assert_eq!(text(&a), "ab cd\n", "a new edit drops the redo steps");
+        edit(&mut a, Action::Edit(Edit::Backspace));
+        edit(&mut a, Action::Edit(Edit::Backspace));
+        assert_eq!(text(&a), "ab \n", "deleted");
         let _task = a.update(Message::Command(Command::Undo));
-        assert_eq!(text(&a), "ab cdx\n", "and is undone like any other");
+        assert_eq!(
+            text(&a),
+            "ab cdx\n",
+            "a run of deletes is one step (the redo changed nothing)"
+        );
         let _task = a.update(Message::Command(Command::CommentLine));
         let _task = a.update(Message::Command(Command::Undo));
         assert_eq!(text(&a), "ab cdx\n", "line edits too");

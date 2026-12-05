@@ -111,7 +111,7 @@ impl Document {
     /// Moves the cursor. Unlike `Content::move_to`, a cursor without a
     /// selection clears the one there was.
     pub(crate) fn place(&mut self, cursor: text_editor::Cursor) {
-        self.history.typing = false;
+        self.history.typing = None;
         if cursor.selection.is_none() {
             self.editor
                 .perform(Action::Move(text_editor::Motion::DocumentStart));
@@ -179,12 +179,10 @@ impl Document {
     /// Applies an editor action, noting edits.
     pub(crate) fn perform(&mut self, action: Action) {
         if action.is_edit() {
-            let typing =
-                matches!(&action, Action::Edit(text_editor::Edit::Insert(c)) if !c.is_whitespace());
-            self.record(typing);
+            self.record(super::history::Run::of(&action));
             self.dirty = true;
         } else if !matches!(action, Action::Scroll { .. }) {
-            self.history.typing = false;
+            self.history.typing = None;
         }
         self.editor.perform(action);
     }
