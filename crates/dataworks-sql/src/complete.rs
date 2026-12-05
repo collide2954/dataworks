@@ -23,6 +23,9 @@ const TABLE_CONTEXT: [&str; 7] = [
 /// A table or view the engine knows, with its columns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableInfo {
+    /// The attached database holding it; `None` for the session's own
+    /// tables and views.
+    pub database: Option<String>,
     /// The table's SQL name.
     pub name: String,
     /// Its columns, in order.
@@ -121,14 +124,29 @@ pub fn complete(text: &str, offset: usize, tables: &[TableInfo]) -> Completion {
             .checked_sub(2)
             .map(|i| unquote(&text[before[i].range.clone()]));
         qualifier
-            .and_then(|q| {
+            .map(|q| {
+                let in_database: Vec<&TableInfo> = tables
+                    .iter()
+                    .filter(|t| {
+                        t.database
+                            .as_deref()
+                            .is_some_and(|d| d.eq_ignore_ascii_case(&q))
+                    })
+                    .collect();
+                if !in_database.is_empty() {
+                    return in_database
+                        .into_iter()
+                        .map(|t| table_item(t, false))
+                        .collect();
+                }
                 sources
                     .iter()
                     .find(|(alias, _)| alias.eq_ignore_ascii_case(&q))
                     .map(|(_, t)| *t)
-                    .or_else(|| find_table(tables, &q))
+                    .or_else(|| find_table(tables, None, &q))
+                    .map(|t| columns(&[t], false))
+                    .unwrap_or_default()
             })
-            .map(|t| columns(&[t], false))
             .unwrap_or_default()
     } else if before
         .last()
@@ -213,10 +231,19 @@ fn sources<'t>(
             continue;
         }
         i += 1;
-        // `FROM a x, b AS y JOIN c`
-        while let Some(name) = statement.get(i).filter(|t| is_name(t)) {
+        // `FROM a x, b AS y JOIN db.c`
+        while let Some(first) = statement.get(i).filter(|t| is_name(t)) {
             i += 1;
-            let mut alias = unquote(word(name));
+            let mut database = None;
+            let mut name = unquote(word(first));
+            if word_is(statement.get(i), text, ".")
+                && let Some(table) = statement.get(i + 1).filter(|t| is_name(t))
+            {
+                database = Some(name);
+                name = unquote(word(table));
+                i += 2;
+            }
+            let mut alias = name.clone();
             if is(statement.get(i), "AS") {
                 i += 1;
             }
@@ -224,7 +251,7 @@ fn sources<'t>(
                 alias = unquote(word(a));
                 i += 1;
             }
-            if let Some(t) = find_table(tables, &unquote(word(name))) {
+            if let Some(t) = find_table(tables, database.as_deref(), &name) {
                 out.push((alias, t));
             }
             if word_is(statement.get(i), text, ",") {
@@ -251,8 +278,22 @@ fn unquote(name: &str) -> String {
         .map_or_else(|| name.to_owned(), |n| n.replace("\"\"", "\""))
 }
 
-fn find_table<'t>(tables: &'t [TableInfo], name: &str) -> Option<&'t TableInfo> {
-    tables.iter().find(|t| t.name.eq_ignore_ascii_case(name))
+/// The table `name` in `database`; without one, the session's own table
+/// first, as DuckDB resolves it.
+fn find_table<'t>(
+    tables: &'t [TableInfo],
+    database: Option<&str>,
+    name: &str,
+) -> Option<&'t TableInfo> {
+    let named = tables.iter().filter(|t| t.name.eq_ignore_ascii_case(name));
+    match database {
+        Some(d) => named.into_iter().find(|t| {
+            t.database
+                .as_deref()
+                .is_some_and(|td| td.eq_ignore_ascii_case(d))
+        }),
+        None => named.min_by_key(|t| t.database.is_some()),
+    }
 }
 
 /// `name` as typed in SQL: bare when it is a plain identifier, quoted
@@ -296,15 +337,24 @@ fn columns(tables: &[&TableInfo], with_table: bool) -> Vec<Item> {
 }
 
 fn table_items(tables: &[TableInfo]) -> Vec<Item> {
-    tables
-        .iter()
-        .map(|t| Item {
-            label: t.name.clone(),
-            insert: sql_name(&t.name),
-            kind: ItemKind::Table,
-            detail: format!("{} columns", t.columns.len()),
-        })
-        .collect()
+    tables.iter().map(|t| table_item(t, true)).collect()
+}
+
+/// A table as a suggestion; `qualified` names its database, if any.
+fn table_item(t: &TableInfo, qualified: bool) -> Item {
+    let (label, insert) = match &t.database {
+        Some(d) if qualified => (
+            format!("{d}.{}", t.name),
+            format!("{}.{}", sql_name(d), sql_name(&t.name)),
+        ),
+        _ => (t.name.clone(), sql_name(&t.name)),
+    };
+    Item {
+        label,
+        insert,
+        kind: ItemKind::Table,
+        detail: format!("{} columns", t.columns.len()),
+    }
 }
 
 /// Keywords in the case the user is typing in.
@@ -334,6 +384,7 @@ mod tests {
 
     fn catalog() -> Vec<TableInfo> {
         let table = |name: &str, cols: &[(&str, &str)]| TableInfo {
+            database: None,
             name: name.to_owned(),
             columns: cols
                 .iter()
@@ -353,6 +404,14 @@ mod tests {
                 ],
             ),
             table("zones", &[("zone_id", "bigint"), ("name", "varchar")]),
+            TableInfo {
+                database: Some("shop".to_owned()),
+                ..table("orders", &[("total", "decimal(9,2)")])
+            },
+            TableInfo {
+                database: Some("shop".to_owned()),
+                ..table("zones", &[("region", "varchar")])
+            },
         ]
     }
 
@@ -376,12 +435,12 @@ mod tests {
         assert_eq!(c.items[0].detail, "3 columns", "detail");
         assert_eq!(
             labels(&at("SELECT * FROM trips JOIN |")),
-            ["trips", "zones"],
+            ["trips", "zones", "shop.orders", "shop.zones"],
             "join"
         );
         assert_eq!(
             labels(&at("describe |")),
-            ["trips", "zones"],
+            ["trips", "zones", "shop.orders", "shop.zones"],
             "lower-case keyword"
         );
     }
@@ -400,8 +459,12 @@ mod tests {
         let c = at("SELECT | FROM trips");
         let l = labels(&c);
         assert_eq!(&l[..3], ["fare", "zone_id", "pickup time"], "columns first");
-        assert_eq!(&l[3..5], ["trips", "zones"], "then tables");
-        assert_eq!(l[5], "ADD", "then keywords");
+        assert_eq!(
+            &l[3..7],
+            ["trips", "zones", "shop.orders", "shop.zones"],
+            "then tables"
+        );
+        assert_eq!(l[7], "ADD", "then keywords");
         let quoted = c.items.iter().find(|i| i.label == "pickup time").unwrap();
         assert_eq!(
             quoted.insert, "\"pickup time\"",
@@ -458,6 +521,33 @@ mod tests {
             "unknown qualifier"
         );
         assert!(at(".|").items.is_empty(), "dot alone");
+    }
+
+    #[test]
+    fn attached_databases() {
+        let c = at("SELECT * FROM sh|");
+        assert_eq!(labels(&c), ["shop.orders", "shop.zones"], "qualified");
+        assert_eq!(c.items[0].insert, "shop.orders", "inserted qualified");
+        assert_eq!(
+            labels(&at("SELECT * FROM shop.|")),
+            ["orders", "zones"],
+            "tables of a database"
+        );
+        assert_eq!(
+            labels(&at("SELECT r| FROM shop.zones"))[0],
+            "region",
+            "columns of the attached table"
+        );
+        assert_eq!(
+            labels(&at("SELECT n| FROM zones"))[0],
+            "name",
+            "unqualified names are the session's own"
+        );
+        assert_eq!(
+            labels(&at("SELECT o.| FROM shop.orders o")),
+            ["total"],
+            "alias of an attached table"
+        );
     }
 
     #[test]

@@ -244,6 +244,8 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
             if open { Icon::FolderOpen } else { Icon::Folder },
             t.text_dim,
         )
+    } else if dataworks_sql::names::is_database(&n.path) {
+        (None, Icon::Database, t.accent)
     } else {
         let color = match n.format {
             Some(f) if f.is_random_access() => t.accent,

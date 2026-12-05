@@ -20,7 +20,8 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] SQL results as tabs in the bottom island (DataGrip-style), same grid and inspector
 - [x] Consoles saved as `.sql` files in `.dataworks/consoles/`; open tabs and the active tab restored
 - [x] Project kept in step with its folder: tree, search index, open tabs and SQL views refresh when files change on disk
-- [ ] `.duckdb` / `.sqlite` files attached as SQL catalogs
+- [x] `.duckdb` files attached read-only as SQL catalogs: `db.table` completion; opening one lists its tables
+- [ ] SQLite files attached (needs DuckDB's sqlite extension bundled, not downloaded at run time)
 - [x] DataGrip-style WHERE / ORDER BY bar above every grid (DuckDB), header clicks cycle sort
 - [x] Resizable island splitters, remembered per project
 - [x] Per-project state in `.dataworks/workspace.toml` (auto-gitignored): island sizes and open tool windows

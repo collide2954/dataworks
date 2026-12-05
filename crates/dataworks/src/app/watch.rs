@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use dataworks_sql::names::is_database;
 use iced::Task;
 
 use super::{App, IndexedFile, Level, Message, TabContent, blocking, load};
@@ -139,7 +140,9 @@ impl App {
                 })
             })
             .collect();
-        let is_data = |p: &std::path::PathBuf| dataworks_data::Format::from_path(p).is_some();
+        let is_data = |p: &std::path::PathBuf| {
+            dataworks_data::Format::from_path(p).is_some() || is_database(p)
+        };
         if changed.iter().chain(&removed).any(is_data) {
             tasks.push(self.index_columns());
             tasks.push(self.resync_sql(changed));

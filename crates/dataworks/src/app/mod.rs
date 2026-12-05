@@ -34,6 +34,7 @@ use crate::settings::{self as user_settings, Settings, Theme};
 use crate::tools::{Side, Tool, ToolWindows};
 use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
+use dataworks_sql::names::is_database;
 
 pub(crate) use filter::{FilterEvent, FilterField};
 pub(crate) use settings::{
@@ -454,6 +455,15 @@ impl App {
             .collect()
     }
 
+    /// The files SQL sees: data files and DuckDB databases.
+    fn sql_files(&self) -> Vec<PathBuf> {
+        self.explorer
+            .files()
+            .filter(|n| n.format.is_some() || is_database(&n.path))
+            .map(|n| n.path.clone())
+            .collect()
+    }
+
     fn index_columns(&mut self) -> Task<Message> {
         let paths = self.data_files();
         if paths.is_empty() {
@@ -567,6 +577,9 @@ impl App {
 
     /// Opens `path` in a tab (or focuses it if already open).
     fn open(&mut self, path: PathBuf) -> Task<Message> {
+        if is_database(&path) {
+            return self.open_database(&path);
+        }
         if let Some(t) = self.tabs.iter().find(|t| t.path == path) {
             self.active = Some(t.id);
             return Task::none();

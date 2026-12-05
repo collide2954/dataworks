@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dataworks_sql::complete::{Item, TableInfo, complete};
-use dataworks_sql::names::view_names;
+use dataworks_sql::names::{identifier, is_database, quote_string, view_names};
 use dataworks_sql::{Engine, Outcome};
 use iced::Task;
 use iced::widget::text_editor::{self, Action, Cursor, Edit, Position};
@@ -19,11 +19,13 @@ use crate::tools::Tool;
 /// A shared handle to the engine; queries run on blocking threads.
 pub(crate) type SharedEngine = Arc<Mutex<Engine>>;
 
-/// A workspace file registered as a DuckDB view.
+/// A workspace file in SQL: a data file as a view, or a DuckDB database
+/// file attached under its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SqlView {
     pub name: String,
     pub path: PathBuf,
+    pub database: bool,
 }
 
 /// The engine once started, with the outcome of registering each file.
@@ -303,55 +305,61 @@ impl App {
     }
 }
 
-/// Opens the engine under `state` and registers every data file as a view.
+/// Opens the engine under `state`, registers every data file in `files` as
+/// a view and attaches every database file.
 pub(crate) fn start(state: &Path, files: &[PathBuf]) -> Result<Started, String> {
     crate::project::ensure_dir(state)?;
-    let engine = Engine::open(state).map_err(|e| e.to_string())?;
-    let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
-    let mut views = Vec::new();
-    let mut failures = Vec::new();
-    for (name, path) in view_names(&paths).into_iter().zip(files) {
-        match engine.register(&name, path) {
-            Ok(()) => views.push(SqlView {
-                name,
-                path: path.clone(),
-            }),
-            Err(e) => failures.push(format!("{}: {e}", path.display())),
-        }
-    }
-    let catalog = engine.catalog().map_err(|e| e.to_string())?;
+    let engine = Arc::new(Mutex::new(Engine::open(state).map_err(|e| e.to_string())?));
+    let r = resync(&engine, &[], files, &HashSet::new())?;
     Ok(Started {
-        engine: Arc::new(Mutex::new(engine)),
-        views,
-        failures,
-        catalog,
+        engine,
+        views: r.views,
+        failures: r.failures,
+        catalog: r.catalog,
     })
 }
 
-/// Brings the views in step with the data `files` now in the workspace:
-/// drops views whose file is gone or got another name, and registers new
-/// files and the `changed` ones.
+/// Brings the views in step with the data and database `files` now in the
+/// workspace: drops views whose file is gone or got another name, and
+/// registers (or attaches) new files and the `changed` ones.
 pub(crate) fn resync(
     engine: &SharedEngine,
     old: &[SqlView],
     files: &[PathBuf],
     changed: &HashSet<PathBuf>,
 ) -> Result<Resynced, String> {
-    let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
-    let wanted: Vec<SqlView> = view_names(&paths)
+    let (databases, data): (Vec<&Path>, Vec<&Path>) = files
+        .iter()
+        .map(PathBuf::as_path)
+        .partition(|p| is_database(p));
+    let views = view_names(&data)
         .into_iter()
-        .zip(files)
+        .zip(data)
         .map(|(name, path)| SqlView {
             name,
-            path: path.clone(),
-        })
-        .collect();
+            path: path.to_path_buf(),
+            database: false,
+        });
+    let attached = view_names(&databases)
+        .into_iter()
+        .zip(databases)
+        .map(|(name, path)| SqlView {
+            name,
+            path: path.to_path_buf(),
+            database: true,
+        });
+    let wanted: Vec<SqlView> = views.chain(attached).collect();
     let engine = engine
         .lock()
         .map_err(|_| "the SQL engine stopped after an earlier failure".to_owned())?;
     let mut failures = Vec::new();
     for v in old.iter().filter(|v| !wanted.contains(v)) {
-        if let Err(e) = engine.unregister(&v.name) {
+        let dropped = if v.database {
+            engine.detach(&v.name)
+        } else {
+            engine.unregister(&v.name)
+        };
+        if let Err(e) = dropped {
             failures.push(format!("{}: {e}", v.name));
         }
     }
@@ -361,7 +369,12 @@ pub(crate) fn resync(
             views.push(v);
             continue;
         }
-        match engine.register(&v.name, &v.path) {
+        let added = if v.database {
+            engine.attach(&v.name, &v.path)
+        } else {
+            engine.register(&v.name, &v.path)
+        };
+        match added {
             Ok(()) => views.push(v),
             Err(e) => failures.push(format!("{}: {e}", v.path.display())),
         }
@@ -409,7 +422,7 @@ pub(crate) fn state_dir(root: Option<&Path>) -> PathBuf {
 impl App {
     /// Starts the engine in the background.
     pub(super) fn start_sql(&self, state: PathBuf) -> Task<Message> {
-        let files = self.data_files();
+        let files = self.sql_files();
         Task::perform(blocking(move || start(&state, &files)), |r| {
             Message::Sql(SqlEvent::Started(r))
         })
@@ -469,7 +482,7 @@ impl App {
             return Task::none();
         };
         let old = self.sql.views.clone();
-        let files = self.data_files();
+        let files = self.sql_files();
         Task::perform(
             blocking(move || resync(&engine, &old, &files, &changed)),
             |r| Message::Sql(SqlEvent::Resynced(r)),
@@ -546,13 +559,33 @@ impl App {
     /// Opens a console holding `sql`, run as soon as the engine is ready.
     pub(super) fn console_with(&mut self, sql: &str) -> Task<Message> {
         let focus = self.new_console();
-        if let Some(id) = self.active
-            && let Some(c) = self.console_mut(id)
-        {
+        let Some(id) = self.active else {
+            return focus;
+        };
+        if let Some(c) = self.console_mut(id) {
             *c = Console::new(sql);
+            if self.sql.is_ready() {
+                return Task::batch([focus, self.run_console(id)]);
+            }
             self.sql.run_when_ready = Some(id);
         }
         focus
+    }
+
+    /// Opens a console listing the tables of the database file at `path`.
+    pub(super) fn open_database(&mut self, path: &Path) -> Task<Message> {
+        let name = self.sql.views.iter().find(|v| v.path == path).map_or_else(
+            || identifier(&path.file_stem().unwrap_or_default().to_string_lossy()),
+            |v| v.name.clone(),
+        );
+        self.console_with(&format!(
+            "-- Tables in {}; query them as {name}.<table>\n\
+             SELECT table_name, estimated_size AS rows, column_count AS columns\n\
+             FROM duckdb_tables()\n\
+             WHERE database_name = {};\n",
+            path.file_name().unwrap_or_default().to_string_lossy(),
+            quote_string(&name),
+        ))
     }
 
     fn run_console(&mut self, id: TabId) -> Task<Message> {
@@ -713,6 +746,61 @@ mod tests {
         let done = execute(&engine, sql);
         let _task = a.update(Message::Sql(SqlEvent::Done(result, done)));
         result
+    }
+
+    #[test]
+    fn database_files_are_attached() {
+        let d = workspace();
+        let db = d.path().join("shop.duckdb");
+        let mut maker = Engine::open(&d.path().join("maker")).unwrap();
+        maker
+            .run(&format!(
+                "ATTACH {} AS s; CREATE TABLE s.orders AS SELECT 7 AS id; DETACH s;",
+                quote_string(&db.to_string_lossy())
+            ))
+            .unwrap();
+        drop(maker);
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        assert!(a.sql_files().contains(&db), "SQL sees the database");
+        let started = start(&state_dir(Some(d.path())), &a.sql_files());
+        let _task = a.update(Message::Sql(SqlEvent::Started(started)));
+        let shop = a.sql.views.iter().find(|v| v.database).unwrap();
+        assert_eq!(shop.name, "shop", "attached under its stem");
+        assert!(
+            a.sql
+                .catalog
+                .iter()
+                .any(|t| t.database.as_deref() == Some("shop") && t.name == "orders"),
+            "its tables in the catalog"
+        );
+
+        let results = a.results.len();
+        let _task = a.update(Message::Open(db));
+        let console = a.active_tab().unwrap();
+        assert!(
+            matches!(console.content, TabContent::Console(_)),
+            "a console"
+        );
+        let id = console.id;
+        assert!(
+            text(&mut a, id).contains("database_name = 'shop'"),
+            "lists tables"
+        );
+        assert_eq!(a.results.len(), results + 1, "and runs at once");
+
+        // Removing the file detaches it.
+        let engine = a.sql_engine_for_tests().unwrap();
+        let old = a.sql.views.clone();
+        let files = vec![d.path().join("t.csv")];
+        let r = resync(&engine, &old, &files, &HashSet::new()).unwrap();
+        assert!(r.views.iter().all(|v| !v.database), "detached");
+        assert!(
+            r.catalog.iter().all(|t| t.database.is_none()),
+            "its tables gone"
+        );
     }
 
     #[test]

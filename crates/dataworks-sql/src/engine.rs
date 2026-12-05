@@ -124,34 +124,71 @@ impl Engine {
         Ok(())
     }
 
+    /// Attaches the DuckDB database file at `path`, read-only, as `name`,
+    /// replacing an earlier attachment so changes to the file show.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file is not a DuckDB database or another program holds
+    /// it open for writing.
+    pub fn attach(&self, name: &str, path: &Path) -> Result<()> {
+        self.detach(name)?;
+        self.conn.execute_batch(&format!(
+            "ATTACH {} AS {} (READ_ONLY)",
+            quote_string(&path.to_string_lossy()),
+            quote_identifier(name)
+        ))?;
+        Ok(())
+    }
+
+    /// Detaches the database `name`, if attached.
+    ///
+    /// # Errors
+    ///
+    /// Fails if DuckDB rejects the statement.
+    pub fn detach(&self, name: &str) -> Result<()> {
+        self.conn.execute_batch(&format!(
+            "DETACH DATABASE IF EXISTS {}",
+            quote_identifier(name)
+        ))?;
+        Ok(())
+    }
+
     /// Every table and view with its columns, for completion: workspace
-    /// views and anything a console created.
+    /// views, anything a console created, and the tables of attached
+    /// databases.
     ///
     /// # Errors
     ///
     /// Fails if DuckDB cannot list its catalog.
     pub fn catalog(&self) -> Result<Vec<TableInfo>> {
         let mut stmt = self.conn.prepare(
-            "SELECT table_name, column_name, data_type FROM information_schema.columns \
-             WHERE table_schema = 'main' ORDER BY table_name, ordinal_position",
+            "SELECT CASE WHEN table_catalog = current_database() THEN NULL \
+             ELSE table_catalog END, table_name, column_name, data_type \
+             FROM information_schema.columns \
+             WHERE table_schema = 'main' AND table_catalog NOT IN ('system', 'temp') \
+             ORDER BY table_catalog <> current_database(), table_catalog, table_name, \
+             ordinal_position",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
-                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
             ))
         })?;
         let mut out: Vec<TableInfo> = Vec::new();
         for row in rows {
-            let (table, name, dtype) = row?;
+            let (database, table, name, dtype) = row?;
             let column = ColumnInfo {
                 name,
                 dtype: dtype.to_lowercase(),
             };
             match out.last_mut() {
-                Some(t) if t.name == table => t.columns.push(column),
+                Some(t) if t.name == table && t.database == database => t.columns.push(column),
                 _ => out.push(TableInfo {
+                    database,
                     name: table,
                     columns: vec![column],
                 }),
@@ -346,12 +383,74 @@ mod tests {
             p
         }
 
+        fn rows_err(&mut self, sql: &str) -> bool {
+            self.engine.run(sql).is_err()
+        }
+
         fn rows(&mut self, sql: &str) -> Dataset {
             match self.engine.run(sql).unwrap().outcome {
                 Outcome::Rows { path, .. } => Dataset::open(path).unwrap(),
                 Outcome::Changed(n) => panic!("expected rows from {sql}, got {n} changed"),
             }
         }
+    }
+
+    /// Writes a DuckDB database file holding `sql`'s tables.
+    fn database(path: &Path, sql: &str) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(sql).unwrap();
+    }
+
+    #[test]
+    fn attaches_database_files() {
+        let mut fx = Fixture::new();
+        let db = fx.dir.path().join("shop.duckdb");
+        database(
+            &db,
+            "CREATE TABLE orders AS SELECT range AS id FROM range(3);",
+        );
+        fx.engine.attach("shop", &db).unwrap();
+        let n = fx.rows("SELECT count(*) AS n FROM shop.orders");
+        assert_eq!(
+            n.page(0, 1).unwrap().rows[0][0].as_deref(),
+            Some("3"),
+            "rows"
+        );
+        let catalog = fx.engine.catalog().unwrap();
+        assert_eq!(catalog.len(), 1, "one table: {catalog:?}");
+        assert_eq!(catalog[0].database.as_deref(), Some("shop"), "qualified");
+        assert_eq!(catalog[0].name, "orders", "name");
+
+        // Re-attaching shows what changed in the file.
+        fx.engine.detach("shop").unwrap();
+        database(&db, "CREATE TABLE customers (name VARCHAR);");
+        fx.engine.attach("shop", &db).unwrap();
+        fx.engine.attach("shop", &db).unwrap();
+        let names: Vec<String> = fx
+            .engine
+            .catalog()
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, ["customers", "orders"], "new table seen");
+        fx.engine.run("CREATE TABLE mine (x INTEGER)").unwrap();
+        let first = fx.engine.catalog().unwrap().remove(0);
+        assert_eq!(
+            (first.database, first.name.as_str()),
+            (None, "mine"),
+            "own tables first"
+        );
+
+        assert!(
+            fx.engine.run("INSERT INTO shop.orders VALUES (9)").is_err(),
+            "read-only"
+        );
+        fx.engine.detach("shop").unwrap();
+        fx.engine.detach("shop").unwrap();
+        assert!(fx.rows_err("SELECT * FROM shop.orders"), "detached");
+        let bogus = fx.file("bogus.duckdb", "not a database");
+        assert!(fx.engine.attach("bogus", &bogus).is_err(), "not a database");
     }
 
     #[test]

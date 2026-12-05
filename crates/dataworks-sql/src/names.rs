@@ -52,6 +52,15 @@ pub fn view_names(paths: &[&Path]) -> Vec<String> {
         .collect()
 }
 
+/// Whether `path` is a DuckDB database file, attached rather than read as
+/// a view.
+#[must_use]
+pub fn is_database(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("duckdb") || e.eq_ignore_ascii_case("ddb"))
+}
+
 /// `name` as a double-quoted SQL identifier.
 #[must_use]
 pub fn quote_identifier(name: &str) -> String {
