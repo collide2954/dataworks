@@ -73,7 +73,7 @@ jobs:
           args=(--label "${{ inputs.label || 'check' }}")
           if [ -n "${{ matrix.target }}" ]; then args+=(--target "${{ matrix.target }}"); fi
           cargo xtask package "${args[@]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dataworks-${{ matrix.name }}
           path: |

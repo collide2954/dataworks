@@ -85,7 +85,7 @@ jobs:
         with:
           tool: cargo-nextest,cargo-llvm-cov
       - run: cargo xtask coverage
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: coverage
@@ -105,7 +105,7 @@ jobs:
           tool: cargo-nextest,cargo-mutants
       - run: git diff origin/${{ github.base_ref }}... > pr.diff
       - run: cargo mutants --no-shuffle -j 2 --in-diff pr.diff
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mutants
