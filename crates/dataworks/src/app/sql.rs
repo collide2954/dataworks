@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! SQL consoles: the DuckDB engine, workspace views, and query results.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -29,6 +30,14 @@ pub(crate) struct SqlView {
 #[derive(Debug, Clone)]
 pub(crate) struct Started {
     engine: SharedEngine,
+    views: Vec<SqlView>,
+    failures: Vec<String>,
+    catalog: Vec<TableInfo>,
+}
+
+/// Views after the workspace changed on disk.
+#[derive(Debug, Clone)]
+pub(crate) struct Resynced {
     views: Vec<SqlView>,
     failures: Vec<String>,
     catalog: Vec<TableInfo>,
@@ -64,6 +73,8 @@ pub(crate) enum SqlEvent {
     Done(TabId, Result<Query, String>),
     /// Work the completion popup of a console.
     Complete(TabId, Completing),
+    /// Views were brought in step with files changed on disk.
+    Resynced(Result<Resynced, String>),
 }
 
 /// What to do with a console's completion popup.
@@ -102,6 +113,8 @@ pub(crate) struct Console {
     pub completion: Option<Suggestions>,
     /// The text as last written to the console's file.
     pub saved: String,
+    /// Whether the text may differ from `saved`.
+    pub dirty: bool,
 }
 
 /// The folder inside `.dataworks/` that holds console files.
@@ -114,6 +127,7 @@ impl Console {
             editor: text_editor::Content::with_text(text),
             completion: None,
             saved: String::new(),
+            dirty: !text.is_empty(),
         }
     }
 
@@ -121,6 +135,7 @@ impl Console {
     pub(super) fn restored(text: &str) -> Self {
         Self {
             saved: Self::new(text).editor.text(),
+            dirty: false,
             ..Self::new(text)
         }
     }
@@ -133,6 +148,7 @@ impl Console {
             Action::Edit(Edit::Backspace | Edit::Delete) => self.completion.is_some(),
             _ => false,
         };
+        self.dirty |= action.is_edit();
         self.editor.perform(action);
         if refine {
             self.suggest(catalog, false);
@@ -203,6 +219,7 @@ impl Console {
         });
         self.editor
             .perform(Action::Edit(Edit::Paste(Arc::new(item.insert.clone()))));
+        self.dirty = true;
     }
 }
 
@@ -311,6 +328,54 @@ pub(crate) fn start(state: &Path, files: &[PathBuf]) -> Result<Started, String> 
     })
 }
 
+/// Brings the views in step with the data `files` now in the workspace:
+/// drops views whose file is gone or got another name, and registers new
+/// files and the `changed` ones.
+pub(crate) fn resync(
+    engine: &SharedEngine,
+    old: &[SqlView],
+    files: &[PathBuf],
+    changed: &HashSet<PathBuf>,
+) -> Result<Resynced, String> {
+    let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let wanted: Vec<SqlView> = view_names(&paths)
+        .into_iter()
+        .zip(files)
+        .map(|(name, path)| SqlView {
+            name,
+            path: path.clone(),
+        })
+        .collect();
+    let engine = engine
+        .lock()
+        .map_err(|_| "the SQL engine stopped after an earlier failure".to_owned())?;
+    let mut failures = Vec::new();
+    for v in old.iter().filter(|v| !wanted.contains(v)) {
+        if let Err(e) = engine.unregister(&v.name) {
+            failures.push(format!("{}: {e}", v.name));
+        }
+    }
+    let mut views = Vec::new();
+    for v in wanted {
+        if old.contains(&v) && !changed.contains(&v.path) {
+            views.push(v);
+            continue;
+        }
+        match engine.register(&v.name, &v.path) {
+            Ok(()) => views.push(v),
+            Err(e) => failures.push(format!("{}: {e}", v.path.display())),
+        }
+    }
+    let catalog = engine.catalog().map_err(|e| e.to_string());
+    drop(engine);
+    let catalog = catalog?;
+    Ok(Resynced {
+        views,
+        failures,
+        catalog,
+    })
+}
+
 /// Runs `sql` and opens rows as a dataset.
 pub(crate) fn execute(engine: &SharedEngine, sql: &str) -> Result<Query, String> {
     let (run, catalog) = {
@@ -344,12 +409,7 @@ pub(crate) fn state_dir(root: Option<&Path>) -> PathBuf {
 impl App {
     /// Starts the engine in the background.
     pub(super) fn start_sql(&self, state: PathBuf) -> Task<Message> {
-        let files: Vec<PathBuf> = self
-            .files
-            .iter()
-            .filter(|f| dataworks_data::Format::from_path(&f.path).is_some())
-            .map(|f| f.path.clone())
-            .collect();
+        let files = self.data_files();
         Task::perform(blocking(move || start(&state, &files)), |r| {
             Message::Sql(SqlEvent::Started(r))
         })
@@ -386,7 +446,34 @@ impl App {
                 self.query_done(id, result);
                 Task::batch([self.ensure_page(id), self.maybe_capture()])
             }
+            SqlEvent::Resynced(result) => {
+                match result {
+                    Ok(r) => {
+                        for f in r.failures {
+                            self.log(Level::Warning, format!("Not available in SQL: {f}"));
+                        }
+                        self.sql.set_catalog(r.catalog);
+                        self.sql.views = r.views;
+                    }
+                    Err(e) => self.log(Level::Error, format!("Views not refreshed: {e}")),
+                }
+                Task::none()
+            }
         }
+    }
+
+    /// Refreshes the views for data files changed on disk, once the engine
+    /// runs (it reads the files as they are when it starts).
+    pub(super) fn resync_sql(&self, changed: HashSet<PathBuf>) -> Task<Message> {
+        let Some(engine) = self.sql.engine() else {
+            return Task::none();
+        };
+        let old = self.sql.views.clone();
+        let files = self.data_files();
+        Task::perform(
+            blocking(move || resync(&engine, &old, &files, &changed)),
+            |r| Message::Sql(SqlEvent::Resynced(r)),
+        )
     }
 
     fn sql_started(&mut self, result: Result<Started, String>) {

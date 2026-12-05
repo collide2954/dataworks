@@ -81,10 +81,17 @@ fn subscription(app: &App) -> Subscription<Message> {
     } else {
         Subscription::none()
     };
+    let watch = if app.is_watching() {
+        iced::time::every(app::POLL).map(|_| Message::Watch(app::WatchEvent::Poll))
+    } else {
+        Subscription::none()
+    };
     Subscription::batch([
         window::resize_events().map(|(_, size)| Message::Resized(size)),
         iced::event::listen_with(key_event),
         frames,
+        watch,
+        window::close_requests().map(|_| Message::TitleBar(dataworks_ui::titlebar::Action::Close)),
     ])
 }
 
@@ -118,6 +125,8 @@ fn window_settings(chrome: &Chrome) -> window::Settings {
         // title bar; Windows and Linux draw everything themselves.
         decorations: chrome.native_buttons,
         platform_specific: platform_specific(),
+        // Closing goes through the app, which saves consoles first.
+        exit_on_close_request: false,
         ..window::Settings::default()
     }
 }

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The workspace file tree.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use dataworks_data::Format;
 
@@ -19,6 +20,32 @@ pub(crate) struct Node {
     pub depth: usize,
     pub is_dir: bool,
     pub format: Option<Format>,
+}
+
+/// What tells one version of a file from the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+/// A [`Stamp`] per file.
+pub(crate) type Stamps = HashMap<PathBuf, Stamp>;
+
+/// Files added or modified between `old` and `new`, and files removed.
+pub(crate) fn changes(old: &Stamps, new: &Stamps) -> (HashSet<PathBuf>, Vec<PathBuf>) {
+    let changed = new
+        .iter()
+        .filter(|(p, s)| old.get(*p) != Some(s))
+        .map(|(p, _)| p.clone())
+        .collect();
+    let mut removed: Vec<PathBuf> = old
+        .keys()
+        .filter(|p| !new.contains_key(*p))
+        .cloned()
+        .collect();
+    removed.sort();
+    (changed, removed)
 }
 
 /// A scanned workspace folder.
@@ -44,6 +71,40 @@ impl Explorer {
             nodes,
             expanded,
         }
+    }
+
+    /// Takes the tree of a later scan of the same folder, keeping which
+    /// folders are expanded; new top-level folders start expanded. Returns
+    /// whether the tree changed.
+    pub(crate) fn refresh(&mut self, scanned: Self) -> bool {
+        if scanned.nodes == self.nodes {
+            return false;
+        }
+        let known: HashSet<&Path> = self.nodes.iter().map(|n| n.path.as_path()).collect();
+        let added: Vec<PathBuf> = scanned
+            .nodes
+            .iter()
+            .filter(|n| n.is_dir && n.depth == 0 && !known.contains(n.path.as_path()))
+            .map(|n| n.path.clone())
+            .collect();
+        self.expanded.extend(added);
+        self.nodes = scanned.nodes;
+        true
+    }
+
+    /// Size and modification time of every scanned file, to tell which
+    /// changed between scans.
+    pub(crate) fn stamps(&self) -> Stamps {
+        self.files()
+            .map(|n| {
+                let meta = std::fs::metadata(&n.path).ok();
+                let stamp = Stamp {
+                    len: meta.as_ref().map_or(0, std::fs::Metadata::len),
+                    modified: meta.and_then(|m| m.modified().ok()),
+                };
+                (n.path.clone(), stamp)
+            })
+            .collect()
     }
 
     /// Display name of the workspace.
@@ -221,6 +282,33 @@ mod tests {
             ["b.parquet"],
             "search ignores collapse state and case"
         );
+    }
+
+    #[test]
+    fn refreshes_and_tells_changes() {
+        let d = fixture();
+        let mut e = Explorer::scan(d.path());
+        let before = e.stamps();
+        assert_eq!(before.len(), 4, "a stamp per file");
+        e.toggle(&d.path().join("data"));
+        assert!(!e.refresh(Explorer::scan(d.path())), "nothing changed");
+
+        fs::create_dir(d.path().join("models")).unwrap();
+        fs::write(d.path().join("models/m.csv"), "y\n2\n").unwrap();
+        fs::write(d.path().join("data/a.csv"), "x\n1\n2\n").unwrap();
+        fs::remove_file(d.path().join("readme.md")).unwrap();
+        assert!(e.refresh(Explorer::scan(d.path())), "tree changed");
+        assert!(!e.is_expanded(&d.path().join("data")), "collapsed kept");
+        assert!(e.is_expanded(&d.path().join("models")), "new folder open");
+        let (changed, removed) = changes(&before, &e.stamps());
+        let mut changed: Vec<_> = changed.into_iter().collect();
+        changed.sort();
+        assert_eq!(
+            changed,
+            [d.path().join("data/a.csv"), d.path().join("models/m.csv")],
+            "modified and added"
+        );
+        assert_eq!(removed, [d.path().join("readme.md")], "removed");
     }
 
     #[test]

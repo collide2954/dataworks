@@ -4,6 +4,7 @@
 mod filter;
 mod settings;
 mod sql;
+mod watch;
 mod welcome;
 
 use std::collections::HashSet;
@@ -43,6 +44,7 @@ pub(crate) use sql::{
 };
 #[cfg(test)]
 pub(crate) use sql::{execute, start};
+pub(crate) use watch::{POLL, WatchEvent};
 pub(crate) use welcome::{Form, FormField, WELCOME_INPUT, Welcome, WelcomeEvent, home};
 
 /// Rows fetched per page request.
@@ -215,6 +217,8 @@ pub(crate) enum Message {
     SplitDone,
     /// Project state was written.
     Saved(Result<(), String>),
+    /// The project folder was scanned for changes.
+    Watch(WatchEvent),
 }
 
 /// The whole application state.
@@ -225,6 +229,8 @@ pub(crate) struct App {
     pub maximized: bool,
     pub explorer: Explorer,
     pub files: Vec<IndexedFile>,
+    /// Watching the project folder for changes.
+    watcher: watch::Watcher,
     pub columns: Vec<IndexedColumn>,
     pub pixi: Option<Result<PixiManifest, String>>,
     pub branch: Option<String>,
@@ -287,14 +293,8 @@ impl App {
         let chrome = Chrome::detect_for(platform);
         let root = args.workspace_root();
         let explorer = root.as_deref().map(Explorer::scan).unwrap_or_default();
-        let files = explorer
-            .files()
-            .map(|n| IndexedFile {
-                path: n.path.clone(),
-                name: n.name.clone(),
-                relative: explorer.relative(n.path.parent().unwrap_or(&n.path)),
-            })
-            .collect();
+        let files = watch::indexed_files(&explorer);
+        let stamps = explorer.stamps();
         let now = Instant::now();
         let mut app = Self {
             tokens: Tokens::DARK,
@@ -305,6 +305,7 @@ impl App {
             branch: root.as_deref().and_then(workspace::git_branch),
             explorer,
             files,
+            watcher: watch::Watcher::new(stamps),
             columns: Vec::new(),
             tabs: Vec::new(),
             active: None,
@@ -444,13 +445,17 @@ impl App {
 
     /// Reads every workspace dataset's schema in the background, so Search
     /// Everywhere can find columns across files.
-    fn index_columns(&mut self) -> Task<Message> {
-        let paths: Vec<PathBuf> = self
-            .explorer
+    /// The data files in the project, in tree order.
+    fn data_files(&self) -> Vec<PathBuf> {
+        self.explorer
             .files()
             .filter(|n| n.format.is_some())
             .map(|n| n.path.clone())
-            .collect();
+            .collect()
+    }
+
+    fn index_columns(&mut self) -> Task<Message> {
+        let paths = self.data_files();
         if paths.is_empty() {
             return Task::none();
         }
@@ -599,8 +604,13 @@ impl App {
 
     /// Applies one message, then saves project state if it changed.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        // Console text is written every poll rather than every keystroke.
+        let flush = matches!(
+            message,
+            Message::Watch(WatchEvent::Poll) | Message::CloseTab(_) | Message::Command(_)
+        );
         let task = self.handle(message);
-        match self.save_project() {
+        match self.save_project(flush) {
             Some(save) => Task::batch([task, save]),
             None => task,
         }
@@ -700,7 +710,9 @@ impl App {
     fn unsaved_consoles(&mut self) -> Vec<(PathBuf, String)> {
         let mut out = Vec::new();
         for tab in &mut self.tabs {
-            if let TabContent::Console(c) = &mut tab.content {
+            if let TabContent::Console(c) = &mut tab.content
+                && std::mem::take(&mut c.dirty)
+            {
                 let text = c.editor.text();
                 if text != c.saved {
                     c.saved.clone_from(&text);
@@ -711,9 +723,10 @@ impl App {
         out
     }
 
-    /// Saves layout and tool windows once they differ from what was saved
-    /// and no splitter is being dragged.
-    fn save_project(&mut self) -> Option<Task<Message>> {
+    /// Saves layout, tool windows and open tabs once they differ from what
+    /// was saved and no splitter is being dragged, and with `flush`, console
+    /// text that changed.
+    fn save_project(&mut self, flush: bool) -> Option<Task<Message>> {
         if self.screenshot.is_some() || self.drag.is_some() || self.welcome.is_some() {
             return None;
         }
@@ -724,7 +737,11 @@ impl App {
             tabs,
             active,
         };
-        let consoles = self.unsaved_consoles();
+        let consoles = if flush {
+            self.unsaved_consoles()
+        } else {
+            Vec::new()
+        };
         let changed = state != self.saved;
         if !changed && consoles.is_empty() {
             return None;
@@ -814,6 +831,7 @@ impl App {
             Message::Welcome(event) => self.welcome_event(event),
             Message::Profiled(id, col, result) => self.profiled(id, col, result),
             Message::Indexed(result) => self.indexed(result),
+            Message::Watch(event) => self.watch_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)
@@ -1080,7 +1098,14 @@ impl App {
             titlebar::Action::Minimize => {
                 window::latest().and_then(|id| window::minimize(id, true))
             }
-            titlebar::Action::Close => iced::exit(),
+            titlebar::Action::Close => {
+                // Unsaved console text is small: write it before leaving.
+                let consoles = self.unsaved_consoles();
+                if let Err(e) = write_project(&self.state_dir, None, &consoles) {
+                    tracing::error!("Consoles not saved: {e}");
+                }
+                iced::exit()
+            }
         }
     }
 

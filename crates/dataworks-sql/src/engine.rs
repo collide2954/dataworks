@@ -113,6 +113,17 @@ impl Engine {
         Ok(())
     }
 
+    /// Removes the view `name`, if there is one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if DuckDB rejects the statement.
+    pub fn unregister(&self, name: &str) -> Result<()> {
+        self.conn
+            .execute_batch(&format!("DROP VIEW IF EXISTS {}", quote_identifier(name)))?;
+        Ok(())
+    }
+
     /// Every table and view with its columns, for completion: workspace
     /// views and anything a console created.
     ///
@@ -390,6 +401,17 @@ mod tests {
         );
         let missing = fx.engine.register("m", &fx.dir.path().join("gone.arrow"));
         assert!(matches!(missing, Err(SqlError::Io { .. })), "missing file");
+        fx.engine.unregister("trips").unwrap();
+        fx.engine.unregister("trips").unwrap();
+        let names: Vec<String> = fx
+            .engine
+            .catalog()
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert!(!names.contains(&"trips".to_owned()), "dropped: {names:?}");
+        assert!(names.contains(&"zones".to_owned()), "others kept");
     }
 
     #[test]
