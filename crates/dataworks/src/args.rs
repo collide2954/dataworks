@@ -40,6 +40,8 @@ pub(crate) struct Args {
     pub task: Option<String>,
     /// Open this tool window at startup.
     pub tool: Option<Tool>,
+    /// Initial window size in logical pixels.
+    pub size: Option<(f32, f32)>,
     /// Save a PNG screenshot here once loaded, then exit.
     pub screenshot: Option<PathBuf>,
     /// Print usage and exit.
@@ -77,9 +79,19 @@ OPTIONS:
         --task <NAME>        Run the pixi task NAME
         --tool <NAME>        Open a tool window: project | database | packages | console |
                              results | problems | terminal | inspector | notifications
+        --size <WxH>         Start with a window of W by H pixels, e.g. 900x560
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
 ";
+
+/// Parses `WxH`, e.g. `900x560`.
+fn parse_size(v: &str) -> Result<(f32, f32), String> {
+    let bad = || format!("--size expects WxH, e.g. 900x560, got {v:?}");
+    let (w, h) = v.split_once(['x', 'X']).ok_or_else(bad)?;
+    let w: u16 = w.parse().map_err(|_| bad())?;
+    let h: u16 = h.parse().map_err(|_| bad())?;
+    Ok((f32::from(w), f32::from(h)))
+}
 
 impl Args {
     /// Parses arguments (excluding the program name).
@@ -125,6 +137,7 @@ impl Args {
                     out.tool =
                         Some(Tool::from_id(&v).ok_or_else(|| format!("no tool window {v:?}"))?);
                 }
+                "--size" => out.size = Some(parse_size(&value(&arg)?)?),
                 "--screenshot" => out.screenshot = Some(value(&arg)?.into()),
                 flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
                 file => out.open.push(file.into()),
@@ -243,6 +256,21 @@ mod tests {
             "explicit workspace wins"
         );
         assert!(parse(&["--help"]).unwrap().help, "help");
+    }
+
+    #[test]
+    fn parses_window_size() {
+        assert_eq!(
+            parse(&["--size", "900x560"]).unwrap().size,
+            Some((900.0, 560.0)),
+            "size"
+        );
+        for bad in ["900", "ax5", "900x", "-1x5"] {
+            assert!(
+                parse(&["--size", bad]).unwrap_err().contains("WxH"),
+                "{bad} rejected"
+            );
+        }
     }
 
     #[test]

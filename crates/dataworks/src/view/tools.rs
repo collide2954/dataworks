@@ -6,7 +6,8 @@ use std::path::Path;
 use dataworks_data::ColumnKind;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{
-    Space, button, column, container, rich_text, row, scrollable, span, stack, tooltip::Position,
+    Space, button, column, container, rich_text, row, scrollable, span, stack, text,
+    tooltip::Position,
 };
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
@@ -576,10 +577,14 @@ fn package_row<'a>(
 fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
     let t = app.tokens;
     let rows = m.packages.iter().map(|p| {
+        let name = row![
+            label(&p.name, TextSize::Body, t.text).wrapping(text::Wrapping::None),
+            label(&p.spec, TextSize::Body, t.text_faint).wrapping(text::Wrapping::None),
+        ]
+        .spacing(GAP);
         let mut r = row![
             Icon::Package.view(14.0).color(t.text_faint),
-            label(&p.name, TextSize::Body, t.text),
-            label(&p.spec, TextSize::Body, t.text_faint),
+            container(name).width(Length::Fill).clip(true),
         ]
         .spacing(GAP)
         .align_y(Alignment::Center);
@@ -591,11 +596,7 @@ fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
             origin.push(f.as_str());
         }
         if !origin.is_empty() {
-            r = r.push(Space::new().width(Length::Fill)).push(label(
-                origin.join(", "),
-                TextSize::Small,
-                t.text_faint,
-            ));
+            r = r.push(label(origin.join(", "), TextSize::Small, t.text_faint));
         }
         r.height(26).padding([0.0, INSET]).into()
     });

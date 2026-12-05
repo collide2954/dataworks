@@ -8,7 +8,7 @@ use dataworks_ui::code::{Binding, CodeEditor, Metrics, Palette, Press, cell_orig
 use dataworks_ui::grid::DataGrid;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::keyboard::{Key, key::Named};
-use iced::widget::{Space, button, column, container, row, text_input, tooltip::Position};
+use iced::widget::{Space, button, column, container, row, text, text_input, tooltip::Position};
 use iced::{Alignment, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, empty_state, hline, label, thousands, tip};
@@ -293,7 +293,7 @@ pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
             if columns == 1 { "column" } else { "columns" }
         )
     };
-    let count = label(summary, TextSize::Small, t.text_dim);
+    let count = label(summary, TextSize::Small, t.text_dim).wrapping(text::Wrapping::None);
     if !f.is_available() {
         return container(count)
             .height(32)
@@ -303,7 +303,9 @@ pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
     }
     let field = |keyword: &'static str, value: &str, which: FilterField, share: u16| {
         row![
-            label(keyword, TextSize::Small, t.syntax().keyword).font(fonts::MONO),
+            label(keyword, TextSize::Small, t.syntax().keyword)
+                .font(fonts::MONO)
+                .wrapping(text::Wrapping::None),
             text_input("", value)
                 .on_input(move |s| Message::Filter(FilterEvent::Edit(id, which, s)))
                 .on_submit(Message::Filter(FilterEvent::Apply(id)))

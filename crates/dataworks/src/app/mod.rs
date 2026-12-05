@@ -291,8 +291,10 @@ pub(crate) struct App {
     pub focus: Option<TabId>,
     pub sql: SqlState,
     pub tools: ToolWindows,
-    /// Island sizes.
+    /// Island sizes, as saved.
     pub layout: project::Layout,
+    /// The window's size, for fitting the islands into it.
+    window: Size,
     /// The splitter being dragged, and its island's size at the press.
     drag: Option<(Side, f32)>,
     /// Project state as last saved, and where (`.dataworks/`).
@@ -378,6 +380,9 @@ impl App {
             sql: SqlState::default(),
             tools: ToolWindows::default(),
             layout: project::Layout::default(),
+            window: args
+                .size
+                .map_or(Size::new(1440.0, 900.0), |(w, h)| Size::new(w, h)),
             drag: None,
             saved: ProjectState::default(),
             state_dir: state_dir(root.as_deref()),
@@ -872,12 +877,24 @@ impl App {
         }
     }
 
+    /// The island sizes to draw: the saved ones, fitted to the window.
+    pub(crate) fn fitted(&self) -> project::Layout {
+        self.layout.fit(
+            (self.window.width, self.window.height),
+            (
+                self.tools.left.is_some(),
+                self.tools.right.is_some(),
+                self.tools.bottom.is_some(),
+            ),
+        )
+    }
+
     /// Resizes the island on `side` to its size at the press plus `moved`.
     fn split(&mut self, side: Side, moved: f32) {
         let base = match self.drag {
             Some((s, base)) if s == side => base,
             _ => {
-                let base = self.layout.size(side);
+                let base = self.fitted().size(side);
                 self.drag = Some((side, base));
                 base
             }
@@ -917,6 +934,7 @@ impl App {
             Message::Wheel(id, view) => self.wheel(id, view),
             Message::Frame(now) => self.frame(now),
             Message::Resized(size) => {
+                self.window = size;
                 for t in self.tables_mut() {
                     t.viewport = size;
                 }

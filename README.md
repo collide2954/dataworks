@@ -162,7 +162,8 @@ Options: `--select N` (profile column N), `--theme ID` / `--light`,
 (open Search Everywhere), `--sql QUERY` (run it in a console), `--where CONDITION`
 (filter the first table), `--run` (run the first file), `--task NAME` (run a pixi
 task), `--line N` (select line N of the first file), `--tool NAME` (open a tool
-window), `--settings`, `--help-page PAGE`, `--config DIR`, `--screenshot out.png`.
+window), `--settings`, `--help-page PAGE`, `--config DIR`, `--size WxH`,
+`--screenshot out.png`.
 `cargo xtask package` builds the installers for the machine it runs on.
 
 Shortcuts follow the JetBrains default keymap. Help (F1) lists them all; the

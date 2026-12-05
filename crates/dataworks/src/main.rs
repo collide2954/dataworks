@@ -56,6 +56,9 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    let size = args
+        .size
+        .map_or(Size::new(1440.0, 900.0), |(w, h)| Size::new(w, h));
     let chrome = Chrome::detect_for(
         args.chrome
             .unwrap_or_else(dataworks_platform::Platform::current),
@@ -64,7 +67,7 @@ fn main() -> ExitCode {
         .title(App::title)
         .theme(|app: &App| app.tokens.iced_theme())
         .subscription(subscription)
-        .window(window_settings(&chrome))
+        .window(window_settings(&chrome, size))
         .default_font(fonts::UI)
         .antialiasing(true);
     for font in fonts::ALL {
@@ -121,10 +124,11 @@ fn key_event(event: iced::Event, status: iced::event::Status, _: window::Id) -> 
 }
 
 /// Native window configuration matching the custom chrome.
-fn window_settings(chrome: &Chrome) -> window::Settings {
+fn window_settings(chrome: &Chrome, size: Size) -> window::Settings {
+    let min = Size::new(900.0, 560.0);
     window::Settings {
-        size: Size::new(1440.0, 900.0),
-        min_size: Some(Size::new(900.0, 560.0)),
+        size: size.max(min),
+        min_size: Some(min),
         icon: brand::window_icon(),
         // macOS keeps native decorations (traffic lights) under a transparent
         // title bar; Windows and Linux draw everything themselves.
@@ -171,7 +175,12 @@ mod tests {
     fn window_matches_chrome() {
         for os in Platform::ALL {
             let chrome = Chrome::for_os(os, ButtonLayout::windows());
-            let s = window_settings(&chrome);
+            let s = window_settings(&chrome, Size::new(100.0, 2000.0));
+            assert_eq!(
+                s.size,
+                Size::new(900.0, 2000.0),
+                "at least the minimum size"
+            );
             assert_eq!(
                 s.decorations,
                 os == Platform::MacOs,

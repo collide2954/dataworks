@@ -56,6 +56,44 @@ impl Layout {
     }
 }
 
+/// Room the editor island keeps when the window is small, in logical pixels.
+const EDITOR_MIN: (f32, f32) = (360.0, 160.0);
+/// Width taken by the two stripes and the gaps beside them.
+const SIDE_CHROME: f32 = 2.0 * (40.0 + 6.0);
+/// Height taken by the main toolbar and the status bar.
+const TOP_BOTTOM_CHROME: f32 = 38.0 + 29.0;
+/// A splitter between two islands.
+const SPLIT: f32 = 6.0;
+
+impl Layout {
+    /// The sizes to draw in a `window`-sized window with `open` islands
+    /// (left, right, bottom): the saved sizes, shrunk in proportion when
+    /// they would leave the editor less than [`EDITOR_MIN`]. The saved
+    /// sizes are kept, so a larger window gets them back.
+    pub(crate) fn fit(self, window: (f32, f32), open: (bool, bool, bool)) -> Self {
+        let (left_open, right_open, bottom_open) = open;
+        let mut out = self;
+        let left = if left_open { self.left } else { 0.0 };
+        let right = if right_open { self.right } else { 0.0 };
+        let splits = SPLIT * f32::from(u8::from(left_open) + u8::from(right_open));
+        let room = window.0 - SIDE_CHROME - splits - EDITOR_MIN.0;
+        if left + right > room && left + right > 0.0 {
+            let scale = (room / (left + right)).max(0.0);
+            if left_open {
+                out.left = (left * scale).floor();
+            }
+            if right_open {
+                out.right = (right * scale).floor();
+            }
+        }
+        let room = window.1 - TOP_BOTTOM_CHROME - SPLIT - EDITOR_MIN.1;
+        if bottom_open && self.bottom > room {
+            out.bottom = room.max(0.0).floor();
+        }
+        out
+    }
+}
+
 /// The smallest and largest size of an island.
 const fn limits(side: Side) -> (f32, f32) {
     match side {
@@ -204,6 +242,31 @@ const fn side_key(side: Side) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fits_small_windows() {
+        let saved = Layout::default();
+        let all = (true, true, true);
+        assert_eq!(saved.fit((1440.0, 900.0), all), saved, "room to spare");
+        let small = saved.fit((900.0, 560.0), all);
+        let editor = 900.0 - SIDE_CHROME - 2.0 * SPLIT - small.left - small.right;
+        assert!(editor >= EDITOR_MIN.0, "editor keeps {editor}");
+        assert!(
+            (small.left / small.right - saved.left / saved.right).abs() < 0.01,
+            "sides shrink in proportion"
+        );
+        assert_eq!(small.bottom, saved.bottom, "560 high still fits the bottom");
+        let short = saved.fit((900.0, 400.0), all);
+        assert_eq!(
+            short.bottom,
+            400.0 - TOP_BOTTOM_CHROME - SPLIT - EDITOR_MIN.1,
+            "bottom"
+        );
+        let left_only = saved.fit((700.0, 900.0), (true, false, false));
+        assert_eq!(left_only.right, saved.right, "a closed side is left alone");
+        assert!(left_only.left < saved.left, "the open side shrinks");
+        assert_eq!(saved.fit((10.0, 10.0), all).left, 0.0, "never negative");
+    }
 
     #[test]
     fn round_trips() {
