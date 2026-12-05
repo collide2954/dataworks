@@ -11,7 +11,7 @@ use iced::widget::{
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, tip};
-use crate::app::{App, EnvEvent, EnvJob, Level, Message, RunEvent, RunStatus, TabContent};
+use crate::app::{App, EnvEvent, EnvJob, Level, Message, Run, RunEvent, RunStatus, TabContent};
 use crate::explorer::Node;
 use crate::keymap::Command;
 use crate::search::IndexedColumn;
@@ -819,6 +819,12 @@ fn run_view(app: &App) -> El<'_> {
     .spacing(GAP)
     .align_y(Alignment::Center)
     .padding([0.0, INSET - 4.0]);
+    column![bar, run_output(t, run)].spacing(4).into()
+}
+
+/// The command line, faint, then the output: standard error in red,
+/// traceback frames as links.
+fn run_output(t: Tokens, run: &Run) -> El<'_> {
     let lines = run.lines.iter().map(|l| {
         let color = if l.error { t.danger } else { t.text };
         let Some((range, link)) = &l.link else {
@@ -840,16 +846,25 @@ fn run_view(app: &App) -> El<'_> {
         .on_link_click(|link| Message::Run(RunEvent::Open(link)))
         .into()
     });
-    let output = scrollable(column(lines).spacing(2).padding(Padding {
-        left: INSET,
-        right: INSET,
-        top: 4.0,
-        bottom: 10.0,
-    }))
+    let command = run.command.as_deref().map(|c| {
+        label(c, TextSize::Small, t.text_faint)
+            .font(fonts::MONO)
+            .into()
+    });
+    scrollable(
+        column(command.into_iter().chain(lines))
+            .spacing(2)
+            .padding(Padding {
+                left: INSET,
+                right: INSET,
+                top: 4.0,
+                bottom: 10.0,
+            }),
+    )
     .anchor_bottom()
     .height(Length::Fill)
-    .width(Length::Fill);
-    column![bar, output].spacing(4).into()
+    .width(Length::Fill)
+    .into()
 }
 
 fn problems(app: &App) -> El<'_> {

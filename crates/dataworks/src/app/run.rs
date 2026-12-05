@@ -118,6 +118,8 @@ pub(crate) struct Run {
     pub lines: Vec<RunLine>,
     pub status: RunStatus,
     pub started: Instant,
+    /// The command line, as the Run tool window shows it.
+    pub command: Option<String>,
     /// Aborts the process (dropping it kills the child).
     pub handle: Option<Handle>,
 }
@@ -387,7 +389,8 @@ impl App {
             RunTarget::File(file) => {
                 let spec = RunSpec::python(&prefix, file, &root);
                 if spec.program.is_file() {
-                    Ok(spec)
+                    let shown = file.strip_prefix(&root).unwrap_or(file);
+                    Ok((spec, format!("python {}", shown.display())))
                 } else {
                     Err("No Python in the default environment: install it from the Packages tool window".to_owned())
                 }
@@ -395,7 +398,7 @@ impl App {
             RunTarget::Task(name) => match &self.pixi {
                 Some(Ok(m)) => m
                     .task_command(name)
-                    .map(|command| RunSpec::shell(&prefix, &command, &root)),
+                    .map(|command| (RunSpec::shell(&prefix, &command, &root), command)),
                 _ => Err("No pixi.toml to read tasks from".to_owned()),
             },
         };
@@ -408,10 +411,11 @@ impl App {
             lines: Vec::new(),
             status: RunStatus::Running,
             started: self.now,
+            command: spec.as_ref().ok().map(|(_, shown)| shown.clone()),
             handle: None,
         });
         let spec = match spec {
-            Ok(spec) => spec,
+            Ok((spec, _)) => spec,
             Err(why) => return self.run_event(RunEvent::Exited(Err(why))),
         };
         let stream = iced::stream::channel(256, async move |mut out| {
@@ -613,6 +617,7 @@ mod tests {
         let run = a.run.as_ref().unwrap();
         assert_eq!(run.target, RunTarget::Task("hello".into()), "task");
         assert_eq!(run.target.title(), "task hello", "title");
+        assert_eq!(run.command.as_deref(), Some("echo hi"), "command shown");
         assert_eq!(run.status, RunStatus::Running, "started");
         let _task = a.update(Message::Run(RunEvent::Task("loop".into())));
         assert!(
@@ -686,6 +691,7 @@ mod tests {
             lines: Vec::new(),
             status: RunStatus::Running,
             started: a.now,
+            command: None,
             handle: None,
         });
         let _task = a.update(Message::Run(RunEvent::Output(RunLine::new(

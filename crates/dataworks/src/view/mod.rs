@@ -474,6 +474,7 @@ mod tests {
             lines: Vec::new(),
             status: RunStatus::Running,
             started: a.now,
+            command: Some("echo hi".into()),
             handle: None,
         };
         run.lines.push(RunLine::new("out".into(), false));
