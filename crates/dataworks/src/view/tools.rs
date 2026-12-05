@@ -10,7 +10,9 @@ use iced::widget::{
 };
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
-use super::{El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, tip};
+use super::{
+    El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, thousands, tip,
+};
 use crate::app::{
     App, EnvEvent, EnvJob, ExportEvent, Level, Message, Run, RunEvent, RunStatus, TabContent,
 };
@@ -787,6 +789,10 @@ fn chart_view<'a>(t: Tokens, b: crate::app::Bars) -> El<'a> {
         )]
         let filled = ((v.abs() / scale) * 1000.0).round() as u16;
         let color = if v < 0.0 { t.danger } else { t.accent };
+        let shown = match shown.parse::<u64>() {
+            Ok(n) => thousands(n),
+            Err(_) => shown,
+        };
         let bar = container(Space::new())
             .width(Length::FillPortion(filled.max(1)))
             .height(14)
