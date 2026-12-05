@@ -11,6 +11,7 @@ use std::process::{Command, ExitCode};
 use anyhow::{Context as _, Result, bail};
 
 mod icons;
+mod package;
 
 const HELP: &str = "\
 cargo xtask <COMMAND>
@@ -20,6 +21,8 @@ COMMANDS:
     coverage       Run tests under llvm-cov and enforce per-crate thresholds
     budgets        Time the data paths and the editor; enforce .config/budgets.toml
     icons          Render assets/logo/dataworks.svg into assets/icons (--check: verify)
+    package        Build a release and wrap it for this OS into target/dist
+                   (--target <TRIPLE>, --label <NAME>, --skip-build)
     ci             lint-policy + fmt + clippy + tests + coverage (what CI runs)
 ";
 
@@ -33,6 +36,10 @@ fn main() -> ExitCode {
         "coverage" => coverage(&root()),
         "budgets" => budgets(&root()),
         "icons" => icons::icons(&root(), std::env::args().any(|a| a == "--check")),
+        "package" => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            package::package(&root(), &args)
+        }
         "ci" => ci(&root()),
         _ => {
             let _ignored = std::io::stdout().write_all(HELP.as_bytes());

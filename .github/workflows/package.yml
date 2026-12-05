@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+# Builds the installers for every OS. Called by the nightly and release
+# workflows; the packages are uploaded as artifacts named dataworks-*.
+name: Package
+
+on:
+  workflow_call:
+    inputs:
+      label:
+        description: Names the files, e.g. nightly or 0.1.0-alpha.1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  package:
+    name: Package (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so the binary runs on older glibc.
+          - { name: linux-x86_64, os: ubuntu-22.04 }
+          - { name: linux-aarch64, os: ubuntu-22.04-arm }
+          - { name: macos-aarch64, os: macos-latest }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+          - { name: windows-x86_64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      DATAWORKS_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add the cross-compilation target
+        if: matrix.target
+        run: rustup target add ${{ matrix.target }}
+      - name: Make sure NSIS is on the PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if ! command -v makensis; then
+            [ -x "/c/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress
+            echo "C:\Program Files (x86)\NSIS" >> "$GITHUB_PATH"
+          fi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: package-${{ matrix.name }}
+      - name: Build and package
+        shell: bash
+        run: |
+          args=(--label "${{ inputs.label }}")
+          if [ -n "${{ matrix.target }}" ]; then args+=(--target "${{ matrix.target }}"); fi
+          cargo xtask package "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dataworks-${{ matrix.name }}
+          path: |
+            target/dist/*.tar.gz
+            target/dist/*.deb
+            target/dist/*.dmg
+            target/dist/*.zip
+            target/dist/*-setup.exe
+          if-no-files-found: error

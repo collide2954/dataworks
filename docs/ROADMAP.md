@@ -40,6 +40,10 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Custom editor, phase 1: `dataworks-editor` (rope buffer, multi-cursor selections, grouped undo, indentation folding, incremental tree-sitter highlighting of the lines on screen) and its iced widget in `dataworks-ui` (gutter with line numbers and fold markers, current line, blinking carets, mouse and wheel, clipboard, IME, JetBrains editing keys); documents and SQL consoles both use it
 - [x] Editor budgets: a 100 MB, 1M-line file opens in ~50 ms and a keystroke takes < 1 ms; big files parse in slices of a few ms per frame, so typing never waits for highlighting
 - [ ] Editor: word wrap, Find in the widget's selection, bracket matching, rectangular selection
+- [x] First alpha: installers for Windows (per-user NSIS, zip), macOS (dmg, Apple silicon and Intel) and Linux (deb, tar.gz; x64 and ARM64) built by `cargo xtask package`, published nightly and on `v*` tags
+- [x] Logo, with every app icon rendered from its SVG (`cargo xtask icons`, checked in CI)
+- [x] Help window (F1): getting started, shortcuts, report a problem, about
+- [x] Crash reports: saved locally on a panic; the next start offers a prefilled GitHub issue; nothing sent automatically
 - [x] Performance budgets enforced in CI for the data paths (first screen of a 10M-row Parquet file, paging, profiling, SQL) and the editor (`.config/budgets.toml`)
 - [ ] Budgets for the window: cold start < 300 ms, frame < 8 ms, idle RAM < 150 MB
 - [ ] Windows 11 Snap Layouts (quarantined FFI in `dataworks-platform`)
@@ -61,7 +65,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Quick bar chart for small grouped results (one click in the Results window)
 - [ ] Native GPU charts (scatter/line/bar with LTTB downsampling) from any table
 - [ ] Editor phase 2: minimap
-- [ ] Distribution: MSI, DMG, AppImage/.deb, Flatpak, Homebrew, winget (cargo-dist)
+- [ ] Distribution: signed and notarized builds, AppImage, Flatpak, Homebrew, winget, in-app update check
 - [ ] Screen readers via AccessKit
 - [ ] Opt-in, anonymous telemetry (off by default, documented schema)
 
@@ -91,9 +95,9 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 | Editor phase 1 | Line numbers and current line, tree-sitter highlighting, real undo, multi-cursor and folding; fast on 100 MB / 1M-line files, enforced by a budget |
 | Python intelligence | Completion and diagnostics wait for the Python agent: tree-sitter analysis plus live runtime state, built once |
 | Plots | Agent captures PNG/SVG into a native Plots tool window; no webview |
-| First alpha | v0.1.0-alpha with installers once the custom editor lands |
+| First alpha | v0.1.0-alpha.1 with installers once the custom editor lands; nightly builds in between |
 | CI | Pushes and PRs test in debug on all three OSes; release builds run nightly |
 | Logo | Geometric SVG mark in the accent blue, exported to every OS icon size |
 | Keymaps | JetBrains only |
-| User docs | In-app Help tool window with searchable bundled docs, plus the README |
+| User docs | In-app Help window (F1): getting started, shortcuts, reporting; plus the README |
 | Crashes | Local crash report (no user data) and, on next start, a button that opens a prefilled GitHub issue; nothing sent automatically |

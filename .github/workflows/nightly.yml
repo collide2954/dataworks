@@ -10,17 +10,33 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    name: Release build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  package:
+    uses: ./.github/workflows/package.yml
+    with:
+      label: nightly
+
+  publish:
+    name: Publish the nightly release
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked -p dataworks
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dataworks-*
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum * > SHA256SUMS
+      - name: Replace the nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete nightly --yes --cleanup-tag || true
+          gh release create nightly dist/* --prerelease --target "$GITHUB_SHA" \
+            --title "Nightly $(date -u +%Y-%m-%d)" \
+            --notes "Built from $GITHUB_SHA. Nightly builds are for trying what is new; see the README for installing unsigned builds."
 
   mutants:
     name: Full mutation run (core crates)

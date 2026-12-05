@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo/dataworks.svg" width="96" alt="DataWorks logo">
+
 # DataWorks
 
 **A fast, visual data science IDE, written in Rust with [iced](https://iced.rs).**
@@ -11,10 +13,34 @@
 
 </div>
 
-> **Status: early development (milestone 2).** The data explorer, DuckDB SQL
-> consoles, the code editor, and locking and installing pixi environments work
-> today; the first alpha with installers is next. See the
+> **Status: alpha (milestone 2).** The data explorer, DuckDB SQL consoles, the
+> code editor, and locking and installing pixi environments work today. Expect
+> rough edges, and please [report them](https://github.com/collide2954/dataworks/issues/new);
+> Help › Report a Problem (F1) fills in your version and OS. See the
 > [roadmap](docs/ROADMAP.md).
+
+## Install
+
+Download a build for your system from
+[Releases](https://github.com/collide2954/dataworks/releases): the latest alpha,
+or **nightly**, rebuilt every night from `main`.
+
+| System | Files |
+|---|---|
+| Windows 10/11 (x64) | `…-windows-x86_64-setup.exe` (installs for you only, no administrator rights), or the portable `.zip` |
+| macOS 11+ | `…-macos-aarch64.dmg` (Apple silicon) or `…-macos-x86_64.dmg` (Intel) |
+| Linux (x64, ARM64) | `.deb` for Debian and Ubuntu, or the `.tar.gz` for any distribution with glibc 2.35+ |
+
+The builds are not signed yet, so each OS asks once:
+
+* **Windows**: SmartScreen says it protected your PC; choose *More info*, then *Run anyway*.
+* **macOS**: drag DataWorks to Applications, then right-click it and choose *Open*
+  (or run `xattr -dr com.apple.quarantine /Applications/DataWorks.app`).
+* **Linux**: `sudo apt install ./dataworks-…-linux-x86_64.deb`, or unpack the
+  `.tar.gz` and run `bin/dataworks` (copy `share/` to `~/.local/share` for the
+  menu entry and icon).
+
+Every file is listed with its SHA-256 in `SHA256SUMS`.
 
 ## Why DataWorks
 
@@ -119,7 +145,10 @@ Tokens: `bg_canvas`, `bg_base`, `bg_panel`, `bg_raised`, `bg_hover`, `bg_stripe`
 CSV · TSV · Parquet · Arrow IPC / Feather · JSON · NDJSON · Excel / ODS. DuckDB and
 SQLite databases are coming in M2.
 
-## Try it
+## Build from source
+
+With [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` installs
+itself) and a C++ compiler for DuckDB:
 
 ```sh
 cargo run --release -p dataworks-data --example gen_demo -- target/demo/taxi-insights
@@ -135,7 +164,8 @@ Options: `--select N` (profile column N), `--theme ID` / `--light`,
 (open Search Everywhere), `--sql QUERY` (run it in a console), `--where CONDITION`
 (filter the first table), `--run` (run the first file), `--task NAME` (run a pixi
 task), `--line N` (select line N of the first file), `--tool NAME` (open a tool
-window), `--settings`, `--config DIR`, `--screenshot out.png`.
+window), `--settings`, `--help-page PAGE`, `--config DIR`, `--screenshot out.png`.
+`cargo xtask package` builds the installers for the machine it runs on.
 
 Shortcuts follow the JetBrains default keymap: Double Shift (Search Everywhere),
 Ctrl+Shift+A / ⇧⌘A (Find Action), Ctrl+Shift+N / ⇧⌘O (Go to File),
@@ -146,7 +176,7 @@ Alt+J / ⌃G (Add Next Occurrence), Ctrl+Alt+Shift+J / ⌃⌘G (Select All Occur
 Alt+Shift+click / ⌥⇧click (Add Caret), Ctrl+- / ⌘- and Ctrl+= / ⌘= (Fold, Unfold; with Shift, all),
 Shift+F10 / ⌃R (Run), Ctrl+F2 / ⌘F2 (Stop), Ctrl+S / ⌘S (Save All),
 Alt+1 / ⌘1 (Project), Alt+4 / ⌘4 (Console), Alt+7 / ⌘7 (Column Inspector),
-Ctrl+Shift+F12 / ⇧⌘F12 (Hide All Tool Windows).
+Ctrl+Shift+F12 / ⇧⌘F12 (Hide All Tool Windows), F1 (Help).
 
 ## Engineering standards
 
@@ -165,10 +195,11 @@ and SPDX headers. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/STANDARDS.md]
 | `dataworks-protocol` | DataWorks Engine Protocol: messages and sans-IO framing |
 | `dataworks-platform` | OS conventions and the only crate allowed native FFI |
 | `dataworks-bench` | Performance budgets: times the data paths against `.config/budgets.toml` |
-| `xtask` | Repository automation: policy, coverage and performance gates |
+| `xtask` | Repository automation: policy, coverage and performance gates, icons, packaging |
 
 More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## License
 
 [Apache-2.0](LICENSE). Bundled fonts are under their own licenses; see [NOTICE](NOTICE).
+The logo (`assets/logo/dataworks.svg`) is part of the project and under the same license.
