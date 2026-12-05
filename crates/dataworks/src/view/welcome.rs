@@ -25,10 +25,7 @@ pub(super) fn welcome<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
     let t = app.tokens;
     let bar = TitleBar::new(&app.chrome, t)
         .maximized(app.maximized)
-        .leading(
-            container(label("Welcome to DataWorks", TextSize::Body, t.text_dim))
-                .padding([0.0, 12.0]),
-        )
+        .title(label("Welcome to DataWorks", TextSize::Body, t.text_dim))
         .trailing(row![
             icon_button(
                 t,

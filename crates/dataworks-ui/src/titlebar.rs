@@ -2,7 +2,7 @@
 //! Idiomatic custom title bars for macOS, Windows and Linux.
 
 use dataworks_platform::{Chrome, Platform, WindowButton};
-use iced::widget::{Space, button, container, mouse_area, row};
+use iced::widget::{Space, button, container, mouse_area, row, stack};
 use iced::{Alignment, Border, Color, Element, Length, Theme};
 
 use crate::icon::Icon;
@@ -31,6 +31,7 @@ pub struct TitleBar<'a, M> {
     leading: Element<'a, M>,
     center: Element<'a, M>,
     trailing: Element<'a, M>,
+    title: Option<Element<'a, M>>,
 }
 
 impl<'a, M: Clone + 'a> TitleBar<'a, M> {
@@ -45,6 +46,7 @@ impl<'a, M: Clone + 'a> TitleBar<'a, M> {
             leading: Space::new().into(),
             center: Space::new().into(),
             trailing: Space::new().into(),
+            title: None,
         }
     }
 
@@ -66,6 +68,14 @@ impl<'a, M: Clone + 'a> TitleBar<'a, M> {
     #[must_use]
     pub fn center(mut self, e: impl Into<Element<'a, M>>) -> Self {
         self.center = e.into();
+        self
+    }
+
+    /// The window title where the OS puts it: centered on the whole window
+    /// on macOS and Linux, after the leading content on Windows.
+    #[must_use]
+    pub fn title(mut self, e: impl Into<Element<'a, M>>) -> Self {
+        self.title = Some(e.into());
         self
     }
 
@@ -95,8 +105,16 @@ impl<'a, M: Clone + 'a> TitleBar<'a, M> {
             }
         }
 
+        let centered = c.os != Platform::Windows;
+        let (inline, overlay) = match self.title {
+            Some(title) if centered => (None, Some(title)),
+            title => (title, None),
+        };
+        bar = bar.push(self.leading);
+        if let Some(title) = inline {
+            bar = bar.push(container(title).padding([0.0, 12.0]));
+        }
         bar = bar
-            .push(self.leading)
             .push(Space::new().width(Length::Fill))
             .push(self.center)
             .push(Space::new().width(Length::Fill))
@@ -111,7 +129,16 @@ impl<'a, M: Clone + 'a> TitleBar<'a, M> {
             }
         }
 
-        let surface = container(bar)
+        // The title layer shows no controls, so presses reach the bar below.
+        let content: Element<'a, M> = match overlay {
+            Some(title) => stack![
+                bar,
+                container(title).center_x(Length::Fill).center_y(c.height),
+            ]
+            .into(),
+            None => bar.into(),
+        };
+        let surface = container(content)
             .width(Length::Fill)
             .style(move |_: &Theme| container::Style {
                 background: Some(t.bg_canvas.into()),
@@ -239,6 +266,7 @@ mod tests {
                     .leading("DataWorks")
                     .center("search")
                     .trailing("env")
+                    .title("Welcome")
                     .view(|a| a);
                 drop(bar);
             }
