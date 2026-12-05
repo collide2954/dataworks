@@ -36,6 +36,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Text files open in editor tabs: Python and SQL highlighting, JetBrains-style autosave and Save All, reload on disk change
 - [x] Run the current Python file with the default environment (Shift+F10), output streamed to a Run tool window, Stop
 - [x] pixi tasks: listed in the Packages tool window and run with their `depends-on` tasks, in the system shell (pixi's `deno_task_shell` syntax is not emulated)
+- [x] Editor actions on iced's `text_editor` until the custom widget lands: Find/Replace, Go to Line:Column, comment, duplicate and move lines, undo/redo, traceback links from Run output
 - [ ] Custom rope-based editor widget, phase 1 (tree-sitter highlighting, selection, undo)
 - [x] Performance budgets enforced in CI for the data paths: first screen of a 10M-row Parquet file, paging, profiling, SQL (`.config/budgets.toml`)
 - [ ] Budgets for the window: cold start < 300 ms, frame < 8 ms, idle RAM < 150 MB
