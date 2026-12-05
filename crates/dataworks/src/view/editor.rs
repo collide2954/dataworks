@@ -9,17 +9,16 @@ use dataworks_ui::grid::DataGrid;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Binding};
-use iced::widget::{
-    Space, button, column, container, row, scrollable, text_input, tooltip::Position,
-};
+use iced::widget::{Space, button, column, container, row, text_input, tooltip::Position};
 use iced::{Alignment, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, empty_state, hline, label, thousands, tip};
 use crate::app::{
-    App, Completing, Console, FilterEvent, FilterField, Message, SqlEvent, Suggestions, Tab,
-    TabContent, TabId, Table, console_editor_id,
+    App, Completing, Console, Document, FilterEvent, FilterField, Language, Message, SqlEvent,
+    Suggestions, Tab, TabContent, TabId, Table, console_editor_id,
 };
 use crate::keymap::Command;
+use crate::python_editor::Python as PythonHighlighter;
 use crate::sql_editor;
 use crate::tools::Tool;
 
@@ -46,7 +45,7 @@ pub(super) fn editor(app: &App) -> El<'_> {
         TabContent::Loading => empty_state(t, "Loading…"),
         TabContent::Failed(e) => empty_state(t, format!("Cannot open file: {e}")),
         TabContent::Done(msg) => empty_state(t, msg.as_str()),
-        TabContent::Text(s) => text_preview(t, s),
+        TabContent::Document(doc) => document_view(app, tab.id, doc),
         TabContent::Table(table) => column![
             filter_bar(t, tab.id, table),
             hline(t),
@@ -368,20 +367,38 @@ pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
     }
 }
 
-fn text_preview(t: Tokens, s: &str) -> El<'_> {
-    let lines = s.lines().enumerate().map(|(i, l)| {
-        row![
-            container(label((i + 1).to_string(), TextSize::Body, t.text_faint).font(fonts::MONO))
-                .width(44)
-                .align_right(44),
-            label(l, TextSize::Body, t.text).font(fonts::MONO),
-        ]
-        .spacing(16)
-        .into()
-    });
-    scrollable(column(lines).spacing(3).padding(Padding::from([12, 8])))
+/// An open text file, highlighted by language.
+fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
+    let t = app.tokens;
+    let editor = iced::widget::TextEditor::new(&doc.editor)
+        .on_action(move |a| Message::Edit(id, a))
+        .font(fonts::MONO)
+        .size(fonts::BODY)
+        .padding([EDITOR_PAD_TOP, INSET])
+        .line_height(LINE_HEIGHT)
         .height(Length::Fill)
-        .into()
+        .style(move |_: &Theme, _| text_editor::Style {
+            background: Color::TRANSPARENT.into(),
+            border: iced::Border::default(),
+            placeholder: t.text_faint,
+            value: t.text,
+            selection: t.accent_soft,
+        });
+    match doc.language {
+        Language::Python => editor
+            .highlight_with::<PythonHighlighter>(t.syntax(), sql_editor::format)
+            .into(),
+        Language::Sql => editor
+            .highlight_with::<sql_editor::Sql>(
+                sql_editor::Settings {
+                    syntax: t.syntax(),
+                    tables: Arc::clone(&app.sql.tables),
+                },
+                sql_editor::format,
+            )
+            .into(),
+        Language::Plain => editor.into(),
+    }
 }
 
 /// The empty editor: JetBrains-style shortcut hints.

@@ -235,6 +235,7 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::NewConsole => Icon::Database,
         Command::Tool(tool) => tool.icon(),
         Command::HideAllTools => Icon::Maximize,
+        Command::SaveAll => Icon::CircleCheck,
         Command::CloseTab => Icon::Close,
         Command::NextTab => Icon::ChevronRight,
         Command::PreviousTab => Icon::ChevronDown,

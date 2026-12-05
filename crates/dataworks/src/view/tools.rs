@@ -655,7 +655,7 @@ fn results(app: &App) -> El<'_> {
         .height(Length::Fill)
         .into(),
         TabContent::Done(msg) => empty_state(t, msg.as_str()),
-        TabContent::Loading | TabContent::Text(_) | TabContent::Console(_) => {
+        TabContent::Loading | TabContent::Document(_) | TabContent::Console(_) => {
             empty_state(t, "Running…")
         }
     };

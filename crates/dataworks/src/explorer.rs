@@ -29,6 +29,17 @@ pub(crate) struct Stamp {
     modified: Option<SystemTime>,
 }
 
+impl Stamp {
+    /// The stamp of the file at `path` now.
+    pub(crate) fn of(path: &Path) -> Self {
+        let meta = std::fs::metadata(path).ok();
+        Self {
+            len: meta.as_ref().map_or(0, std::fs::Metadata::len),
+            modified: meta.and_then(|m| m.modified().ok()),
+        }
+    }
+}
+
 /// A [`Stamp`] per file.
 pub(crate) type Stamps = HashMap<PathBuf, Stamp>;
 
@@ -96,14 +107,7 @@ impl Explorer {
     /// changed between scans.
     pub(crate) fn stamps(&self) -> Stamps {
         self.files()
-            .map(|n| {
-                let meta = std::fs::metadata(&n.path).ok();
-                let stamp = Stamp {
-                    len: meta.as_ref().map_or(0, std::fs::Metadata::len),
-                    modified: meta.and_then(|m| m.modified().ok()),
-                };
-                (n.path.clone(), stamp)
-            })
+            .map(|n| (n.path.clone(), Stamp::of(&n.path)))
             .collect()
     }
 

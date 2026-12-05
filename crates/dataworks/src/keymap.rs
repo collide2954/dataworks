@@ -23,6 +23,7 @@ pub(crate) enum Command {
     NewConsole,
     Tool(Tool),
     HideAllTools,
+    SaveAll,
     CloseTab,
     NextTab,
     PreviousTab,
@@ -33,7 +34,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 21] = [
+    pub(crate) const ALL: [Self; 22] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -49,6 +50,7 @@ impl Command {
         Self::Tool(Tool::Inspector),
         Self::Tool(Tool::Notifications),
         Self::HideAllTools,
+        Self::SaveAll,
         Self::CloseTab,
         Self::NextTab,
         Self::PreviousTab,
@@ -77,6 +79,7 @@ impl Command {
                 Tool::Notifications => "Notifications Tool Window",
             },
             Self::HideAllTools => "Hide All Tool Windows",
+            Self::SaveAll => "Save All",
             Self::CloseTab => "Close Tab",
             Self::NextTab => "Select Next Tab",
             Self::PreviousTab => "Select Previous Tab",
@@ -286,6 +289,7 @@ impl Keymap {
                 (c(F(12)).alt(), Command::Tool(Tool::Terminal)),
                 (c(F(12)).shift().logo(), Command::HideAllTools),
                 (c(Char('w')).logo(), Command::CloseTab),
+                (c(Char('s')).logo(), Command::SaveAll),
                 (c(Right).ctrl(), Command::NextTab),
                 (c(Left).ctrl(), Command::PreviousTab),
                 (c(Char('`')).ctrl(), Command::ToggleTheme),
@@ -305,6 +309,7 @@ impl Keymap {
                 (c(F(12)).alt(), Command::Tool(Tool::Terminal)),
                 (c(F(12)).ctrl().shift(), Command::HideAllTools),
                 (c(F(4)).ctrl(), Command::CloseTab),
+                (c(Char('s')).ctrl(), Command::SaveAll),
                 (c(Right).alt(), Command::NextTab),
                 (c(Left).alt(), Command::PreviousTab),
                 (c(Char('`')).ctrl(), Command::ToggleTheme),

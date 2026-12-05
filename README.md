@@ -12,8 +12,8 @@
 </div>
 
 > **Status: early development (milestone 2).** The data explorer, DuckDB SQL
-> consoles, and locking and installing pixi environments work today; the editor
-> is next. See the
+> consoles, editable Python and SQL files, and locking and installing pixi
+> environments work today; the custom editor widget is next. See the
 > [roadmap](docs/ROADMAP.md).
 
 ## Why DataWorks
@@ -39,6 +39,10 @@
   save to a hand-editable `settings.toml`. Dark, Light and two high-contrast themes
   are built in; add your own as small TOML files (below). Motion follows the OS's
   reduce-motion preference unless you choose otherwise.
+- **Files edit in place.** Python, SQL and other text files open in editor tabs
+  with highlighting, and save themselves the JetBrains way: no Save prompt.
+  Changes are written within seconds, when the tab closes, or at once with
+  Ctrl+S (⌘S). A file changed on disk reloads unless you have unwritten edits.
 - **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace.
   The Packages tool window shows what `pixi.lock` pins and what is installed. It
   solves `pixi.toml` into `pixi.lock` and installs the environment exactly as

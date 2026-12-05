@@ -10,6 +10,7 @@ mod capture;
 mod explorer;
 mod keymap;
 mod project;
+mod python_editor;
 mod recent;
 mod search;
 mod settings;

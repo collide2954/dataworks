@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Application state and update logic (the Elm architecture).
 
+mod document;
 mod env;
 mod filter;
 mod settings;
@@ -26,7 +27,7 @@ use iced::{Size, Task, window};
 
 use crate::args::Args;
 use crate::capture;
-use crate::explorer::Explorer;
+use crate::explorer::{Explorer, Stamp};
 use crate::keymap::{Chord, Command, DoubleShift, KeyCode, Keymap};
 use crate::project::{self, ProjectState};
 use crate::recent::Recent;
@@ -37,6 +38,7 @@ use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
 use dataworks_sql::names::is_database;
 
+pub(crate) use document::{Document, Language};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use filter::{FilterEvent, FilterField};
 pub(crate) use settings::{
@@ -107,7 +109,7 @@ impl Table {
 pub(crate) enum TabContent {
     Loading,
     Table(Box<Table>),
-    Text(Arc<str>),
+    Document(Box<Document>),
     Console(Box<Console>),
     /// A statement finished without rows.
     Done(String),
@@ -218,8 +220,11 @@ pub(crate) enum Message {
     Split(Side, f32),
     /// A splitter was released.
     SplitDone,
-    /// Project state was written.
-    Saved(Result<(), String>),
+    /// An edit in a document tab.
+    Edit(TabId, iced::widget::text_editor::Action),
+    /// Project state, consoles and documents were written; the stamps of
+    /// the files written.
+    Saved(Result<Vec<(PathBuf, Stamp)>, String>),
     /// The project folder was scanned for changes.
     Watch(WatchEvent),
     /// pixi environments.
@@ -290,6 +295,8 @@ pub(crate) struct App {
     indexing: bool,
     next_id: TabId,
     pending_select: Option<usize>,
+    /// Documents closed with edits not yet written.
+    closed_documents: Vec<(PathBuf, String)>,
     /// A `--where` clause for the first table, applied once DuckDB is ready.
     pending_filter: Option<String>,
     screenshot: Option<PathBuf>,
@@ -353,6 +360,7 @@ impl App {
             indexing: false,
             next_id: 0,
             pending_select: args.select_column,
+            closed_documents: Vec::new(),
             pending_filter: args.filter,
             screenshot: args.screenshot,
         };
@@ -764,13 +772,13 @@ impl App {
             tabs,
             active,
         };
-        let consoles = if flush {
-            self.unsaved_consoles()
+        let (consoles, documents) = if flush {
+            (self.unsaved_consoles(), self.unsaved_documents())
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         let changed = state != self.saved;
-        if !changed && consoles.is_empty() {
+        if !changed && consoles.is_empty() && documents.is_empty() {
             return None;
         }
         if changed {
@@ -779,7 +787,7 @@ impl App {
         let dir = self.state_dir.clone();
         let state = changed.then_some(state);
         Some(Task::perform(
-            blocking(move || write_project(&dir, state.as_ref(), &consoles)),
+            blocking(move || write_project(&dir, state.as_ref(), &consoles, &documents)),
             Message::Saved,
         ))
     }
@@ -788,8 +796,14 @@ impl App {
         match message {
             Message::Split(side, moved) => self.split(side, moved),
             Message::SplitDone => self.drag = None,
+            Message::Saved(Ok(written)) => {
+                // Our own writes are not changes on disk.
+                for (path, stamp) in written {
+                    self.watcher.wrote(&path, stamp);
+                }
+            }
             Message::Saved(Err(e)) => {
-                self.log(Level::Warning, format!("Project state not saved: {e}"));
+                self.log(Level::Warning, format!("Not saved: {e}"));
             }
             _ => {}
         }
@@ -860,6 +874,7 @@ impl App {
             Message::Indexed(result) => self.indexed(result),
             Message::Watch(event) => self.watch_event(event),
             Message::Env(event) => self.env_event(event),
+            Message::Edit(id, action) => self.edit(id, action),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)
@@ -1058,6 +1073,8 @@ impl App {
             }
             Command::OpenSettings => self.settings_event(SettingsEvent::Open),
             Command::CloseProject => self.close_project(),
+            // Every command writes pending text; Save All asks for just that.
+            Command::SaveAll => Task::none(),
         }
     }
 
@@ -1127,10 +1144,11 @@ impl App {
                 window::latest().and_then(|id| window::minimize(id, true))
             }
             titlebar::Action::Close => {
-                // Unsaved console text is small: write it before leaving.
+                // Unsaved text is small: write it before leaving.
                 let consoles = self.unsaved_consoles();
-                if let Err(e) = write_project(&self.state_dir, None, &consoles) {
-                    tracing::error!("Consoles not saved: {e}");
+                let documents = self.unsaved_documents();
+                if let Err(e) = write_project(&self.state_dir, None, &consoles, &documents) {
+                    tracing::error!("Not saved: {e}");
                 }
                 iced::exit()
             }
@@ -1138,6 +1156,11 @@ impl App {
     }
 
     fn opened(&mut self, id: TabId, result: Result<Opened, String>) -> Task<Message> {
+        if let Ok(Opened::Text(text)) = &result
+            && self.reload_document(id, text)
+        {
+            return Task::none();
+        }
         // A pending column selection applies to the tab in focus.
         let select = if self.active == Some(id) {
             self.pending_select.take()
@@ -1166,7 +1189,8 @@ impl App {
             }
             Ok(Opened::Text(text)) => {
                 let line = format!("Opened {} ({} lines)", tab.title, text.lines().count());
-                (TabContent::Text(text), (Level::Info, line))
+                let doc = Document::new(&tab.path, &text);
+                (TabContent::Document(Box::new(doc)), (Level::Info, line))
             }
             Err(e) => (TabContent::Failed(e.clone()), (Level::Error, e)),
         };
@@ -1223,7 +1247,12 @@ impl App {
         let Some(i) = self.tabs.iter().position(|t| t.id == id) else {
             return;
         };
-        self.tabs.remove(i);
+        let tab = self.tabs.remove(i);
+        if let TabContent::Document(doc) = &tab.content
+            && doc.has_edits()
+        {
+            self.closed_documents.push((tab.path, doc.text()));
+        }
         if self.active == Some(id) {
             self.active = self
                 .tabs
@@ -1445,12 +1474,14 @@ fn load(path: &Path) -> Result<Opened, String> {
     Ok(Opened::Text(text.into()))
 }
 
-/// Writes project state (when given) and console texts into `dir`.
+/// Writes project state (when given) and console texts into `dir`, and
+/// document texts to their files. Returns the stamps of the files written.
 fn write_project(
     dir: &Path,
     state: Option<&ProjectState>,
     consoles: &[(PathBuf, String)],
-) -> Result<(), String> {
+    documents: &[(PathBuf, String)],
+) -> Result<Vec<(PathBuf, Stamp)>, String> {
     if let Some(state) = state {
         state.save(dir)?;
     }
@@ -1459,10 +1490,12 @@ fn write_project(
         let folder = dir.join(sql::CONSOLES);
         std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
-    for (path, text) in consoles {
+    let mut written = Vec::new();
+    for (path, text) in consoles.iter().chain(documents) {
         std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        written.push((path.clone(), Stamp::of(path)));
     }
-    Ok(())
+    Ok(written)
 }
 
 /// Moves `tween` to `to` over `duration`, or jumps there when motion is off.
@@ -1529,8 +1562,8 @@ pub(crate) mod tests {
         assert_eq!(a.tabs.len(), 1, "re-opening focuses the existing tab");
         open_now(&mut a, d.path().join("notes.md"));
         assert!(
-            matches!(a.active_tab().unwrap().content, TabContent::Text(_)),
-            "text preview"
+            matches!(a.active_tab().unwrap().content, TabContent::Document(_)),
+            "text editor"
         );
         let _task = a.update(Message::SelectTab(id));
         assert_eq!(a.active, Some(id), "tab selected");
@@ -1720,7 +1753,8 @@ pub(crate) mod tests {
                 _ => None,
             })
             .collect();
-        write_project(&a.state_dir, Some(&a.saved), &texts).unwrap();
+        let written = write_project(&a.state_dir, Some(&a.saved), &texts, &[]).unwrap();
+        assert_eq!(written.len(), texts.len(), "stamps of what was written");
         assert!(a.state_dir.join(".gitignore").is_file(), "kept out of git");
         fs::remove_file(d.path().join("notes.md")).unwrap();
 
@@ -1747,17 +1781,18 @@ pub(crate) mod tests {
         let blocked = d.path().join("blocked");
         fs::write(&blocked, "").unwrap();
         assert!(
-            write_project(&blocked, None, &texts).is_err(),
+            write_project(&blocked, None, &texts, &[]).is_err(),
             "state folder is a file"
         );
         assert!(
             write_project(
                 &a.state_dir,
                 None,
+                &[],
                 &[(d.path().join("no/such"), String::new())]
             )
             .is_err(),
-            "console folder missing"
+            "document folder missing"
         );
     }
 

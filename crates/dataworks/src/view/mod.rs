@@ -19,7 +19,7 @@ use iced::widget::{Space, button, column, container, mouse_area, row, stack, tex
 use iced::window::Direction;
 use iced::{Alignment, Color, Element, Length, mouse};
 
-use crate::app::{App, Message, TabContent};
+use crate::app::{App, Language, Message, TabContent};
 use crate::tools::Side;
 
 /// Horizontal inset of text inside islands: headers, trees, lists and toolbars
@@ -200,10 +200,15 @@ fn status_bar(app: &App) -> El<'_> {
                 right = right.push(item(f.to_string()));
             }
         }
-        Some(TabContent::Text(_)) => {
-            right = right.push(item("LF".to_owned()));
+        Some(TabContent::Document(doc)) => {
+            let language = match doc.language {
+                Language::Python => "Python",
+                Language::Sql => "SQL",
+                Language::Plain => "Text",
+            };
+            right = right.push(item(language.to_owned()));
+            right = right.push(item(doc.line_ending().to_owned()));
             right = right.push(item("UTF-8".to_owned()));
-            right = right.push(item("Read-only".to_owned()));
         }
         _ => {}
     }

@@ -12,7 +12,7 @@ use dataworks_sql::names::is_database;
 use iced::Task;
 
 use super::{App, IndexedFile, Level, Message, TabContent, blocking, load};
-use crate::explorer::{self, Explorer, Stamps};
+use crate::explorer::{self, Explorer, Stamp, Stamps};
 
 /// How often the folder is scanned.
 pub(crate) const POLL: Duration = Duration::from_secs(2);
@@ -43,6 +43,14 @@ pub(super) struct Watcher {
 }
 
 impl Watcher {
+    /// Records that `path` was written by the app, so the next scan does
+    /// not report it as changed. Files outside the project are ignored.
+    pub(super) fn wrote(&mut self, path: &std::path::Path, stamp: Stamp) {
+        if let Some(s) = self.stamps.get_mut(path) {
+            *s = stamp;
+        }
+    }
+
     pub(super) const fn new(stamps: Stamps) -> Self {
         Self {
             stamps,
@@ -130,7 +138,7 @@ impl App {
                 changed.contains(&t.path)
                     && matches!(
                         t.content,
-                        TabContent::Table(_) | TabContent::Text(_) | TabContent::Failed(_)
+                        TabContent::Table(_) | TabContent::Document(_) | TabContent::Failed(_)
                     )
             })
             .map(|t| {
