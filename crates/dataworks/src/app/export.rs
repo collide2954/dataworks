@@ -10,7 +10,7 @@ use std::sync::Arc;
 use dataworks_data::Dataset;
 use iced::Task;
 
-use super::{App, Level, Message, TabId};
+use super::{App, Level, Message, TabId, blocking};
 use crate::view::thousands;
 
 /// Export events.
@@ -94,12 +94,12 @@ impl App {
                     return Task::none();
                 };
                 Task::perform(
-                    async move {
+                    blocking(move || {
                         dataset
                             .export(&path)
                             .map(|()| (path, dataset.row_count()))
                             .map_err(|e| e.to_string())
-                    },
+                    }),
                     |done| Message::Export(ExportEvent::Done(done)),
                 )
             }
