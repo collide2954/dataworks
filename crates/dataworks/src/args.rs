@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Command-line arguments.
+
+use std::path::PathBuf;
+
+use dataworks_platform::Platform;
+use dataworks_ui::Appearance;
+
+/// Parsed command line.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct Args {
+    /// Workspace folder shown in the explorer.
+    pub workspace: Option<PathBuf>,
+    /// Files to open at startup.
+    pub open: Vec<PathBuf>,
+    /// Column to select in the first opened table.
+    pub select_column: Option<usize>,
+    /// Render another platform's window chrome (design review, screenshots).
+    pub chrome: Option<Platform>,
+    /// Initial appearance.
+    pub appearance: Appearance,
+    /// Save a PNG screenshot here once loaded, then exit.
+    pub screenshot: Option<PathBuf>,
+    /// Print usage and exit.
+    pub help: bool,
+}
+
+pub(crate) const USAGE: &str = "\
+DataWorks: a fast, visual data science IDE
+
+USAGE:
+    dataworks [OPTIONS] [FILE]...
+
+OPTIONS:
+    -w, --workspace <DIR>    Folder to show in the explorer (default: parent of FILE or cwd)
+        --select <N>         Select column N of the first table
+        --chrome <OS>        Preview window chrome: macos | windows | linux
+        --light              Start in light appearance
+        --screenshot <PNG>   Save a screenshot when loaded, then exit
+    -h, --help               Print this help
+";
+
+impl Args {
+    /// Parses arguments (excluding the program name).
+    pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let mut out = Self::default();
+        let mut it = args.into_iter();
+        while let Some(arg) = it.next() {
+            let mut value = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
+            match arg.as_str() {
+                "-h" | "--help" => out.help = true,
+                "-w" | "--workspace" => out.workspace = Some(value(&arg)?.into()),
+                "--select" => {
+                    let v = value(&arg)?;
+                    out.select_column = Some(
+                        v.parse()
+                            .map_err(|_| format!("--select expects a number, got {v:?}"))?,
+                    );
+                }
+                "--chrome" => out.chrome = Some(value(&arg)?.parse().map_err(|e| format!("{e}"))?),
+                "--light" => out.appearance = Appearance::Light,
+                "--screenshot" => out.screenshot = Some(value(&arg)?.into()),
+                flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
+                file => out.open.push(file.into()),
+            }
+        }
+        Ok(out)
+    }
+
+    /// The folder to show in the explorer.
+    pub(crate) fn workspace_root(&self) -> Option<PathBuf> {
+        self.workspace
+            .clone()
+            .or_else(|| {
+                self.open
+                    .first()
+                    .and_then(|f| f.parent().map(PathBuf::from))
+            })
+            .or_else(|| std::env::current_dir().ok())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(v: &[&str]) -> Result<Args, String> {
+        Args::parse(v.iter().map(|s| (*s).to_owned()))
+    }
+
+    #[test]
+    fn parses_all_options() {
+        let a = parse(&[
+            "-w",
+            "/ws",
+            "--select",
+            "3",
+            "--chrome",
+            "windows",
+            "--light",
+            "--screenshot",
+            "out.png",
+            "a.csv",
+            "b.parquet",
+        ])
+        .unwrap();
+        assert_eq!(a.workspace, Some("/ws".into()), "workspace");
+        assert_eq!(a.select_column, Some(3), "select");
+        assert_eq!(a.chrome, Some(Platform::Windows), "chrome");
+        assert_eq!(a.appearance, Appearance::Light, "light");
+        assert_eq!(a.screenshot, Some("out.png".into()), "screenshot");
+        assert_eq!(
+            a.open,
+            vec![PathBuf::from("a.csv"), "b.parquet".into()],
+            "files"
+        );
+        assert_eq!(
+            a.workspace_root(),
+            Some("/ws".into()),
+            "explicit workspace wins"
+        );
+        assert!(parse(&["--help"]).unwrap().help, "help");
+    }
+
+    #[test]
+    fn reports_errors() {
+        assert!(
+            parse(&["--select"]).unwrap_err().contains("needs a value"),
+            "missing value"
+        );
+        assert!(
+            parse(&["--select", "x"]).unwrap_err().contains("number"),
+            "bad number"
+        );
+        assert!(
+            parse(&["--chrome", "beos"]).unwrap_err().contains("beos"),
+            "bad os"
+        );
+        assert!(
+            parse(&["--frobnicate"]).unwrap_err().contains("unknown"),
+            "unknown flag"
+        );
+    }
+
+    #[test]
+    fn workspace_defaults() {
+        let a = parse(&["/data/x.csv"]).unwrap();
+        assert_eq!(
+            a.workspace_root(),
+            Some("/data".into()),
+            "parent of first file"
+        );
+        assert!(
+            parse(&[]).unwrap().workspace_root().is_some(),
+            "cwd fallback"
+        );
+        assert!(USAGE.contains("--screenshot"), "usage documents flags");
+    }
+}

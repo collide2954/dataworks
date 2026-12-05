@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+# cargo-deny: licenses, advisories, bans and sources. Run `cargo deny check`.
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+  # quick-xml 0.39 DoS on crafted XML (quadratic attribute check, unbounded
+  # namespace allocation). Pulled in only by polars -> object_store (^0.39) for
+  # cloud listings, which DataWorks does not enable. Remove once polars bumps it.
+  { id = "RUSTSEC-2026-0194", reason = "transitive via polars/object_store; cloud code path unused; tracked for upgrade" },
+  { id = "RUSTSEC-2026-0195", reason = "transitive via polars/object_store; cloud code path unused; tracked for upgrade" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "MIT",
+  "MIT-0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "CC0-1.0",
+  "BSL-1.0",
+  "OFL-1.1",
+  "MPL-2.0",
+  "CDLA-Permissive-2.0",
+  "bzip2-1.0.6",
+  "NCSA",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+deny = [
+  # Use rustls everywhere; no system OpenSSL on any platform.
+  { name = "openssl-sys" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

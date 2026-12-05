@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Generates a deterministic demo workspace for screenshots and benchmarks.
+//!
+//! ```text
+//! cargo run --release -p dataworks-data --example gen_demo -- target/demo [ROWS]
+//! ```
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::many_single_char_names,
+    reason = "synthetic data generation"
+)]
+
+use std::fs::{self, File};
+use std::path::Path;
+
+use dataworks_data::polars::prelude::*;
+
+/// Small, fast, deterministic PRNG (`SplitMix64`).
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    /// Approximately normal via the sum of uniforms.
+    fn normal(&mut self) -> f64 {
+        (0..6).map(|_| self.unit()).sum::<f64>() - 3.0
+    }
+
+    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+        items[(self.next() % items.len() as u64) as usize]
+    }
+}
+
+fn trips(n: usize) -> PolarsResult<DataFrame> {
+    let mut rng = Rng(7);
+    let boroughs = ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"];
+    let weights = [0.52, 0.2, 0.17, 0.08, 0.03];
+    let payments = ["card", "card", "card", "cash", "app"];
+    let start_ms: i64 = 1_735_689_600_000; // 2025-01-01T00:00:00Z
+
+    let mut id = Vec::with_capacity(n);
+    let mut pickup = Vec::with_capacity(n);
+    let mut borough = Vec::with_capacity(n);
+    let mut distance = Vec::with_capacity(n);
+    let mut duration = Vec::with_capacity(n);
+    let mut fare = Vec::with_capacity(n);
+    let mut tip = Vec::with_capacity(n);
+    let mut passengers = Vec::with_capacity(n);
+    let mut payment = Vec::with_capacity(n);
+    let mut rating = Vec::with_capacity(n);
+    let mut shared = Vec::with_capacity(n);
+    for i in 0..n {
+        id.push(100_000 + i as i64);
+        pickup.push(start_ms + (i as i64) * 2_500 + (rng.next() % 2_000) as i64);
+        let u = rng.unit();
+        let mut acc = 0.0;
+        let b = weights.iter().position(|w| {
+            acc += w;
+            u < acc
+        });
+        borough.push(boroughs[b.unwrap_or(0)]);
+        let d = (rng.normal() * 0.55 + 1.0).exp().min(60.0);
+        distance.push((d * 100.0).round() / 100.0);
+        let mins = (d * 3.2 + rng.unit() * 9.0 + 2.0).round();
+        duration.push(mins);
+        let f = 3.0 + d * 1.75 + mins * 0.5;
+        fare.push((f * 100.0).round() / 100.0);
+        let pay = rng.pick(&payments);
+        tip.push(if pay == "cash" {
+            0.0
+        } else {
+            (f * (0.1 + rng.unit() * 0.15) * 100.0).round() / 100.0
+        });
+        payment.push(pay);
+        passengers.push(1 + (rng.next() % 100 / 70) as i32 + (rng.next() % 100 / 92) as i32);
+        rating.push(
+            (rng.unit() > 0.12)
+                .then(|| ((4.6 + rng.normal() * 0.25).clamp(1.0, 5.0) * 10.0).round() / 10.0),
+        );
+        shared.push(rng.unit() < 0.18);
+    }
+    let pickup = Series::new("pickup_at".into(), pickup)
+        .cast(&DataType::Datetime(TimeUnit::Milliseconds, None))?;
+    df!(
+        "trip_id" => id,
+        "pickup_at" => pickup,
+        "borough" => borough,
+        "distance_km" => distance,
+        "duration_min" => duration,
+        "fare_usd" => fare,
+        "tip_usd" => tip,
+        "passengers" => passengers,
+        "payment" => payment,
+        "rating" => rating,
+        "is_shared" => shared,
+    )
+}
+
+fn zones() -> PolarsResult<DataFrame> {
+    df!(
+        "zone_id" => [1_i32, 2, 3, 4, 5],
+        "borough" => ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"],
+        "area_km2" => [59.1_f64, 183.4, 281.1, 109.3, 151.5],
+        "population" => [1_694_251_i64, 2_736_074, 2_405_464, 1_472_654, 495_747],
+    )
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(1);
+    let root = args.next().unwrap_or_else(|| "target/demo".to_owned());
+    let rows: usize = args.next().map_or(Ok(1_000_000), |s| s.parse())?;
+    let root = Path::new(&root);
+    fs::create_dir_all(root.join("data/raw"))?;
+    fs::create_dir_all(root.join("analysis"))?;
+
+    let mut t = trips(rows)?;
+    ParquetWriter::new(File::create(root.join("data/trips.parquet"))?).finish(&mut t)?;
+    let mut sample = t.head(Some(5_000));
+    CsvWriter::new(File::create(root.join("data/raw/trips_sample.csv"))?).finish(&mut sample)?;
+    let mut z = zones()?;
+    CsvWriter::new(File::create(root.join("data/zones.csv"))?).finish(&mut z)?;
+    JsonWriter::new(File::create(root.join("data/raw/zones.ndjson"))?)
+        .with_json_format(JsonFormat::JsonLines)
+        .finish(&mut z)?;
+    IpcWriter::new(File::create(root.join("data/zones.arrow"))?).finish(&mut z)?;
+
+    fs::write(
+        root.join("pixi.toml"),
+        "[workspace]\nname = \"taxi-insights\"\nchannels = [\"conda-forge\"]\nplatforms = [\"linux-64\", \"osx-arm64\", \"win-64\"]\n\n[dependencies]\npython = \"3.13.*\"\npolars = \">=1.20\"\n",
+    )?;
+    fs::write(
+        root.join("analysis/fares.py"),
+        "import polars as pl\n\ntrips = pl.scan_parquet(\"data/trips.parquet\")\n\nby_borough = (\n    trips.group_by(\"borough\")\n    .agg(\n        pl.len().alias(\"trips\"),\n        pl.col(\"fare_usd\").mean().alias(\"avg_fare\"),\n        (pl.col(\"tip_usd\") / pl.col(\"fare_usd\")).mean().alias(\"tip_rate\"),\n    )\n    .sort(\"trips\", descending=True)\n    .collect()\n)\nprint(by_borough)\n",
+    )?;
+    fs::write(
+        root.join("README.md"),
+        "# Taxi insights\n\nDemo workspace generated by `gen_demo`.\n",
+    )?;
+    Ok(())
+}

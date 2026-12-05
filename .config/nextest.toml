@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 4 }
+fail-fast = false
+
+[profile.ci]
+retries = 0
+failure-output = "immediate-final"
+junit = { path = "junit.xml" }

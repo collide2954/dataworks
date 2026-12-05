@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+//! # dataworks-ui
+//!
+//! The DataWorks design system and custom widgets, built on iced:
+//!
+//! * [`theme`]: semantic color tokens (dark-first) with WCAG-checked contrast.
+//! * [`fonts`] and [`icon`]: embedded Inter, JetBrains Mono and Lucide.
+//! * [`titlebar`]: idiomatic custom window chrome per OS.
+//! * [`grid`]: a virtualized, GPU-drawn data grid for tables of any size.
+//! * [`chart`]: small, fast charts for the column inspector.
+#![forbid(unsafe_code)]
+
+pub mod chart;
+pub mod fonts;
+pub mod grid;
+pub mod icon;
+pub mod style;
+pub mod theme;
+pub mod titlebar;
+
+pub use icon::Icon;
+pub use theme::{Appearance, Tokens};

@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Icon glyphs from the embedded Lucide font.
+
+use dataworks_data::{ColumnKind, Format};
+use iced::widget::{Text, text};
+
+use crate::fonts;
+
+/// An icon in the Lucide font.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "variant names are the icon names")]
+pub enum Icon {
+    Folder,
+    FolderOpen,
+    File,
+    FileText,
+    FileSpreadsheet,
+    FileCode,
+    FileBraces,
+    Table,
+    Database,
+    Search,
+    Settings,
+    Play,
+    ChevronRight,
+    ChevronDown,
+    Close,
+    Minimize,
+    Maximize,
+    Restore,
+    PanelLeft,
+    PanelBottom,
+    Sparkles,
+    ChartColumn,
+    Terminal,
+    Code,
+    Filter,
+    Sort,
+    Hash,
+    Type,
+    Calendar,
+    Toggle,
+    Sun,
+    Moon,
+    GitBranch,
+    Package,
+    Cpu,
+    Layers,
+    CircleCheck,
+    CircleAlert,
+    Sigma,
+    Binary,
+    Command,
+    Box,
+}
+
+impl Icon {
+    /// The glyph's code point in the Lucide font.
+    #[must_use]
+    pub const fn codepoint(self) -> char {
+        match self {
+            Self::Folder => '\u{e0d7}',
+            Self::FolderOpen => '\u{e247}',
+            Self::File => '\u{e0c0}',
+            Self::FileText => '\u{e0cc}',
+            Self::FileSpreadsheet => '\u{e326}',
+            Self::FileCode => '\u{e0c3}',
+            Self::FileBraces => '\u{e36b}',
+            Self::Table => '\u{e2f9}',
+            Self::Database => '\u{e0ad}',
+            Self::Search => '\u{e151}',
+            Self::Settings => '\u{e154}',
+            Self::Play => '\u{e13c}',
+            Self::ChevronRight => '\u{e06f}',
+            Self::ChevronDown => '\u{e06d}',
+            Self::Close => '\u{e1b2}',
+            Self::Minimize => '\u{e11c}',
+            Self::Maximize => '\u{e167}',
+            Self::Restore => '\u{e09e}',
+            Self::PanelLeft => '\u{e12a}',
+            Self::PanelBottom => '\u{e42c}',
+            Self::Sparkles => '\u{e412}',
+            Self::ChartColumn => '\u{e2a3}',
+            Self::Terminal => '\u{e181}',
+            Self::Code => '\u{e093}',
+            Self::Filter => '\u{e0dc}',
+            Self::Sort => '\u{e37d}',
+            Self::Hash => '\u{e0ef}',
+            Self::Type => '\u{e198}',
+            Self::Calendar => '\u{e063}',
+            Self::Toggle => '\u{e18b}',
+            Self::Sun => '\u{e178}',
+            Self::Moon => '\u{e11e}',
+            Self::GitBranch => '\u{e0e2}',
+            Self::Package => '\u{e129}',
+            Self::Cpu => '\u{e0a9}',
+            Self::Layers => '\u{e529}',
+            Self::CircleCheck => '\u{e226}',
+            Self::CircleAlert => '\u{e077}',
+            Self::Sigma => '\u{e201}',
+            Self::Binary => '\u{e1f2}',
+            Self::Command => '\u{e09a}',
+            Self::Box => '\u{e061}',
+        }
+    }
+
+    /// The icon representing a column kind.
+    #[must_use]
+    pub const fn for_kind(kind: ColumnKind) -> Self {
+        match kind {
+            ColumnKind::Integer => Self::Hash,
+            ColumnKind::Float => Self::Sigma,
+            ColumnKind::Text => Self::Type,
+            ColumnKind::Boolean => Self::Toggle,
+            ColumnKind::Temporal => Self::Calendar,
+            ColumnKind::Other => Self::Binary,
+        }
+    }
+
+    /// The icon representing a file in the explorer.
+    #[must_use]
+    pub const fn for_file(format: Option<Format>) -> Self {
+        match format {
+            Some(Format::Parquet | Format::ArrowIpc) => Self::Database,
+            Some(Format::Csv | Format::Tsv | Format::Spreadsheet) => Self::FileSpreadsheet,
+            Some(Format::Json | Format::NdJson) => Self::FileBraces,
+            None => Self::File,
+        }
+    }
+
+    /// A text widget rendering this icon at `size` logical pixels.
+    #[must_use]
+    pub fn view<'a>(self, size: f32) -> Text<'a> {
+        text(self.codepoint().to_string())
+            .font(fonts::ICONS)
+            .size(size)
+            .line_height(1.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codepoints_are_private_use_and_unique() {
+        let all = [
+            Icon::Folder,
+            Icon::FolderOpen,
+            Icon::File,
+            Icon::FileText,
+            Icon::FileSpreadsheet,
+            Icon::FileCode,
+            Icon::FileBraces,
+            Icon::Table,
+            Icon::Database,
+            Icon::Search,
+            Icon::Settings,
+            Icon::Play,
+            Icon::ChevronRight,
+            Icon::ChevronDown,
+            Icon::Close,
+            Icon::Minimize,
+            Icon::Maximize,
+            Icon::Restore,
+            Icon::PanelLeft,
+            Icon::PanelBottom,
+            Icon::Sparkles,
+            Icon::ChartColumn,
+            Icon::Terminal,
+            Icon::Code,
+            Icon::Filter,
+            Icon::Sort,
+            Icon::Hash,
+            Icon::Type,
+            Icon::Calendar,
+            Icon::Toggle,
+            Icon::Sun,
+            Icon::Moon,
+            Icon::GitBranch,
+            Icon::Package,
+            Icon::Cpu,
+            Icon::Layers,
+            Icon::CircleCheck,
+            Icon::CircleAlert,
+            Icon::Sigma,
+            Icon::Binary,
+            Icon::Command,
+            Icon::Box,
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for icon in all {
+            let c = icon.codepoint();
+            assert!(('\u{e000}'..='\u{f8ff}').contains(&c), "{icon:?} in PUA");
+            assert!(seen.insert(c), "{icon:?} codepoint unique");
+            let _widget = icon.view(14.0);
+        }
+    }
+
+    #[test]
+    fn semantic_icons() {
+        assert_eq!(Icon::for_kind(ColumnKind::Integer), Icon::Hash, "ints");
+        assert_eq!(Icon::for_kind(ColumnKind::Float), Icon::Sigma, "floats");
+        assert_eq!(Icon::for_kind(ColumnKind::Text), Icon::Type, "text");
+        assert_eq!(Icon::for_kind(ColumnKind::Boolean), Icon::Toggle, "bool");
+        assert_eq!(Icon::for_kind(ColumnKind::Temporal), Icon::Calendar, "time");
+        assert_eq!(Icon::for_kind(ColumnKind::Other), Icon::Binary, "other");
+        assert_eq!(
+            Icon::for_file(Some(Format::Parquet)),
+            Icon::Database,
+            "parquet"
+        );
+        assert_eq!(
+            Icon::for_file(Some(Format::Csv)),
+            Icon::FileSpreadsheet,
+            "csv"
+        );
+        assert_eq!(Icon::for_file(Some(Format::Json)), Icon::FileBraces, "json");
+        assert_eq!(Icon::for_file(None), Icon::File, "unknown");
+    }
+}

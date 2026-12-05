@@ -1,0 +1,11 @@
+DataWorks
+Copyright 2026 The DataWorks Authors
+
+This product includes software developed by The DataWorks Authors,
+licensed under the Apache License, Version 2.0.
+
+Bundled fonts (assets/fonts):
+  - Inter, Copyright the Inter Project Authors, SIL Open Font License 1.1
+  - JetBrains Mono, Copyright the JetBrains Mono Project Authors, SIL Open Font License 1.1
+  - Lucide icons, Copyright Lucide Contributors, ISC License
+See assets/fonts/LICENSE-*.txt for the full license texts.

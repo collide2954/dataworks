@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    name: Full mutation run (core crates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-mutants
+      - run: >
+          cargo mutants -j 3
+          -p dataworks-protocol -p dataworks-platform -p dataworks-data -p dataworks-ui
+          || true
+      - name: Enforce 90% caught
+        run: |
+          caught=$(wc -l < mutants.out/caught.txt)
+          missed=$(wc -l < mutants.out/missed.txt)
+          total=$((caught + missed))
+          pct=$(( total == 0 ? 100 : caught * 100 / total ))
+          echo "caught $caught / $total ($pct%)" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$pct" -ge 90
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-nightly
+          path: mutants.out

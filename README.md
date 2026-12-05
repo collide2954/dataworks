@@ -1,0 +1,72 @@
+<div align="center">
+
+# DataWorks
+
+**A fast, visual data science IDE, written in Rust with [iced](https://iced.rs).**
+
+[![CI](https://github.com/collide2954/dataworks/actions/workflows/ci.yml/badge.svg)](https://github.com/collide2954/dataworks/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+![DataWorks on Linux, dark appearance](docs/screenshots/linux-dark.png)
+
+</div>
+
+> **Status: early development (milestone 1).** The data explorer works today; the
+> editor, SQL and language agents are next. See the [roadmap](docs/ROADMAP.md).
+
+## Why DataWorks
+
+- **Instant on big data.** Parquet and Arrow files are scanned lazily: a 1M-row,
+  11-column Parquet file opens in ~30 ms because only the rows on screen are read.
+  The grid is GPU-drawn and virtualized, and its scroll math is pixel-exact past 50M rows.
+- **See your data immediately.** Click a column to profile it: completeness,
+  distinct values, mean/median/std, a histogram, or the most frequent values.
+- **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace
+  (coming in M2: environments managed in-process via `rattler`).
+- **Its own engine protocol.** No LSP and no Jupyter. Language agents speak the
+  [DataWorks Engine Protocol](docs/protocol.md) (MessagePack control, Arrow IPC data),
+  and language intelligence is computed in Rust.
+- **At home on every OS.** Custom title bars that follow each platform's conventions:
+
+| macOS | Windows | Linux |
+|---|---|---|
+| ![macOS](docs/screenshots/macos-light.png) | ![Windows](docs/screenshots/windows-dark.png) | ![Linux](docs/screenshots/linux-dark.png) |
+
+## Formats
+
+CSV · TSV · Parquet · Arrow IPC / Feather · JSON · NDJSON · Excel / ODS. DuckDB and
+SQLite databases are coming in M2.
+
+## Try it
+
+```sh
+cargo run --release -p dataworks-data --example gen_demo -- target/demo/taxi-insights
+cargo run --release -- -w target/demo/taxi-insights target/demo/taxi-insights/data/trips.parquet
+```
+
+Options: `--select N` (profile column N), `--light`, `--chrome macos|windows|linux`
+(preview another OS's title bar), `--screenshot out.png`.
+
+## Engineering standards
+
+DataWorks enforces its quality bar in CI rather than by convention: pedantic clippy
+with everything denied, `#![forbid(unsafe_code)]` outside one quarantined FFI crate,
+≥90% per-crate line coverage, mutation testing, golden-pixel UI tests, `cargo deny`,
+and SPDX headers. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/STANDARDS.md](docs/STANDARDS.md).
+
+## Architecture
+
+| Crate | Role |
+|---|---|
+| `dataworks` | The application: state, update and views (Elm architecture) |
+| `dataworks-ui` | Design system: tokens, fonts, icons, title bars, data grid, charts |
+| `dataworks-data` | Data engine: format detection, lazy scans, paging, profiling (Polars) |
+| `dataworks-protocol` | DataWorks Engine Protocol: messages and sans-IO framing |
+| `dataworks-platform` | OS conventions and the only crate allowed native FFI |
+| `xtask` | Repository automation: policy, coverage gates |
+
+More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## License
+
+[Apache-2.0](LICENSE). Bundled fonts are under their own licenses; see [NOTICE](NOTICE).

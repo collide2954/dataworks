@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Exact toolchain pin: every contributor and CI job builds with the same compiler.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
+profile = "minimal"

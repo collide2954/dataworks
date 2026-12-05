@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+too-many-lines-threshold = 80
+cognitive-complexity-threshold = 20
+too-many-arguments-threshold = 6
+type-complexity-threshold = 200
+max-fn-params-bools = 2
+avoid-breaking-exported-api = false
+doc-valid-idents = ["DataWorks", "MessagePack", "OpenDocument", "JetBrains", "WebGPU", "..", "macOS", "iOS"]

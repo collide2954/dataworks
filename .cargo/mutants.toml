@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# cargo-mutants configuration. PRs: `cargo mutants --in-diff` must leave no
+# surviving mutants. Nightly: full run over the core crates (see CI).
+test_tool = "nextest"
+timeout_multiplier = 3.0
+exclude_globs = ["xtask/**", "**/examples/**", "**/benches/**"]
+# Rendering code is verified by golden snapshots rather than mutation.
+exclude_re = ["impl .*Program.* for .*::draw", "Painter::"]

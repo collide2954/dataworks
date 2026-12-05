@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Headless UI tests: real layout, events and CPU rendering via `iced_test`.
+//!
+//! Golden images live in `tests/snapshots/`. They are compared on Linux only
+//! (pixel output is deterministic there with the tiny-skia renderer); delete a
+//! golden and re-run to regenerate it after an intentional visual change.
+#![allow(missing_docs, reason = "integration test crate")]
+
+use std::path::PathBuf;
+
+use dataworks_data::polars::prelude::*;
+use dataworks_data::{Dataset, Page};
+use dataworks_platform::{ButtonLayout, Chrome, Platform};
+use dataworks_ui::chart::Histogram;
+use dataworks_ui::grid::{self, DataGrid, Metrics, View};
+use dataworks_ui::titlebar::{Action, TitleBar};
+use dataworks_ui::{Tokens, fonts};
+use iced::mouse::{self, ScrollDelta};
+use iced::{Element, Event, Point, Size};
+use iced_test::simulator::Simulator;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Msg {
+    Scrolled(View),
+    Selected(usize),
+    Bar(Action),
+}
+
+fn settings() -> iced::Settings {
+    iced::Settings {
+        default_font: fonts::UI,
+        fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
+        ..iced::Settings::default()
+    }
+}
+
+fn dataset(rows: i64) -> Dataset {
+    let ids: Vec<i64> = (0..rows).collect();
+    let names: Vec<Option<String>> = ids
+        .iter()
+        .map(|i| (i % 5 != 0).then(|| format!("name {i}")))
+        .collect();
+    let values: Vec<f64> = ids
+        .iter()
+        .map(|i| f64::from(i32::try_from(*i % 97).unwrap()) * 1.5)
+        .collect();
+    let df = df!("id" => ids, "name" => names, "value" => values).unwrap();
+    Dataset::from_frame("t", df).unwrap()
+}
+
+fn golden(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/snapshots")
+        .join(name)
+}
+
+struct GridFixture {
+    ds: Dataset,
+    widths: Vec<f32>,
+    page: Page,
+}
+
+impl GridFixture {
+    fn new(rows: i64, loaded: usize) -> Self {
+        let ds = dataset(rows);
+        let page = ds.page(0, loaded).unwrap();
+        let widths = grid::auto_widths(ds.columns(), &page, Metrics::default());
+        Self { ds, widths, page }
+    }
+
+    fn element(&self, view: View, selected: Option<usize>) -> Element<'_, Msg> {
+        DataGrid::new(
+            self.ds.columns(),
+            &self.widths,
+            self.ds.row_count(),
+            &self.page,
+            Tokens::DARK,
+        )
+        .view(view)
+        .selected(selected)
+        .on_scroll(Msg::Scrolled)
+        .on_select(Msg::Selected)
+        .into_element()
+    }
+}
+
+fn sim<'a>(size: Size, e: Element<'a, Msg>) -> Simulator<'a, Msg> {
+    Simulator::with_size(settings(), size, e)
+}
+
+#[test]
+fn grid_scrolls_selects_and_drags() {
+    let fx = GridFixture::new(10_000, 100);
+    let mut ui = sim(Size::new(240.0, 400.0), fx.element(View::default(), None));
+
+    // Wheel down three notches over the body.
+    ui.point_at(Point::new(150.0, 200.0));
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
+    })]);
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Pixels { x: -30.0, y: 0.0 },
+    })]);
+    // Hover then click a header.
+    ui.point_at(Point::new(100.0, 20.0));
+    ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
+        position: Point::new(100.0, 20.0),
+    })]);
+    ui.simulate(iced_test::simulator::click());
+    // Drag the scrollbar thumb to the bottom.
+    ui.point_at(Point::new(236.0, 60.0));
+    ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
+        position: Point::new(236.0, 60.0),
+    })]);
+    ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    ))]);
+    ui.point_at(Point::new(236.0, 399.0));
+    ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
+        position: Point::new(236.0, 399.0),
+    })]);
+    ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(
+        mouse::Button::Left,
+    ))]);
+    ui.simulate([Event::Mouse(mouse::Event::CursorLeft)]);
+
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    let scrolls: Vec<View> = msgs
+        .iter()
+        .filter_map(|m| {
+            if let Msg::Scrolled(v) = m {
+                Some(*v)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(
+        (scrolls[0].y - 78.0).abs() < 1e-6,
+        "one notch = 3 rows: {scrolls:?}"
+    );
+    assert!(
+        (scrolls[1].x - 30.0).abs() < 1e-3,
+        "horizontal pixels: {scrolls:?}"
+    );
+    assert!(
+        msgs.contains(&Msg::Selected(0)),
+        "header click selects column: {msgs:?}"
+    );
+    let last = scrolls.last().unwrap();
+    assert!(last.y > 250_000.0, "thumb drag reaches the end: {last:?}");
+}
+
+#[test]
+fn grid_ignores_noop_scrolls() {
+    let fx = GridFixture::new(3, 3);
+    let mut ui = sim(Size::new(600.0, 400.0), fx.element(View::default(), None));
+    ui.point_at(Point::new(200.0, 100.0));
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Lines { x: 0.0, y: 1.0 },
+    })]);
+    ui.point_at(Point::new(5.0, 100.0));
+    ui.simulate(iced_test::simulator::click());
+    assert_eq!(
+        ui.into_messages().count(),
+        0,
+        "nothing to scroll, gutter is inert"
+    );
+}
+
+#[test]
+fn grid_renders_loaded_and_placeholder_rows() {
+    // Only 5 rows loaded: the rest render as loading placeholders.
+    let fx = GridFixture::new(1_000, 5);
+    let mut ui = sim(
+        Size::new(640.0, 360.0),
+        fx.element(View { y: 0.0, x: 40.0 }, Some(2)),
+    );
+    ui.point_at(Point::new(300.0, 100.0));
+    ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
+        position: Point::new(300.0, 100.0),
+    })]);
+    let snap = ui.snapshot(&Tokens::DARK.iced_theme()).unwrap();
+    if cfg!(target_os = "linux") {
+        assert!(
+            snap.matches_hash(golden("grid")).unwrap(),
+            "grid pixels changed; see tests/snapshots"
+        );
+    }
+}
+
+#[test]
+fn title_bars_render_for_every_platform() {
+    for platform in Platform::ALL {
+        for maximized in [false, true] {
+            let chrome = Chrome::for_os(
+                platform,
+                ButtonLayout::parse_gnome("close:minimize,maximize,close"),
+            );
+            let bar: Element<'_, Msg> = TitleBar::new(&chrome, Tokens::LIGHT)
+                .maximized(maximized)
+                .leading("DataWorks")
+                .view(Msg::Bar);
+            let mut ui = sim(Size::new(800.0, 40.0), bar);
+            let snap = ui.snapshot(&Tokens::LIGHT.iced_theme()).unwrap();
+            if cfg!(target_os = "linux") && !maximized {
+                let name = format!("titlebar-{platform}");
+                assert!(
+                    snap.matches_hash(golden(&name)).unwrap(),
+                    "{name} pixels changed"
+                );
+            }
+            // Pressing empty title bar space starts a drag.
+            ui.point_at(Point::new(400.0, 20.0));
+            ui.simulate(iced_test::simulator::click());
+            let msgs: Vec<Msg> = ui.into_messages().collect();
+            assert!(
+                msgs.contains(&Msg::Bar(Action::Drag)),
+                "{platform}: drag on empty space"
+            );
+        }
+    }
+}
+
+#[test]
+fn histogram_renders() {
+    let h: Element<'_, Msg> = Histogram::new(
+        vec![1, 3, 9, 4, 0, 2],
+        Tokens::DARK.accent,
+        Tokens::DARK.border,
+    )
+    .into_element(60.0);
+    let mut ui = sim(Size::new(200.0, 60.0), h);
+    let snap = ui.snapshot(&Tokens::DARK.iced_theme()).unwrap();
+    if cfg!(target_os = "linux") {
+        assert!(
+            snap.matches_hash(golden("histogram")).unwrap(),
+            "histogram pixels changed"
+        );
+    }
+}

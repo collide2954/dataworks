@@ -1,0 +1,621 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A GPU-drawn, virtualized data grid.
+//!
+//! Only the rows and columns intersecting the viewport are drawn, so frame
+//! cost is independent of table size. Rows that are not loaded yet render as
+//! placeholder bars while the application fetches them.
+
+mod layout;
+
+pub use layout::{Hit, Layout, Metrics, View, auto_widths, ellipsize};
+
+use dataworks_data::{Column, Page};
+use iced::advanced::text::Alignment as TextAlign;
+use iced::alignment::Vertical;
+use iced::mouse::{self, Cursor, ScrollDelta};
+use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Text};
+use iced::{Element, Length, Point, Rectangle, Renderer, Size, Theme};
+
+use crate::fonts;
+use crate::icon::Icon;
+use crate::theme::{Tokens, with_alpha};
+
+/// Lines scrolled per wheel notch.
+const LINES_PER_NOTCH: f64 = 3.0;
+
+/// Everything the grid needs to draw one frame.
+pub struct DataGrid<'a, Message> {
+    columns: &'a [Column],
+    page: &'a Page,
+    layout_widths: &'a [f32],
+    rows: u64,
+    view: View,
+    selected: Option<usize>,
+    tokens: Tokens,
+    metrics: Metrics,
+    on_scroll: Option<Box<dyn Fn(View) -> Message + 'a>>,
+    on_select: Option<Box<dyn Fn(usize) -> Message + 'a>>,
+}
+
+impl<'a, Message: 'a> DataGrid<'a, Message> {
+    /// Creates a grid over `columns`, with `rows` total rows of which `page`
+    /// is loaded.
+    #[must_use]
+    pub fn new(
+        columns: &'a [Column],
+        widths: &'a [f32],
+        rows: u64,
+        page: &'a Page,
+        tokens: Tokens,
+    ) -> Self {
+        Self {
+            columns,
+            page,
+            layout_widths: widths,
+            rows,
+            view: View::default(),
+            selected: None,
+            tokens,
+            metrics: Metrics::default(),
+            on_scroll: None,
+            on_select: None,
+        }
+    }
+
+    /// Sets the scroll position.
+    #[must_use]
+    pub const fn view(mut self, view: View) -> Self {
+        self.view = view;
+        self
+    }
+
+    /// Highlights a column.
+    #[must_use]
+    pub const fn selected(mut self, column: Option<usize>) -> Self {
+        self.selected = column;
+        self
+    }
+
+    /// Message produced when the user scrolls; receives the clamped view.
+    #[must_use]
+    pub fn on_scroll(mut self, f: impl Fn(View) -> Message + 'a) -> Self {
+        self.on_scroll = Some(Box::new(f));
+        self
+    }
+
+    /// Message produced when the user clicks a column header or cell.
+    #[must_use]
+    pub fn on_select(mut self, f: impl Fn(usize) -> Message + 'a) -> Self {
+        self.on_select = Some(Box::new(f));
+        self
+    }
+
+    fn layout(&self, size: Size) -> Layout {
+        Layout {
+            metrics: self.metrics,
+            widths: self.layout_widths.to_vec(),
+            rows: self.rows,
+            width: size.width,
+            height: size.height,
+        }
+    }
+
+    /// Wraps the grid in a canvas element filling its container.
+    #[must_use]
+    pub fn into_element(self) -> Element<'a, Message> {
+        // Clip so partially visible columns never paint outside the grid.
+        iced::widget::container(
+            canvas::Canvas::new(self)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .clip(true)
+        .into()
+    }
+
+    fn scrolled(&self, next: View) -> Option<Action<Message>> {
+        self.on_scroll
+            .as_ref()
+            .map(|f| Action::publish(f(next)).and_capture())
+    }
+
+    fn select(&self, column: usize) -> Option<Action<Message>> {
+        self.on_select
+            .as_ref()
+            .map(|f| Action::publish(f(column)).and_capture())
+    }
+}
+
+/// Interaction state owned by the canvas.
+#[derive(Debug, Default)]
+pub struct State {
+    hover: Option<Hit>,
+    /// Offset between the cursor and the thumb top while dragging.
+    dragging: Option<f32>,
+}
+
+impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
+    type State = State;
+
+    fn update(
+        &self,
+        state: &mut State,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> Option<Action<Message>> {
+        let layout = self.layout(bounds.size());
+        let local = cursor.position_in(bounds);
+        match event {
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if local.is_some() => {
+                let (dx, dy) = match *delta {
+                    ScrollDelta::Lines { x, y } => (
+                        f64::from(x) * self.metrics.row_height * LINES_PER_NOTCH,
+                        f64::from(y) * self.metrics.row_height * LINES_PER_NOTCH,
+                    ),
+                    ScrollDelta::Pixels { x, y } => (f64::from(x), f64::from(y)),
+                };
+                #[allow(clippy::cast_possible_truncation, reason = "pixel deltas are small")]
+                let next = layout.clamp(View {
+                    y: self.view.y - dy,
+                    x: self.view.x - dx as f32,
+                });
+                if next == self.view {
+                    None
+                } else {
+                    self.scrolled(next)
+                }
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                if let (Some(grab), Some(p)) = (state.dragging, cursor.position()) {
+                    let next = layout.view_for_thumb(p.y - bounds.y - grab, self.view);
+                    return self.scrolled(next);
+                }
+                let hover = local.map(|p| layout.hit(p.x, p.y, self.view));
+                (hover != state.hover).then(|| {
+                    state.hover = hover;
+                    Action::request_redraw()
+                })
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let p = local?;
+                match layout.hit(p.x, p.y, self.view) {
+                    Hit::Header(c) | Hit::Cell(_, c) => self.select(c),
+                    Hit::VerticalScrollbar => {
+                        let (top, h) = layout.vertical_thumb(self.view)?;
+                        let grab = if (top..top + h).contains(&p.y) {
+                            p.y - top
+                        } else {
+                            h / 2.0
+                        };
+                        state.dragging = Some(grab);
+                        let next = layout.view_for_thumb(p.y - grab, self.view);
+                        self.scrolled(next)
+                    }
+                    Hit::Corner | Hit::Gutter(_) | Hit::Nothing => None,
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                state.dragging.take().map(|_| Action::request_redraw())
+            }
+            Event::Mouse(mouse::Event::CursorLeft) => {
+                state.hover.take().map(|_| Action::request_redraw())
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        state: &State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: Cursor,
+    ) -> Vec<Geometry> {
+        let layout = self.layout(bounds.size());
+        let mut frame = Frame::new(renderer, bounds.size());
+        let painter = Painter {
+            grid: self,
+            size: bounds.size(),
+            layout: &layout,
+            state,
+        };
+        painter.paint(&mut frame);
+        vec![frame.into_geometry()]
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &State,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> mouse::Interaction {
+        if state.dragging.is_some() {
+            return mouse::Interaction::Grabbing;
+        }
+        match state.hover {
+            Some(Hit::Header(_)) if cursor.is_over(bounds) => mouse::Interaction::Pointer,
+            _ => mouse::Interaction::default(),
+        }
+    }
+}
+
+/// Draws one frame of the grid.
+struct Painter<'g, 'a, Message> {
+    grid: &'g DataGrid<'a, Message>,
+    /// Full canvas size (clipped sub-frames report only their own size).
+    size: Size,
+    layout: &'g Layout,
+    state: &'g State,
+}
+
+impl<Message> Painter<'_, '_, Message> {
+    fn t(&self) -> &Tokens {
+        &self.grid.tokens
+    }
+
+    fn paint(&self, frame: &mut Frame) {
+        let size = frame.size();
+        frame.fill_rectangle(Point::ORIGIN, size, self.t().bg_base);
+        let gutter = self.layout.gutter_width();
+        let header = self.layout.metrics.header_height;
+        let body = Rectangle::new(
+            Point::new(gutter, header),
+            Size::new(size.width - gutter, size.height - header),
+        );
+        frame.with_clip(body, |f| self.body(f, gutter, header));
+        frame.with_clip(
+            Rectangle::new(Point::ORIGIN, Size::new(gutter, size.height)),
+            |f| self.gutter(f, gutter),
+        );
+        frame.with_clip(
+            Rectangle::new(
+                Point::new(gutter, 0.0),
+                Size::new(size.width - gutter, header),
+            ),
+            |f| {
+                self.header(f, gutter);
+            },
+        );
+        self.corner(frame, gutter, header);
+        self.scrollbar(frame);
+    }
+
+    fn body(&self, frame: &mut Frame, gutter: f32, header: f32) {
+        let t = *self.t();
+        let view = self.grid.view;
+        let rh = self.layout.metrics.row_height;
+        #[allow(clippy::cast_possible_truncation, reason = "row height is small")]
+        let rh32 = rh as f32;
+        let width = self.size.width;
+        let (cols, x0) = self.layout.visible_columns(view);
+        let hover_row = match self.state.hover {
+            Some(Hit::Cell(r, _) | Hit::Gutter(r)) => Some(r),
+            _ => None,
+        };
+
+        if let Some(sel) = self.grid.selected
+            && let Some(x) = self.column_x(sel, gutter)
+        {
+            let w = self.grid.layout_widths.get(sel).copied().unwrap_or(0.0);
+            frame.fill_rectangle(
+                Point::new(x, header),
+                Size::new(w, self.size.height),
+                t.accent_soft,
+            );
+        }
+
+        for row in self.layout.visible_rows(view) {
+            let y = self.layout.row_y(row, view);
+            if row % 2 == 1 {
+                frame.fill_rectangle(Point::new(gutter, y), Size::new(width, rh32), t.bg_stripe);
+            }
+            if hover_row == Some(row) {
+                frame.fill_rectangle(
+                    Point::new(gutter, y),
+                    Size::new(width, rh32),
+                    with_alpha(t.bg_hover, 0.8),
+                );
+            }
+            let cells = self.grid.page.row(row);
+            let mut x = gutter + x0;
+            for c in cols.clone() {
+                let w = self.grid.layout_widths.get(c).copied().unwrap_or(0.0);
+                let column = self.grid.columns.get(c);
+                // Text is not clipped by the renderer, so draw it only inside the
+                // visible part of the cell.
+                if let Some((vx, vw)) = visible_span(x, w, gutter, width) {
+                    match cells {
+                        Some(cells) => {
+                            let value = cells.get(c).and_then(Option::as_deref);
+                            self.cell(
+                                frame,
+                                value,
+                                column,
+                                Rectangle::new(Point::new(vx, y), Size::new(vw, rh32)),
+                            );
+                        }
+                        None => self.placeholder(
+                            frame,
+                            (row, c),
+                            Rectangle::new(Point::new(vx, y), Size::new(vw, rh32)),
+                        ),
+                    }
+                }
+                x += w;
+            }
+        }
+        // Column separators.
+        let mut x = gutter + x0;
+        for c in cols {
+            x += self.grid.layout_widths.get(c).copied().unwrap_or(0.0);
+            frame.fill_rectangle(
+                Point::new(x - 1.0, header),
+                Size::new(1.0, self.size.height),
+                with_alpha(t.border, 0.55),
+            );
+        }
+    }
+
+    fn column_x(&self, index: usize, gutter: f32) -> Option<f32> {
+        let before: f32 = self.grid.layout_widths.get(..index)?.iter().sum();
+        Some(gutter + before - self.grid.view.x)
+    }
+
+    fn cell(
+        &self,
+        frame: &mut Frame,
+        value: Option<&str>,
+        column: Option<&Column>,
+        area: Rectangle,
+    ) {
+        let tokens = self.t();
+        let metrics = self.layout.metrics;
+        let numeric = column.is_some_and(|c| c.kind.is_numeric());
+        let (content, color) = value.map_or(("null", tokens.text_faint), |v| (v, tokens.text));
+        let max_chars = max_chars(area.width - 2.0 * metrics.cell_padding, metrics.cell_text);
+        let (px, align) = if numeric && value.is_some() {
+            (area.x + area.width - metrics.cell_padding, TextAlign::Right)
+        } else {
+            (area.x + metrics.cell_padding, TextAlign::Left)
+        };
+        let m = metrics;
+        frame.fill_text(Text {
+            content: ellipsize(content, max_chars).into_owned(),
+            position: Point::new(px, area.y + row_center(m)),
+            color,
+            size: m.cell_text.into(),
+            font: fonts::MONO,
+            align_x: align,
+            align_y: Vertical::Center,
+            ..Text::default()
+        });
+    }
+
+    fn placeholder(&self, frame: &mut Frame, (row, col): (u64, usize), area: Rectangle) {
+        // Deterministic pseudo-random widths so loading rows look organic.
+        let seed = row.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (col as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        #[allow(clippy::cast_precision_loss, reason = "a fraction in [0.35, 0.85)")]
+        let frac = 0.35 + (seed % 50) as f32 / 100.0;
+        let metrics = self.layout.metrics;
+        let bar = Path::rounded_rectangle(
+            Point::new(
+                area.x + metrics.cell_padding,
+                area.y + row_center(metrics) - 4.0,
+            ),
+            Size::new((area.width - 2.0 * metrics.cell_padding) * frac, 8.0),
+            4.0.into(),
+        );
+        frame.fill(&bar, self.t().bg_hover);
+    }
+
+    fn gutter(&self, frame: &mut Frame, gutter: f32) {
+        let t = *self.t();
+        let m = self.layout.metrics;
+        let h = self.size.height;
+        frame.fill_rectangle(Point::ORIGIN, Size::new(gutter, h), t.bg_panel);
+        frame.fill_rectangle(Point::new(gutter - 1.0, 0.0), Size::new(1.0, h), t.border);
+        for row in self.layout.visible_rows(self.grid.view) {
+            let y = self.layout.row_y(row, self.grid.view);
+            frame.fill_text(Text {
+                content: (row + 1).to_string(),
+                position: Point::new(gutter - m.cell_padding, y + row_center(m)),
+                color: t.text_faint,
+                size: (m.cell_text - 1.0).into(),
+                font: fonts::MONO,
+                align_x: TextAlign::Right,
+                align_y: Vertical::Center,
+                ..Text::default()
+            });
+        }
+    }
+
+    fn header(&self, frame: &mut Frame, gutter: f32) {
+        let t = *self.t();
+        let m = self.layout.metrics;
+        let w_total = self.size.width;
+        frame.fill_rectangle(
+            Point::ORIGIN,
+            Size::new(w_total, m.header_height),
+            t.bg_panel,
+        );
+        let (cols, x0) = self.layout.visible_columns(self.grid.view);
+        let mut x = gutter + x0;
+        for c in cols {
+            let w = self.grid.layout_widths.get(c).copied().unwrap_or(0.0);
+            if let Some(col) = self.grid.columns.get(c) {
+                self.header_cell(frame, c, col, (x, w), (gutter, w_total));
+            }
+            x += w;
+        }
+        frame.fill_rectangle(
+            Point::new(0.0, m.header_height - 1.0),
+            Size::new(w_total, 1.0),
+            t.border,
+        );
+    }
+
+    fn header_cell(
+        &self,
+        frame: &mut Frame,
+        index: usize,
+        col: &Column,
+        (x, w): (f32, f32),
+        (left, right): (f32, f32),
+    ) {
+        let tokens = *self.t();
+        let metrics = self.layout.metrics;
+        if self.grid.selected == Some(index) {
+            frame.fill_rectangle(
+                Point::new(x, 0.0),
+                Size::new(w, metrics.header_height),
+                tokens.accent_soft,
+            );
+            frame.fill_rectangle(
+                Point::new(x, metrics.header_height - 2.0),
+                Size::new(w, 2.0),
+                tokens.accent,
+            );
+        } else if self.state.hover == Some(Hit::Header(index)) {
+            frame.fill_rectangle(
+                Point::new(x, 0.0),
+                Size::new(w, metrics.header_height),
+                tokens.bg_hover,
+            );
+        }
+        frame.fill_rectangle(
+            Point::new(x + w - 1.0, 8.0),
+            Size::new(1.0, metrics.header_height - 16.0),
+            tokens.border,
+        );
+        let Some((x, w)) = visible_span(x, w, left, right) else {
+            return;
+        };
+        let kind_color = tokens.kind_color(col.kind);
+        frame.fill_text(Text {
+            content: Icon::for_kind(col.kind).codepoint().to_string(),
+            position: Point::new(x + metrics.cell_padding, 15.0),
+            color: kind_color,
+            size: 12.0.into(),
+            font: fonts::ICONS,
+            align_y: Vertical::Center,
+            ..Text::default()
+        });
+        let name_chars = max_chars(w - 2.0 * metrics.cell_padding - 18.0, 12.5 * 0.95);
+        frame.fill_text(Text {
+            content: ellipsize(&col.name, name_chars).into_owned(),
+            position: Point::new(x + metrics.cell_padding + 18.0, 15.0),
+            color: tokens.text,
+            size: 12.5.into(),
+            font: fonts::UI_SEMIBOLD,
+            align_y: Vertical::Center,
+            ..Text::default()
+        });
+        frame.fill_text(Text {
+            content: ellipsize(&col.dtype, max_chars(w - 2.0 * metrics.cell_padding, 10.5))
+                .into_owned(),
+            position: Point::new(x + metrics.cell_padding, 33.0),
+            color: with_alpha(kind_color, 0.75),
+            size: 10.5.into(),
+            font: fonts::MONO,
+            align_y: Vertical::Center,
+            ..Text::default()
+        });
+    }
+
+    fn corner(&self, frame: &mut Frame, gutter: f32, header: f32) {
+        let t = self.t();
+        frame.fill_rectangle(Point::ORIGIN, Size::new(gutter, header), t.bg_panel);
+        frame.fill_rectangle(
+            Point::new(0.0, header - 1.0),
+            Size::new(gutter, 1.0),
+            t.border,
+        );
+        frame.fill_rectangle(
+            Point::new(gutter - 1.0, 0.0),
+            Size::new(1.0, header),
+            t.border,
+        );
+        frame.fill_text(Text {
+            content: Icon::Table.codepoint().to_string(),
+            position: Point::new(gutter / 2.0, header / 2.0),
+            color: t.text_faint,
+            size: 13.0.into(),
+            font: fonts::ICONS,
+            align_x: TextAlign::Center,
+            align_y: Vertical::Center,
+            ..Text::default()
+        });
+    }
+
+    fn scrollbar(&self, frame: &mut Frame) {
+        let Some((top, height)) = self.layout.vertical_thumb(self.grid.view) else {
+            return;
+        };
+        let active =
+            self.state.dragging.is_some() || self.state.hover == Some(Hit::VerticalScrollbar);
+        let (width, alpha) = if active { (8.0, 0.75) } else { (5.0, 0.45) };
+        let thumb = Path::rounded_rectangle(
+            Point::new(self.size.width - width - 3.0, top + 2.0),
+            Size::new(width, height - 4.0),
+            (width / 2.0).into(),
+        );
+        frame.fill(&thumb, with_alpha(self.t().text_faint, alpha));
+    }
+}
+
+/// The part of `[x, x + w)` inside `[left, right)`, if wide enough to hold
+/// any text.
+fn visible_span(x: f32, w: f32, left: f32, right: f32) -> Option<(f32, f32)> {
+    let start = x.max(left);
+    let end = (x + w).min(right);
+    (end - start >= 24.0).then_some((start, end - start))
+}
+
+fn row_center(m: Metrics) -> f32 {
+    #[allow(clippy::cast_possible_truncation, reason = "row height is small")]
+    let rh = m.row_height as f32;
+    rh / 2.0
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped non-negative; widths are at most a few thousand pixels"
+)]
+fn max_chars(width: f32, font_size: f32) -> usize {
+    (width / (font_size * fonts::MONO_ADVANCE)).max(0.0) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spans_clamp_to_viewport() {
+        assert_eq!(
+            visible_span(0.0, 100.0, 50.0, 500.0),
+            Some((50.0, 50.0)),
+            "cut on the left"
+        );
+        assert_eq!(
+            visible_span(450.0, 100.0, 50.0, 500.0),
+            Some((450.0, 50.0)),
+            "cut on the right"
+        );
+        assert_eq!(
+            visible_span(100.0, 100.0, 50.0, 500.0),
+            Some((100.0, 100.0)),
+            "fully visible"
+        );
+        assert_eq!(
+            visible_span(490.0, 100.0, 50.0, 500.0),
+            None,
+            "too thin for text"
+        );
+        assert_eq!(max_chars(76.0, 12.5), 10, "monospace fit");
+        assert_eq!(max_chars(-5.0, 12.5), 0, "negative width");
+    }
+}
