@@ -188,8 +188,6 @@ impl FrameDecoder {
         }
         let total = HEADER_LEN + len as usize;
         if self.buf.len() < total {
-            // Reserve once so large Arrow frames do not trigger repeated reallocations.
-            self.buf.reserve(total - self.buf.len());
             return Ok(None);
         }
         let mut frame = self.buf.split_to(total);
@@ -328,6 +326,27 @@ mod tests {
             );
         }
         assert_eq!(dec.buffered(), 0, "decoder drained");
+    }
+
+    #[test]
+    fn limits_are_exact() {
+        assert_eq!(MAX_PAYLOAD_LEN, 1 << 28, "256 MiB");
+        // A header announcing exactly the maximum is valid: wait for the payload.
+        let mut dec = FrameDecoder::new();
+        dec.extend(&header(FrameKind::Message, MAX_PAYLOAD_LEN as usize).unwrap());
+        assert!(dec.next_frame().unwrap().is_none(), "max size accepted");
+        assert_eq!(dec.buffered(), HEADER_LEN, "header stays buffered");
+        // An Arrow frame with an empty IPC body is exactly 8 payload bytes.
+        let mut dec = FrameDecoder::new();
+        dec.extend(&encode_arrow(RequestId(5), b"").unwrap());
+        assert_eq!(
+            dec.next_frame().unwrap(),
+            Some(Frame::Arrow {
+                id: RequestId(5),
+                ipc: Bytes::new()
+            }),
+            "empty arrow body"
+        );
     }
 
     #[test]

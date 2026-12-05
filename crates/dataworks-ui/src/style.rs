@@ -10,6 +10,28 @@ use crate::theme::{Tokens, with_alpha};
 pub const RADIUS_SM: f32 = 5.0;
 /// Corner radius for cards and popovers.
 pub const RADIUS_MD: f32 = 8.0;
+/// Corner radius of islands (JetBrains Islands-style panels).
+pub const RADIUS_ISLAND: f32 = 10.0;
+/// Gap between islands and around the window edge.
+pub const ISLAND_GAP: f32 = 6.0;
+
+/// A rounded island floating on the window canvas.
+pub fn island(t: Tokens, bg: Color) -> impl Fn(&Theme) -> container::Style {
+    let light = matches!(t.appearance, crate::Appearance::Light);
+    move |_| container::Style {
+        background: Some(bg.into()),
+        border: Border {
+            color: if light {
+                t.border
+            } else {
+                with_alpha(t.border, 0.6)
+            },
+            width: 1.0,
+            radius: RADIUS_ISLAND.into(),
+        },
+        ..container::Style::default()
+    }
+}
 
 /// A flat surface with a background color.
 pub fn surface(bg: Color) -> impl Fn(&Theme) -> container::Style {
@@ -81,20 +103,24 @@ pub fn ghost(t: Tokens, active: bool) -> impl Fn(&Theme, button::Status) -> butt
     }
 }
 
-/// A tab in a tab strip.
+/// A tab in a tab strip: a rounded pill, filled when active.
 pub fn tab(t: Tokens, active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let bg = if active {
-            t.bg_base
+            Some(t.bg_raised)
         } else if matches!(status, button::Status::Hovered) {
-            t.bg_hover
+            Some(t.bg_hover)
         } else {
-            t.bg_panel
+            None
         };
         button::Style {
-            background: Some(bg.into()),
+            background: bg.map(Background::Color),
             text_color: if active { t.text } else { t.text_dim },
-            border: Border::default(),
+            border: Border {
+                color: if active { t.border } else { Color::TRANSPARENT },
+                width: 1.0,
+                radius: RADIUS_SM.into(),
+            },
             ..button::Style::default()
         }
     }
@@ -175,8 +201,8 @@ mod tests {
         );
         assert_eq!(
             tab(t, false)(&theme, button::Status::Active).background,
-            Some(t.bg_panel.into()),
-            "idle tab"
+            None,
+            "idle tab is flat"
         );
 
         let f = search_field(t);

@@ -424,6 +424,60 @@ mod tests {
         assert!(TextRange::new(3, 3).is_empty(), "equal bounds are empty");
     }
 
+    /// Peers may send `data` as `bin` (borrowed or owned) or as an int array.
+    #[test]
+    fn display_bytes_accept_every_encoding() {
+        #[derive(Serialize)]
+        struct AsArray<'a> {
+            r#type: &'a str,
+            id: u64,
+            mime: &'a str,
+            data: Vec<u8>,
+        }
+        let want = Message::Display {
+            id: RequestId(1),
+            mime: "x".into(),
+            data: vec![1, 2, 3],
+        };
+        let bin = rmp_serde::to_vec_named(&want).unwrap();
+        let borrowed: Message = rmp_serde::from_slice(&bin).unwrap();
+        assert_eq!(borrowed, want, "bin from a slice");
+        let owned: Message = rmp_serde::from_read(bin.as_slice()).unwrap();
+        assert_eq!(owned, want, "bin from a reader");
+        let array = AsArray {
+            r#type: "display",
+            id: 1,
+            mime: "x",
+            data: vec![1, 2, 3],
+        };
+        let decoded: Message =
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&array).unwrap()).unwrap();
+        assert_eq!(decoded, want, "int array");
+    }
+
+    #[test]
+    fn display_bytes_reject_other_types() {
+        #[derive(Serialize)]
+        struct Wrong<'a> {
+            r#type: &'a str,
+            id: u64,
+            mime: &'a str,
+            data: bool,
+        }
+        let bytes = rmp_serde::to_vec_named(&Wrong {
+            r#type: "display",
+            id: 1,
+            mime: "x",
+            data: true,
+        })
+        .unwrap();
+        let err = rmp_serde::from_slice::<Message>(&bytes).unwrap_err();
+        assert!(
+            err.to_string().contains("byte buffer"),
+            "descriptive error: {err}"
+        );
+    }
+
     #[test]
     fn request_id_is_extracted() {
         let id = RequestId(7);

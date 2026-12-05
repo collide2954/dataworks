@@ -28,19 +28,24 @@ type El<'a> = Element<'a, Message>;
 /// The root view.
 pub(crate) fn view(app: &App) -> El<'_> {
     let t = app.tokens;
-    let mut body = row![rail(app)];
+    // JetBrains Islands-style layout: rounded panels floating on the canvas.
+    let mut body = row![rail(app)].spacing(style::ISLAND_GAP);
     if app.sidebar {
-        body = body.push(sidebar(app));
+        body = body.push(island(t, t.bg_panel, sidebar(app)).width(SIDEBAR));
     }
-    let body = body.push(vline(t)).push(main_area(app));
+    body = body.push(island(t, t.bg_base, main_area(app)).width(Length::Fill));
+    if let Some(TabContent::Table(table)) = app.active_tab().map(|tab| &tab.content) {
+        body = body.push(island(t, t.bg_panel, inspector(t, table)).width(INSPECTOR));
+    }
     let content = column![
         title_bar(app),
-        hline(t),
-        body.height(Length::Fill),
-        hline(t),
+        container(body.height(Length::Fill)).padding(Padding {
+            right: style::ISLAND_GAP,
+            ..Padding::ZERO
+        }),
         status_bar(app)
     ];
-    let root: El<'_> = container(content).style(style::surface(t.bg_base)).into();
+    let root: El<'_> = container(content).style(style::surface(t.bg_canvas)).into();
     if app.chrome.native_buttons || app.maximized {
         root
     } else {
@@ -48,18 +53,17 @@ pub(crate) fn view(app: &App) -> El<'_> {
     }
 }
 
+fn island(t: Tokens, bg: iced::Color, content: El<'_>) -> container::Container<'_, Message> {
+    container(content)
+        .height(Length::Fill)
+        .clip(true)
+        .style(style::island(t, bg))
+}
+
 fn hline<'a>(t: Tokens) -> El<'a> {
     container(Space::new())
         .width(Length::Fill)
         .height(1)
-        .style(style::divider(t))
-        .into()
-}
-
-fn vline<'a>(t: Tokens) -> El<'a> {
-    container(Space::new())
-        .width(1)
-        .height(Length::Fill)
         .style(style::divider(t))
         .into()
 }
@@ -166,7 +170,7 @@ fn rail(app: &App) -> El<'_> {
     )
     .width(RAIL)
     .height(Length::Fill)
-    .style(style::panel(t))
+    .style(style::surface(t.bg_canvas))
     .into()
 }
 
@@ -188,11 +192,7 @@ fn sidebar(app: &App) -> El<'_> {
         .into_iter()
         .map(|n| tree_row(app, n, active, filtering));
     let tree = scrollable(column(rows).padding([0, 6]).spacing(1)).height(Length::Fill);
-    container(column![header, tree])
-        .width(SIDEBAR)
-        .height(Length::Fill)
-        .style(style::panel(t))
-        .into()
+    container(column![header, tree]).height(Length::Fill).into()
 }
 
 fn pixi_badge(app: &App) -> El<'_> {
@@ -284,17 +284,14 @@ fn main_area(app: &App) -> El<'_> {
         TabContent::Text(s) => text_preview(t, s),
         TabContent::Table(table) => table_view(app, table),
     };
-    column![tab_strip(app), hline(t), body]
-        .width(Length::Fill)
-        .into()
+    column![tab_strip(app), body].width(Length::Fill).into()
 }
 
 fn tab_strip(app: &App) -> El<'_> {
-    let t = app.tokens;
     let tabs = app.tabs.iter().map(|tab| tab_button(app, tab));
-    container(row(tabs).height(36))
+    container(row(tabs).spacing(4).height(34).align_y(Alignment::Center))
         .width(Length::Fill)
-        .style(style::panel(t))
+        .padding([2, 6])
         .into()
 }
 
@@ -306,11 +303,6 @@ fn tab_button<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
         .padding(3)
         .style(style::ghost(t, false))
         .on_press(Message::CloseTab(tab.id));
-    let accent: El<'_> = container(Space::new())
-        .width(Length::Fill)
-        .height(2)
-        .style(style::surface(if active { t.accent } else { t.bg_panel }))
-        .into();
     let inner = row![
         Icon::for_file(format)
             .view(13.0)
@@ -320,13 +312,9 @@ fn tab_button<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
     ]
     .spacing(8)
     .align_y(Alignment::Center)
-    .padding([0, 12]);
-    // Fixed width: Fill children (the accent line) would otherwise stretch the tab.
-    #[allow(clippy::cast_precision_loss, reason = "title lengths are small")]
-    let width = tab.title.chars().count() as f32 * 7.3 + 82.0;
-    button(column![accent, container(inner).center_y(Length::Fill)])
-        .width(width)
-        .height(36)
+    .padding([0, 10]);
+    button(container(inner).center_y(Length::Fill))
+        .height(28)
         .padding(0)
         .style(style::tab(t, active))
         .on_press(Message::SelectTab(tab.id))
@@ -346,9 +334,10 @@ fn table_view<'a>(app: &'a App, table: &'a Table) -> El<'a> {
     .selected(table.selected)
     .on_scroll(Message::Scrolled)
     .on_select(Message::SelectColumn)
+    .rounded_bottom(style::RADIUS_ISLAND, t.bg_canvas)
     .into_element();
     let main = column![toolbar(t, &table.dataset), hline(t), grid];
-    row![main.width(Length::Fill), vline(t), inspector(t, table)].into()
+    main.width(Length::Fill).into()
 }
 
 fn toolbar(t: Tokens, ds: &Dataset) -> El<'_> {
@@ -427,9 +416,7 @@ fn inspector<'a>(t: Tokens, table: &'a Table) -> El<'a> {
         (Some(c), Some(p)) => profile_view(t, p, &c.dtype),
     };
     container(scrollable(container(body).padding(16)))
-        .width(INSPECTOR)
         .height(Length::Fill)
-        .style(style::panel(t))
         .into()
 }
 
@@ -737,7 +724,7 @@ fn status_bar(app: &App) -> El<'_> {
     .height(26)
     .center_y(26)
     .width(Length::Fill)
-    .style(style::panel(t))
+    .style(style::surface(t.bg_canvas))
     .into()
 }
 

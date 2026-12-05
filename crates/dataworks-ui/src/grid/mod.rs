@@ -14,7 +14,7 @@ use iced::advanced::text::Alignment as TextAlign;
 use iced::alignment::Vertical;
 use iced::mouse::{self, Cursor, ScrollDelta};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Text};
-use iced::{Element, Length, Point, Rectangle, Renderer, Size, Theme};
+use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
 
 use crate::fonts;
 use crate::icon::Icon;
@@ -33,6 +33,8 @@ pub struct DataGrid<'a, Message> {
     selected: Option<usize>,
     tokens: Tokens,
     metrics: Metrics,
+    /// Rounded bottom corners `(radius, outside color)`, matching an island.
+    corners: Option<(f32, Color)>,
     on_scroll: Option<Box<dyn Fn(View) -> Message + 'a>>,
     on_select: Option<Box<dyn Fn(usize) -> Message + 'a>>,
 }
@@ -57,6 +59,7 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
             selected: None,
             tokens,
             metrics: Metrics::default(),
+            corners: None,
             on_scroll: None,
             on_select: None,
         }
@@ -73,6 +76,14 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
     #[must_use]
     pub const fn selected(mut self, column: Option<usize>) -> Self {
         self.selected = column;
+        self
+    }
+
+    /// Rounds the bottom corners with `radius`, painting `outside` beyond them,
+    /// so the grid sits flush inside a rounded island.
+    #[must_use]
+    pub const fn rounded_bottom(mut self, radius: f32, outside: Color) -> Self {
+        self.corners = Some((radius, outside));
         self
     }
 
@@ -280,6 +291,7 @@ impl<Message> Painter<'_, '_, Message> {
         );
         self.corner(frame, gutter, header);
         self.scrollbar(frame);
+        self.round_corners(frame);
     }
 
     fn body(&self, frame: &mut Frame, gutter: f32, header: f32) {
@@ -548,6 +560,25 @@ impl<Message> Painter<'_, '_, Message> {
             align_y: Vertical::Center,
             ..Text::default()
         });
+    }
+
+    fn round_corners(&self, frame: &mut Frame) {
+        let Some((r, outside)) = self.grid.corners else {
+            return;
+        };
+        let (w, h) = (self.size.width, self.size.height);
+        for (corner, start, end) in [
+            (Point::new(0.0, h), Point::new(0.0, h - r), Point::new(r, h)),
+            (Point::new(w, h), Point::new(w - r, h), Point::new(w, h - r)),
+        ] {
+            let mask = Path::new(|p| {
+                p.move_to(corner);
+                p.line_to(start);
+                p.arc_to(corner, end, r);
+                p.close();
+            });
+            frame.fill(&mask, outside);
+        }
     }
 
     fn scrollbar(&self, frame: &mut Frame) {

@@ -31,9 +31,11 @@ impl Appearance {
 pub struct Tokens {
     /// Which appearance these tokens describe.
     pub appearance: Appearance,
-    /// Deepest background: the window and data grid.
+    /// The window canvas behind the islands (title bar, rail, status bar).
+    pub bg_canvas: Color,
+    /// The main island: editor and data grid.
     pub bg_base: Color,
-    /// Side panels and title bar.
+    /// Tool-window islands (explorer, inspector) and grid headers.
     pub bg_panel: Color,
     /// Raised surfaces: cards, popovers, active tabs.
     pub bg_raised: Color,
@@ -86,12 +88,13 @@ impl Tokens {
     /// The dark palette.
     pub const DARK: Self = Self {
         appearance: Appearance::Dark,
-        bg_base: rgb(0x0D_10_15),
-        bg_panel: rgb(0x12_16_1D),
-        bg_raised: rgb(0x1A_1F_29),
-        bg_hover: rgb(0x22_28_34),
-        bg_stripe: rgb(0x10_14_1A),
-        border: rgb(0x23_29_35),
+        bg_canvas: rgb(0x08_0A_0E),
+        bg_base: rgb(0x12_15_1B),
+        bg_panel: rgb(0x16_1A_21),
+        bg_raised: rgb(0x1E_23_2C),
+        bg_hover: rgb(0x25_2B_36),
+        bg_stripe: rgb(0x15_18_1F),
+        border: rgb(0x26_2C_37),
         text: rgb(0xE6_E9_EF),
         text_dim: rgb(0x9A_A3_B2),
         text_faint: rgb(0x5F_68_79),
@@ -105,6 +108,7 @@ impl Tokens {
     /// The light palette.
     pub const LIGHT: Self = Self {
         appearance: Appearance::Light,
+        bg_canvas: rgb(0xE6_E9_EE),
         bg_base: rgb(0xFF_FF_FF),
         bg_panel: rgb(0xF6_F7_F9),
         bg_raised: rgb(0xFF_FF_FF),
@@ -237,7 +241,7 @@ mod tests {
     #[test]
     fn text_meets_wcag_contrast() {
         for t in [Tokens::DARK, Tokens::LIGHT] {
-            for bg in [t.bg_base, t.bg_panel, t.bg_raised] {
+            for bg in [t.bg_canvas, t.bg_base, t.bg_panel, t.bg_raised] {
                 assert!(
                     contrast(t.text, bg) >= 7.0,
                     "AAA body text on {:?}",

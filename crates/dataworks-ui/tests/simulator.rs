@@ -5,6 +5,11 @@
 //! (pixel output is deterministic there with the tiny-skia renderer); delete a
 //! golden and re-run to regenerate it after an intentional visual change.
 #![allow(missing_docs, reason = "integration test crate")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::tests_outside_test_module,
+    reason = "integration test crate: every item is a test or fixture"
+)]
 
 use std::path::PathBuf;
 
@@ -84,7 +89,7 @@ impl GridFixture {
     }
 }
 
-fn sim<'a>(size: Size, e: Element<'a, Msg>) -> Simulator<'a, Msg> {
+fn sim(size: Size, e: Element<'_, Msg>) -> Simulator<'_, Msg> {
     Simulator::with_size(settings(), size, e)
 }
 
@@ -213,9 +218,8 @@ fn title_bars_render_for_every_platform() {
             // Pressing empty title bar space starts a drag.
             ui.point_at(Point::new(400.0, 20.0));
             ui.simulate(iced_test::simulator::click());
-            let msgs: Vec<Msg> = ui.into_messages().collect();
             assert!(
-                msgs.contains(&Msg::Bar(Action::Drag)),
+                ui.into_messages().any(|m| m == Msg::Bar(Action::Drag)),
                 "{platform}: drag on empty space"
             );
         }

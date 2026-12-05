@@ -5,4 +5,10 @@ test_tool = "nextest"
 timeout_multiplier = 3.0
 exclude_globs = ["xtask/**", "**/examples/**", "**/benches/**"]
 # Rendering code is verified by golden snapshots rather than mutation.
-exclude_re = ["impl .*Program.* for .*::draw", "Painter::"]
+exclude_re = [
+  "impl .*Program.* for .*::draw",
+  "Painter::",
+  # Host-dependent I/O (reads the desktop's settings); covered by `resolve` tests.
+  "detect_linux",
+  "query_gsettings",
+]

@@ -258,6 +258,11 @@ mod tests {
                 os == Platform::MacOs,
                 "native buttons only on macOS"
             );
+            assert_eq!(
+                chrome.buttons.is_empty(),
+                os == Platform::MacOs,
+                "self-drawn buttons everywhere but macOS"
+            );
         }
         assert_eq!(
             Chrome::detect().os,
