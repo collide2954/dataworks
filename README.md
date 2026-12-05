@@ -32,7 +32,8 @@
   runs in-process, and results open as tabs in the bottom island with the same grid
   and inspector, however many rows they hold. Completion knows your tables,
   columns and aliases. Every grid has a WHERE / ORDER BY bar, as in DataGrip,
-  and header arrows sort a column. DuckDB database files in the project are
+  and header arrows sort a column. A small grouped result (a text column and a
+  number, up to 50 rows) can switch to a bar chart with one click. DuckDB database files in the project are
   attached too (`warehouse.duckdb` → `warehouse.<table>`), and everything
   refreshes when files change on disk.
 - **Yours to tune.** Settings (Ctrl+Alt+S, ⌘, on macOS) preview changes live and

@@ -599,7 +599,12 @@ mod tests {
         let console = a.active.unwrap();
         let _task = a.update(Message::Command(Command::Tool(Tool::Results)));
         render(&a); // console, empty results
-        for sql in ["SELECT * FROM t", "CREATE TABLE z AS SELECT 1", "SELECT ("] {
+        for sql in [
+            "SELECT 'cash' AS payment, 3 AS trips UNION ALL SELECT 'card', -2",
+            "SELECT * FROM t",
+            "CREATE TABLE z AS SELECT 1",
+            "SELECT (",
+        ] {
             let _task = a.update(Message::Sql(SqlEvent::Run(console)));
             let id = a.active_result.unwrap();
             render(&a); // running
@@ -608,6 +613,8 @@ mod tests {
                 .map_or_else(|| Err("no engine".to_owned()), |e| execute(&e, sql));
             let _task = a.update(Message::Sql(SqlEvent::Done(id, engine_result)));
             render(&a); // rows, done, or error
+            let _task = a.update(Message::ToggleChart(id));
+            render(&a); // a chart, when the result can be one
         }
         assert!(
             a.results

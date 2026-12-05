@@ -699,8 +699,31 @@ fn results(app: &App) -> El<'_> {
             Message::CloseResult(r.id),
         )
     });
-    let strip = row(tabs).spacing(4).align_y(Alignment::Center);
+    let mut strip = row(tabs).spacing(4).align_y(Alignment::Center);
+    if let TabContent::Table(table) = &active.content
+        && crate::app::bars(table).is_some()
+    {
+        let color = if table.chart { t.accent } else { t.text_dim };
+        strip = strip.push(Space::new().width(Length::Fill)).push(tip(
+            t,
+            button(Icon::ChartColumn.view(14.0).color(color))
+                .padding(4)
+                .style(style::ghost(t, table.chart))
+                .on_press(Message::ToggleChart(active.id)),
+            if table.chart {
+                "Show Table"
+            } else {
+                "Show Chart"
+            },
+            None,
+            Position::Left,
+        ));
+    }
     let body: El<'_> = match &active.content {
+        TabContent::Table(table) if table.chart => match crate::app::bars(table) {
+            Some(b) => chart_view(t, b),
+            None => editor::grid(app, active.id, table),
+        },
         TabContent::Table(table) => column![
             editor::filter_bar(t, active.id, table),
             hline(t),
@@ -726,6 +749,73 @@ fn results(app: &App) -> El<'_> {
         }),
         hline(t),
         body,
+    ]
+    .into()
+}
+
+/// Width of the label column of a bar chart.
+const BAR_LABEL: f32 = 160.0;
+
+/// A result as horizontal bars: label, bar (negative values in red),
+/// value.
+fn chart_view<'a>(t: Tokens, b: crate::app::Bars) -> El<'a> {
+    let scale = b
+        .rows
+        .iter()
+        .map(|(_, v, _)| v.abs())
+        .fold(0.0_f64, f64::max)
+        .max(f64::MIN_POSITIVE);
+    let rows = b.rows.into_iter().map(move |(name, v, shown)| {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "0..=1000"
+        )]
+        let filled = ((v.abs() / scale) * 1000.0).round() as u16;
+        let color = if v < 0.0 { t.danger } else { t.accent };
+        let bar = container(Space::new())
+            .width(Length::FillPortion(filled.max(1)))
+            .height(14)
+            .style(move |_: &Theme| container::Style {
+                background: Some(color.into()),
+                border: Border {
+                    radius: 3.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            });
+        row![
+            container(label(name, TextSize::Body, t.text))
+                .width(BAR_LABEL)
+                .clip(true),
+            {
+                // A zero portion would collapse the row: only pad short bars.
+                let rest = 1000_u16.saturating_sub(filled);
+                let mut track = row![bar].width(Length::Fill);
+                if rest > 0 {
+                    track = track.push(Space::new().width(Length::FillPortion(rest)));
+                }
+                track
+            },
+            container(label(shown, TextSize::Body, t.text_dim).font(fonts::MONO))
+                .width(90)
+                .align_right(90),
+        ]
+        .spacing(GAP)
+        .align_y(Alignment::Center)
+        .height(24)
+        .into()
+    });
+    let title = format!("{} by {}", b.value_column, b.label_column);
+    column![
+        container(label(title, TextSize::Small, t.text_faint)).padding([6.0, INSET]),
+        scrollable(column(rows).padding(Padding {
+            left: INSET,
+            right: INSET,
+            top: 0.0,
+            bottom: 10.0,
+        }))
+        .height(Length::Fill),
     ]
     .into()
 }

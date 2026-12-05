@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Application state and update logic (the Elm architecture).
 
+mod chart;
 mod document;
 mod env;
 mod filter;
@@ -41,6 +42,7 @@ use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
 use dataworks_sql::names::is_database;
 
+pub(crate) use chart::{Bars, bars};
 pub(crate) use document::{Document, Language, editor_id};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use filter::{FilterEvent, FilterField};
@@ -91,6 +93,8 @@ pub(crate) struct Table {
     pub grow: Tween,
     /// The WHERE / ORDER BY bar.
     pub filter: filter::Filter,
+    /// Shown as a bar chart instead of a grid (small results only).
+    pub chart: bool,
     pending_page: Option<u64>,
     viewport: Size,
 }
@@ -101,6 +105,7 @@ impl Table {
         let widths = grid::auto_widths(dataset.columns(), &page, Metrics::default());
         Self {
             filter: filter::Filter::over(&dataset),
+            chart: false,
             dataset,
             widths,
             page,
@@ -244,6 +249,8 @@ pub(crate) enum Message {
     Run(RunEvent),
     GoTo(GoToEvent),
     Find(FindEvent),
+    /// Switch a result between its grid and its chart.
+    ToggleChart(TabId),
 }
 
 /// The whole application state.
@@ -921,6 +928,7 @@ impl App {
             Message::Run(event) => self.run_event(event),
             Message::GoTo(event) => self.go_to_event(event),
             Message::Find(event) => self.find_event(event),
+            Message::ToggleChart(id) => self.toggle_chart(id),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)

@@ -55,6 +55,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [ ] AI assistant plugin (opt-in, not installed by default): drives the whole IDE through the same commands a person uses, live and visible (cursor, typing, opened tabs, queries run), with a step log and stop button
 
 ## M4: Visualization and polish
+- [x] Quick bar chart for small grouped results (one click in the Results window)
 - [ ] Native GPU charts (scatter/line/bar with LTTB downsampling) from any table
 - [ ] Editor phase 2: multi-cursor, folding, minimap
 - [ ] Distribution: MSI, DMG, AppImage/.deb, Flatpak, Homebrew, winget (cargo-dist)
