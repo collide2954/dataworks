@@ -100,19 +100,19 @@ fn turns_keys_into_actions() {
         key(
             Key::Character("c".into()),
             Code::KeyC,
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             None,
         ),
         key(
             Key::Character("x".into()),
             Code::KeyX,
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             None,
         ),
         key(
             Key::Character("v".into()),
             Code::KeyV,
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             None,
         ),
     ]);

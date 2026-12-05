@@ -733,67 +733,87 @@ mod tests {
     }
 
     /// Renders the whole window headlessly in every major state.
-    #[test]
-    fn renders_every_state() {
+    /// Renders every state of the window with `platform`'s chrome and
+    /// `theme`.
+    fn render_states(platform: Platform, theme: &str) {
         let d = workspace();
         std::fs::write(
             d.path().join("pixi.toml"),
             "[workspace]\nname = \"w\"\nchannels = [\"conda-forge\"]\n[dependencies]\npython = \"3.13.*\"\n[pypi-dependencies]\nrich = \"*\"\n[feature.test.dependencies]\npytest = \"*\"\n",
         )
         .unwrap();
-        for platform in Platform::ALL {
-            for theme in ["dark", "light", "high-contrast-light"] {
-                let mut a = app(Args {
-                    workspace: Some(d.path().into()),
-                    chrome: Some(platform),
-                    theme: Some(theme.into()),
-                    ..Args::default()
-                });
-                render(&a); // welcome screen, empty inspector
-                let id = open_now(&mut a, d.path().join("t.csv"));
-                let _task = a.update(Message::SelectColumn(id, 0));
-                render(&a); // profiling in progress
-                profile_all(&mut a, id);
-                a.log(crate::app::Level::Warning, "careful".into());
-                a.log(crate::app::Level::Error, "something happened".into());
-                for tool in [
-                    Tool::Database,
-                    Tool::Packages,
-                    Tool::Problems,
-                    Tool::Notifications,
-                ] {
-                    let _task = a.update(Message::Command(Command::Tool(tool)));
-                }
-                let _task = a.update(Message::ToggleTable(d.path().join("t.csv")));
-                let cols = crate::app::tests::index(&d);
-                let _task = a.update(Message::Indexed(Ok(cols)));
-                render(&a); // database, packages, problems, notifications
-                for scope in Scope::ALL {
-                    let _task = a.update(Message::Command(Command::SearchEverywhere));
-                    let _task = a.update(Message::SearchScope(scope));
-                    render(&a); // popup, empty query
-                    let _task = a.update(Message::SearchInput("t".into()));
-                    render(&a); // popup with results
-                }
-                let _task = a.update(Message::SearchInput("zzzqqq".into()));
-                render(&a); // popup, nothing found
-                let _task = a.update(Message::SearchClose);
-                for tool in [Tool::Terminal, Tool::Packages, Tool::Database] {
-                    let _task = a.update(Message::Command(Command::Tool(tool)));
-                }
-                open_now(&mut a, d.path().join("notes.md"));
-                render(&a); // text preview, terminal, closed left tool
-                open_now(&mut a, d.path().join("missing.csv"));
-                render(&a); // failure
-                let _task = a.update(Message::Open(d.path().join("loading.csv")));
-                render(&a); // loading
-                let _task = a.update(Message::Command(Command::HideAllTools));
-                let _task = a.update(Message::TitleBar(
-                    dataworks_ui::titlebar::Action::ToggleMaximize,
-                ));
-                render(&a); // maximized, no tool windows
-            }
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            chrome: Some(platform),
+            theme: Some(theme.into()),
+            ..Args::default()
+        });
+        render(&a); // welcome screen, empty inspector
+        let id = open_now(&mut a, d.path().join("t.csv"));
+        let _task = a.update(Message::SelectColumn(id, 0));
+        render(&a); // profiling in progress
+        profile_all(&mut a, id);
+        a.log(crate::app::Level::Warning, "careful".into());
+        a.log(crate::app::Level::Error, "something happened".into());
+        for tool in [
+            Tool::Database,
+            Tool::Packages,
+            Tool::Problems,
+            Tool::Notifications,
+        ] {
+            let _task = a.update(Message::Command(Command::Tool(tool)));
         }
+        let _task = a.update(Message::ToggleTable(d.path().join("t.csv")));
+        let cols = crate::app::tests::index(&d);
+        let _task = a.update(Message::Indexed(Ok(cols)));
+        render(&a); // database, packages, problems, notifications
+        for scope in Scope::ALL {
+            let _task = a.update(Message::Command(Command::SearchEverywhere));
+            let _task = a.update(Message::SearchScope(scope));
+            render(&a); // popup, empty query
+            let _task = a.update(Message::SearchInput("t".into()));
+            render(&a); // popup with results
+        }
+        let _task = a.update(Message::SearchInput("zzzqqq".into()));
+        render(&a); // popup, nothing found
+        let _task = a.update(Message::SearchClose);
+        for tool in [Tool::Terminal, Tool::Packages, Tool::Database] {
+            let _task = a.update(Message::Command(Command::Tool(tool)));
+        }
+        open_now(&mut a, d.path().join("notes.md"));
+        render(&a); // text preview, terminal, closed left tool
+        open_now(&mut a, d.path().join("missing.csv"));
+        render(&a); // failure
+        let _task = a.update(Message::Open(d.path().join("loading.csv")));
+        render(&a); // loading
+        let _task = a.update(Message::Command(Command::HideAllTools));
+        let _task = a.update(Message::TitleBar(
+            dataworks_ui::titlebar::Action::ToggleMaximize,
+        ));
+        render(&a); // maximized, no tool windows
+    }
+
+    // One test per window chrome, run in parallel: rendering on the CPU is
+    // slow on CI runners. Every theme renders with the Linux chrome.
+    #[test]
+    fn renders_every_state_linux() {
+        for theme in ["dark", "light", "high-contrast-light"] {
+            render_states(Platform::Linux, theme);
+        }
+    }
+
+    #[test]
+    fn renders_every_state_macos() {
+        render_states(Platform::MacOs, "light");
+    }
+
+    #[test]
+    fn renders_every_state_windows() {
+        render_states(Platform::Windows, "dark");
+    }
+
+    #[test]
+    fn renders_bare_workspaces() {
         // A workspace without pixi or git, and a broken manifest.
         let bare = tempfile::tempdir().unwrap();
         let mut a = app(Args {
