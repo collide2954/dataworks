@@ -81,6 +81,16 @@ impl Document {
         });
     }
 
+    /// Selects bytes `start..end` of line `line` (0-based), the cursor at
+    /// the end.
+    pub(crate) fn select(&mut self, line: usize, start: usize, end: usize) {
+        let at = |column| text_editor::Position { line, column };
+        self.editor.move_to(text_editor::Cursor {
+            position: at(end),
+            selection: Some(at(start)),
+        });
+    }
+
     /// Selects line `line` (1-based, clamped to the text), moving the
     /// cursor to its start.
     pub(crate) fn select_line(&mut self, line: usize) {
@@ -140,7 +150,11 @@ impl App {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id)
             && let TabContent::Document(doc) = &mut tab.content
         {
+            let edits = action.is_edit();
             doc.perform(action);
+            if edits {
+                self.refresh_matches();
+            }
         }
         Task::none()
     }

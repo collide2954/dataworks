@@ -20,6 +20,9 @@ pub(crate) enum Command {
     GoToFile,
     GoToColumn,
     GoToLine,
+    Find,
+    FindNext,
+    FindPrevious,
     FindAction,
     NewConsole,
     Tool(Tool),
@@ -37,11 +40,14 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 26] = [
+    pub(crate) const ALL: [Self; 29] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
         Self::GoToLine,
+        Self::Find,
+        Self::FindNext,
+        Self::FindPrevious,
         Self::FindAction,
         Self::NewConsole,
         Self::Tool(Tool::Project),
@@ -73,6 +79,9 @@ impl Command {
             Self::GoToFile => "Go to File…",
             Self::GoToColumn => "Go to Column…",
             Self::GoToLine => "Go to Line:Column…",
+            Self::Find => "Find…",
+            Self::FindNext => "Find Next",
+            Self::FindPrevious => "Find Previous",
             Self::FindAction => "Find Action…",
             Self::NewConsole => "New SQL Console",
             Self::Tool(tool) => match tool {
@@ -291,6 +300,9 @@ impl Keymap {
                 (c(Char('o')).shift().logo(), Command::GoToFile),
                 (c(Char('o')).alt().logo(), Command::GoToColumn),
                 (c(Char('l')).logo(), Command::GoToLine),
+                (c(Char('f')).logo(), Command::Find),
+                (c(Char('g')).logo(), Command::FindNext),
+                (c(Char('g')).shift().logo(), Command::FindPrevious),
                 (c(Char('a')).shift().logo(), Command::FindAction),
                 (c(Char('1')).logo(), Command::Tool(Tool::Project)),
                 (c(Char('4')).logo(), Command::Tool(Tool::Console)),
@@ -314,6 +326,9 @@ impl Keymap {
                 (c(Char('n')).ctrl().shift(), Command::GoToFile),
                 (c(Char('n')).ctrl().alt().shift(), Command::GoToColumn),
                 (c(Char('g')).ctrl(), Command::GoToLine),
+                (c(Char('f')).ctrl(), Command::Find),
+                (c(F(3)), Command::FindNext),
+                (c(F(3)).shift(), Command::FindPrevious),
                 (c(Char('a')).ctrl().shift(), Command::FindAction),
                 (c(Char('1')).alt(), Command::Tool(Tool::Project)),
                 (c(Char('4')).alt(), Command::Tool(Tool::Console)),

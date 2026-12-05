@@ -117,7 +117,8 @@ window), `--settings`, `--config DIR`, `--screenshot out.png`.
 
 Shortcuts follow the JetBrains default keymap: Double Shift (Search Everywhere),
 Ctrl+Shift+A / ⇧⌘A (Find Action), Ctrl+Shift+N / ⇧⌘O (Go to File),
-Ctrl+G / ⌘L (Go to Line:Column), Shift+F10 / ⌃R (Run), Ctrl+S / ⌘S (Save All),
+Ctrl+F / ⌘F (Find), F3 / ⌘G (Find Next), Ctrl+G / ⌘L (Go to Line:Column),
+Shift+F10 / ⌃R (Run), Ctrl+F2 / ⌘F2 (Stop), Ctrl+S / ⌘S (Save All),
 Alt+1 / ⌘1 (Project), Alt+4 / ⌘4 (Console), Alt+7 / ⌘7 (Column Inspector),
 Ctrl+Shift+F12 / ⇧⌘F12 (Hide All Tool Windows).
 

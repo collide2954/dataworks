@@ -4,6 +4,7 @@
 mod document;
 mod env;
 mod filter;
+mod find;
 mod goto;
 mod run;
 mod settings;
@@ -43,6 +44,7 @@ use dataworks_sql::names::is_database;
 pub(crate) use document::{Document, Language, editor_id};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use filter::{FilterEvent, FilterField};
+pub(crate) use find::{FIND_INPUT, Find, FindEvent};
 pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
 pub(crate) use run::{Run, RunEvent, RunStatus};
 pub(crate) use settings::{
@@ -241,6 +243,7 @@ pub(crate) enum Message {
     /// Running a Python file.
     Run(RunEvent),
     GoTo(GoToEvent),
+    Find(FindEvent),
 }
 
 /// The whole application state.
@@ -287,6 +290,8 @@ pub(crate) struct App {
     pub dialog: Option<SettingsDialog>,
     /// The Go to Line box's input, while it is open.
     pub go_to: Option<String>,
+    /// The find bar, while it is open.
+    pub find: Option<Find>,
     /// The settings in effect (the dialog previews its own draft).
     pub settings: Settings,
     /// Built-in and user color themes.
@@ -365,6 +370,7 @@ impl App {
             recent: Recent::default(),
             dialog: None,
             go_to: None,
+            find: None,
             settings: Settings::default(),
             themes: Vec::new(),
             config: args.config,
@@ -914,6 +920,7 @@ impl App {
             Message::Edit(id, action) => self.edit(id, action),
             Message::Run(event) => self.run_event(event),
             Message::GoTo(event) => self.go_to_event(event),
+            Message::Find(event) => self.find_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)
@@ -1023,6 +1030,13 @@ impl App {
         if chord.key == KeyCode::Escape && self.go_to.is_some() {
             return self.go_to_event(GoToEvent::Close);
         }
+        if self.find.is_some() {
+            match chord.key {
+                KeyCode::Escape => return self.find_event(FindEvent::Close),
+                KeyCode::Enter if chord.shift => return self.find_event(FindEvent::Previous),
+                _ => {}
+            }
+        }
         if self.dialog.is_some() {
             return match chord.key {
                 KeyCode::Escape => self.settings_event(SettingsEvent::Cancel),
@@ -1120,6 +1134,9 @@ impl App {
             Command::Run => self.run_event(RunEvent::Start),
             Command::Stop => self.run_event(RunEvent::Stop),
             Command::GoToLine => self.go_to_event(GoToEvent::Open),
+            Command::Find => self.find_event(FindEvent::Open),
+            Command::FindNext => self.find_event(FindEvent::Next),
+            Command::FindPrevious => self.find_event(FindEvent::Previous),
         }
     }
 
@@ -1989,7 +2006,7 @@ packages:
         let _task = a.update(Message::Captured(shot));
     }
 
-    fn press(key: Key, physical: Physical, modifiers: Modifiers) -> Message {
+    pub(crate) fn press(key: Key, physical: Physical, modifiers: Modifiers) -> Message {
         Message::Key(KeyPress {
             key,
             physical,

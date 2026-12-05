@@ -464,7 +464,7 @@ mod tests {
     /// Renders file tabs and the Run tool window in every state.
     #[test]
     fn renders_documents_and_runs() {
-        use crate::app::{Run, RunEvent, RunLine, RunStatus, RunTarget};
+        use crate::app::{FindEvent, Run, RunEvent, RunLine, RunStatus, RunTarget};
         let (d, mut a) = pixi_workspace();
         for name in ["a.py", "q.sql", "n.txt"] {
             open_now(&mut a, d.path().join(name));
@@ -473,6 +473,16 @@ mod tests {
         let _task = a.update(Message::GoTo(crate::app::GoToEvent::Open));
         render(&a); // Go to Line
         let _task = a.update(Message::GoTo(crate::app::GoToEvent::Close));
+        let _task = a.update(Message::Find(FindEvent::Open));
+        render(&a); // find bar, empty
+        for query in ["plain", "zzz"] {
+            let _task = a.update(Message::Find(FindEvent::Input(query.into())));
+            render(&a); // results, none
+        }
+        let _task = a.update(Message::Find(FindEvent::Input("plain".into())));
+        let _task = a.update(Message::Find(FindEvent::Next));
+        render(&a); // 1/1
+        let _task = a.update(Message::Find(FindEvent::Close));
         let _task = a.update(Message::Command(Command::Tool(Tool::Run)));
         render(&a); // nothing run yet
         let mut run = Run {

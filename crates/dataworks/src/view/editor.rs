@@ -14,8 +14,8 @@ use iced::{Alignment, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, empty_state, hline, label, thousands, tip};
 use crate::app::{
-    App, Completing, Console, Document, FilterEvent, FilterField, Language, Message, SqlEvent,
-    Suggestions, Tab, TabContent, TabId, Table, console_editor_id,
+    App, Completing, Console, Document, FIND_INPUT, FilterEvent, FilterField, Find, FindEvent,
+    Language, Message, SqlEvent, Suggestions, Tab, TabContent, TabId, Table, console_editor_id,
 };
 use crate::keymap::Command;
 use crate::python_editor::Python as PythonHighlighter;
@@ -45,7 +45,15 @@ pub(super) fn editor(app: &App) -> El<'_> {
         TabContent::Loading => empty_state(t, "Loading…"),
         TabContent::Failed(e) => empty_state(t, format!("Cannot open file: {e}")),
         TabContent::Done(msg) => empty_state(t, msg.as_str()),
-        TabContent::Document(doc) => document_view(app, tab.id, doc),
+        TabContent::Document(doc) => match &app.find {
+            Some(find) => column![
+                find_bar(app, find),
+                hline(t),
+                document_view(app, tab.id, doc)
+            ]
+            .into(),
+            None => document_view(app, tab.id, doc),
+        },
         TabContent::Table(table) => column![
             filter_bar(t, tab.id, table),
             hline(t),
@@ -366,6 +374,72 @@ pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
         None => bar.into(),
     }
 }
+
+/// Find in file: the query, the match count, previous, next and close.
+fn find_bar<'a>(app: &'a App, find: &'a Find) -> El<'a> {
+    let t = app.tokens;
+    let count = match (find.matches.len(), find.current) {
+        _ if find.query.is_empty() => String::new(),
+        (0, _) => "0 results".to_owned(),
+        (n, Some(i)) => format!("{}/{n}", i + 1),
+        (n, None) => format!("{n} results"),
+    };
+    let missing = find.matches.is_empty() && !find.query.is_empty();
+    let shortcut = |c| app.keymap.shortcut(c);
+    let action = |icon: Icon, message: Message, title: &'static str, key: Option<String>| {
+        tip(
+            t,
+            button(icon.view(13.0).color(t.text_dim))
+                .padding(4)
+                .style(style::ghost(t, false))
+                .on_press(message),
+            title,
+            key,
+            Position::Bottom,
+        )
+    };
+    row![
+        Icon::Search.view(13.0).color(t.text_faint),
+        text_input("Find", &find.query)
+            .id(FIND_INPUT)
+            .on_input(|s| Message::Find(FindEvent::Input(s)))
+            .on_submit(Message::Find(FindEvent::Next))
+            .font(fonts::MONO)
+            .size(fonts::BODY)
+            .padding([4.0, 0.0])
+            .width(Length::FillPortion(3))
+            .style(move |_: &Theme, _| text_input::Style {
+                background: Color::TRANSPARENT.into(),
+                border: iced::Border::default(),
+                icon: t.text_faint,
+                placeholder: t.text_faint,
+                value: if missing { t.danger } else { t.text },
+                selection: t.accent_soft,
+            }),
+        container(label(count, TextSize::Small, t.text_dim)).width(Length::FillPortion(1)),
+        action(
+            Icon::ArrowUp,
+            Message::Find(FindEvent::Previous),
+            "Previous Occurrence",
+            shortcut(Command::FindPrevious),
+        ),
+        action(
+            Icon::ArrowDown,
+            Message::Find(FindEvent::Next),
+            "Next Occurrence",
+            shortcut(Command::FindNext),
+        ),
+        action(Icon::Close, Message::Find(FindEvent::Close), "Close", None),
+    ]
+    .spacing(GAP_FIND)
+    .align_y(Alignment::Center)
+    .padding([0.0, INSET - 4.0])
+    .height(32)
+    .into()
+}
+
+/// Spacing in the find bar.
+const GAP_FIND: f32 = 6.0;
 
 /// An open text file, highlighted by language.
 fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {

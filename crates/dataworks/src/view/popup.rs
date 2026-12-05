@@ -306,10 +306,12 @@ fn result_row<'a>(app: &'a App, t: Tokens, hit: &Hit, index: usize, selected: bo
 /// The icon shown next to an action.
 fn command_icon(c: Command, app: &App) -> Icon {
     match c {
-        Command::SearchEverywhere => Icon::Search,
+        Command::SearchEverywhere | Command::Find => Icon::Search,
         Command::GoToFile => Icon::File,
         Command::GoToColumn => Icon::Table,
         Command::GoToLine => Icon::Hash,
+        Command::FindNext => Icon::ArrowDown,
+        Command::FindPrevious => Icon::ArrowUp,
         Command::FindAction => Icon::Command,
         Command::NewConsole => Icon::Database,
         Command::Tool(tool) => tool.icon(),
