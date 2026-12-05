@@ -311,6 +311,32 @@ impl Dataset {
         Ok(())
     }
 
+    /// Writes every row to `path`: CSV (with a header row) or Parquet,
+    /// by its extension.
+    ///
+    /// # Errors
+    ///
+    /// Fails for any other extension, or if the rows cannot be read or the
+    /// file cannot be written.
+    pub fn export(&self, path: &Path) -> crate::Result<()> {
+        match Format::from_path(path) {
+            Some(Format::Parquet) => self.write_parquet(path),
+            Some(Format::Csv) => {
+                let mut df = match &self.source {
+                    Source::Eager(df) => df.clone(),
+                    Source::Lazy(lf) => lf.clone().collect()?,
+                };
+                let file = File::create(path).map_err(|source| DataError::Io {
+                    path: path.into(),
+                    source,
+                })?;
+                CsvWriter::new(file).include_header(true).finish(&mut df)?;
+                Ok(())
+            }
+            _ => Err(DataError::Unsupported(path.into())),
+        }
+    }
+
     /// Computes summary statistics for one column.
     ///
     /// # Errors
@@ -442,6 +468,32 @@ mod tests {
         assert!(
             back.write_parquet(&dir.path().join("missing/x.parquet"))
                 .is_err(),
+            "unwritable path"
+        );
+    }
+
+    #[test]
+    fn exports_csv_and_parquet() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = write(&dir, "a.csv", b"x,y\n1,a\n2,b\n");
+        let parquet = dir.path().join("p.parquet");
+        Dataset::open(&src).unwrap().export(&parquet).unwrap();
+        let lazy = Dataset::open(&parquet).unwrap();
+        let csv = dir.path().join("out.csv");
+        lazy.export(&csv).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&csv).unwrap(),
+            "x,y\n1,a\n2,b\n",
+            "a header and every row"
+        );
+        let eager = Dataset::open(&csv).unwrap();
+        eager.export(&dir.path().join("again.csv")).unwrap();
+        assert!(
+            eager.export(&dir.path().join("x.xlsx")).is_err(),
+            "not a format we write"
+        );
+        assert!(
+            eager.export(&dir.path().join("missing/x.csv")).is_err(),
             "unwritable path"
         );
     }

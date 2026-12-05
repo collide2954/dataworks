@@ -4,6 +4,7 @@
 mod chart;
 mod document;
 mod env;
+mod export;
 mod filter;
 mod find;
 mod goto;
@@ -46,6 +47,7 @@ use dataworks_sql::names::is_database;
 pub(crate) use chart::{Bars, bars};
 pub(crate) use document::{Document, Language, editor_id};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
+pub(crate) use export::ExportEvent;
 pub(crate) use filter::{FilterEvent, FilterField};
 pub(crate) use find::{FIND_INPUT, Find, FindEvent, REPLACE_INPUT};
 pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
@@ -253,6 +255,7 @@ pub(crate) enum Message {
     Find(FindEvent),
     /// Switch a result between its grid and its chart.
     ToggleChart(TabId),
+    Export(ExportEvent),
 }
 
 /// The whole application state.
@@ -931,6 +934,7 @@ impl App {
             Message::GoTo(event) => self.go_to_event(event),
             Message::Find(event) => self.find_event(event),
             Message::ToggleChart(id) => self.toggle_chart(id),
+            Message::Export(event) => self.export_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)

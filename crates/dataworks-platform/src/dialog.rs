@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native dialogs: the system folder picker (the XDG desktop portal on
+//! Native dialogs: the system folder picker and save panel (the XDG desktop portal on
 //! Linux, falling back to zenity; the system panels on macOS and Windows).
 
 use std::path::{Path, PathBuf};
@@ -12,6 +12,27 @@ pub async fn pick_folder(title: String, start: Option<PathBuf>) -> Option<PathBu
         dialog = dialog.set_directory(dir);
     }
     dialog.pick_folder().await.map(|f| f.path().to_path_buf())
+}
+
+/// Asks where to save a file, in `dir`, suggesting `name`, with a filter
+/// per `(label, extension)`. `None` when the user cancels or no dialog is
+/// available.
+pub async fn save_file(
+    title: String,
+    dir: Option<PathBuf>,
+    name: String,
+    filters: Vec<(String, String)>,
+) -> Option<PathBuf> {
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_file_name(name);
+    if let Some(dir) = dir.as_deref().filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    for (label, extension) in &filters {
+        dialog = dialog.add_filter(label.as_str(), &[extension.as_str()]);
+    }
+    dialog.save_file().await.map(|f| f.path().to_path_buf())
 }
 
 /// The folder a picker should start in for `typed`: the typed path if it is

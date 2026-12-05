@@ -11,7 +11,9 @@ use iced::widget::{
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, editor, empty_state, hline, icon_button, inspector, label, tip};
-use crate::app::{App, EnvEvent, EnvJob, Level, Message, Run, RunEvent, RunStatus, TabContent};
+use crate::app::{
+    App, EnvEvent, EnvJob, ExportEvent, Level, Message, Run, RunEvent, RunStatus, TabContent,
+};
 use crate::explorer::Node;
 use crate::keymap::Command;
 use crate::search::IndexedColumn;
@@ -700,11 +702,23 @@ fn results(app: &App) -> El<'_> {
         )
     });
     let mut strip = row(tabs).spacing(4).align_y(Alignment::Center);
+    if matches!(active.content, TabContent::Table(_)) {
+        strip = strip.push(Space::new().width(Length::Fill)).push(tip(
+            t,
+            button(Icon::FileSpreadsheet.view(14.0).color(t.text_dim))
+                .padding(4)
+                .style(style::ghost(t, false))
+                .on_press(Message::Export(ExportEvent::Start(active.id))),
+            "Export to CSV or Parquet…",
+            None,
+            Position::Left,
+        ));
+    }
     if let TabContent::Table(table) = &active.content
         && crate::app::bars(table).is_some()
     {
         let color = if table.chart { t.accent } else { t.text_dim };
-        strip = strip.push(Space::new().width(Length::Fill)).push(tip(
+        strip = strip.push(tip(
             t,
             button(Icon::ChartColumn.view(14.0).color(color))
                 .padding(4)
