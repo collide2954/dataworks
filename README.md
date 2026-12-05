@@ -47,6 +47,8 @@
   Python file with the pixi environment's interpreter, in the project folder.
   Output streams into the Run tool window, with errors in red. Ctrl+F2 (⌘F2) stops it.
   SQL files run in DuckDB instead (also Ctrl+Enter), with results in the Results window.
+  pixi tasks from `pixi.toml` are listed in the Packages window, each with a ▶ that
+  runs it (after its `depends-on` tasks) in the same Run window.
 - **pixi-native environments.** Each project is a [pixi](https://pixi.sh) workspace.
   The Packages tool window shows what `pixi.lock` pins and what is installed. It
   solves `pixi.toml` into `pixi.lock` and installs the environment exactly as

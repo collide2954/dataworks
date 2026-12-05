@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Running a Python file with the project's pixi environment, JetBrains
-//! style: Run (Shift+F10, ⌃R on macOS) starts the active file, its output
-//! streams into the Run tool window, and Stop (Ctrl+F2, ⌘F2) ends it.
+//! Running Python files and pixi tasks with the project's environment,
+//! JetBrains style: Run (Shift+F10, ⌃R on macOS) starts the active file, a
+//! task starts from the Packages tool window, output streams into the Run
+//! tool window, and Stop (Ctrl+F2, ⌘F2) ends it. Tasks run in the system
+//! shell (`sh`, or `cmd` on Windows), after the tasks they depend on.
 //! The process runs in the project folder with the environment activated
 //! the simple way: its folders first on `PATH`, and `CONDA_PREFIX` set.
 
@@ -40,11 +42,31 @@ pub(crate) enum RunStatus {
     Failed(String),
 }
 
+/// What a run runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RunTarget {
+    /// A Python file.
+    File(PathBuf),
+    /// A pixi task, by name.
+    Task(String),
+}
+
+impl RunTarget {
+    /// How the Run tool window names it.
+    pub(crate) fn title(&self) -> String {
+        match self {
+            Self::File(path) => path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            Self::Task(name) => format!("task {name}"),
+        }
+    }
+}
+
 /// The latest run.
 #[derive(Debug)]
 pub(crate) struct Run {
-    /// The file run.
-    pub file: PathBuf,
+    pub target: RunTarget,
     pub lines: Vec<RunLine>,
     pub status: RunStatus,
     started: Instant,
@@ -57,7 +79,9 @@ pub(crate) struct Run {
 pub(crate) enum RunEvent {
     /// Run the active Python file.
     Start,
-    /// Run the last file again.
+    /// Run a pixi task.
+    Task(String),
+    /// Run the last target again.
     Rerun,
     Stop,
     Output(RunLine),
@@ -65,26 +89,46 @@ pub(crate) enum RunEvent {
     Exited(Result<Option<i32>, String>),
 }
 
-/// What to start: the interpreter, the script, where, and the environment.
+/// What to start: the program and its arguments, where, and the
+/// environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunSpec {
-    pub python: PathBuf,
-    pub script: PathBuf,
+    pub program: PathBuf,
+    pub args: Vec<String>,
     pub dir: PathBuf,
     pub prefix: PathBuf,
 }
 
+fn absolute(p: &Path) -> PathBuf {
+    std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
 impl RunSpec {
-    /// Running `script` with the environment at `prefix`, in `dir`. Paths
-    /// are made absolute, since the process starts in another folder.
-    pub(crate) fn new(prefix: &Path, script: &Path, dir: &Path) -> Self {
-        let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    /// Running `script` with the Python of the environment at `prefix`, in
+    /// `dir`. Paths are made absolute, since the process starts in another
+    /// folder.
+    pub(crate) fn python(prefix: &Path, script: &Path, dir: &Path) -> Self {
         let prefix = absolute(prefix);
         Self {
-            python: python_in(&prefix),
-            script: absolute(script),
+            program: python_in(&prefix),
+            args: vec![absolute(script).to_string_lossy().into_owned()],
             dir: absolute(dir),
             prefix,
+        }
+    }
+
+    /// Running shell `command` with the environment at `prefix`, in `dir`.
+    pub(crate) fn shell(prefix: &Path, command: &str, dir: &Path) -> Self {
+        let (shell, flag) = if cfg!(windows) {
+            ("cmd", "/C")
+        } else {
+            ("sh", "-c")
+        };
+        Self {
+            program: shell.into(),
+            args: vec![flag.to_owned(), command.to_owned()],
+            dir: absolute(dir),
+            prefix: absolute(prefix),
         }
     }
 
@@ -136,8 +180,8 @@ pub(crate) async fn execute(
     spec: &RunSpec,
     mut emit: impl FnMut(RunLine),
 ) -> Result<Option<i32>, String> {
-    let mut child = tokio::process::Command::new(&spec.python)
-        .arg(&spec.script)
+    let mut child = tokio::process::Command::new(&spec.program)
+        .args(&spec.args)
         .current_dir(&spec.dir)
         .env("PATH", spec.path_var())
         .env("CONDA_PREFIX", &spec.prefix)
@@ -148,7 +192,7 @@ pub(crate) async fn execute(
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("{}: {e}", spec.python.display()))?;
+        .map_err(|e| format!("{}: {e}", spec.program.display()))?;
     let mut out = child.stdout.take().map(|s| BufReader::new(s).lines());
     let mut err = child.stderr.take().map(|s| BufReader::new(s).lines());
     while out.is_some() || err.is_some() {
@@ -200,10 +244,11 @@ impl App {
                     );
                     return Task::none();
                 };
-                self.start_run(file)
+                self.start_run(RunTarget::File(file))
             }
-            RunEvent::Rerun => match self.run.as_ref().map(|r| r.file.clone()) {
-                Some(file) => self.start_run(file),
+            RunEvent::Task(name) => self.start_run(RunTarget::Task(name)),
+            RunEvent::Rerun => match self.run.as_ref().map(|r| r.target.clone()) {
+                Some(target) => self.start_run(target),
                 None => Task::none(),
             },
             RunEvent::Stop => {
@@ -241,31 +286,44 @@ impl App {
         }
     }
 
-    /// Runs `file` with the default environment, replacing the last run
+    /// Runs `target` with the default environment, replacing the last run
     /// (which is stopped if still going).
-    fn start_run(&mut self, file: PathBuf) -> Task<Message> {
+    fn start_run(&mut self, target: RunTarget) -> Task<Message> {
         let Some(root) = self.explorer.root.clone() else {
             return Task::none();
         };
         let prefix = dataworks_env::prefix(&root, dataworks_env::DEFAULT_ENVIRONMENT);
-        let spec = RunSpec::new(&prefix, &file, &root);
+        let spec = match &target {
+            RunTarget::File(file) => {
+                let spec = RunSpec::python(&prefix, file, &root);
+                if spec.program.is_file() {
+                    Ok(spec)
+                } else {
+                    Err("No Python in the default environment: install it from the Packages tool window".to_owned())
+                }
+            }
+            RunTarget::Task(name) => match &self.pixi {
+                Some(Ok(m)) => m
+                    .task_command(name)
+                    .map(|command| RunSpec::shell(&prefix, &command, &root)),
+                _ => Err("No pixi.toml to read tasks from".to_owned()),
+            },
+        };
         if let Some(h) = self.run.as_mut().and_then(|r| r.handle.take()) {
             h.abort();
         }
         self.tools.show(Tool::Run);
-        let missing = !spec.python.is_file();
         self.run = Some(Run {
-            file,
+            target,
             lines: Vec::new(),
             status: RunStatus::Running,
             started: self.now,
             handle: None,
         });
-        if missing {
-            let why =
-                "No Python in the default environment: install it from the Packages tool window";
-            return self.run_event(RunEvent::Exited(Err(why.to_owned())));
-        }
+        let spec = match spec {
+            Ok(spec) => spec,
+            Err(why) => return self.run_event(RunEvent::Exited(Err(why))),
+        };
         let stream = iced::stream::channel(256, async move |mut out| {
             let lines = out.clone();
             let result = execute(&spec, move |line| {
@@ -294,9 +352,9 @@ mod tests {
     #[test]
     fn knows_the_interpreter() {
         let p = Path::new("env");
-        let spec = RunSpec::new(p, Path::new("a.py"), Path::new("."));
-        assert!(spec.python.is_absolute(), "absolute: {:?}", spec.python);
-        assert!(spec.python.starts_with(&spec.prefix), "inside the prefix");
+        let spec = RunSpec::python(p, Path::new("a.py"), Path::new("."));
+        assert!(spec.program.is_absolute(), "absolute: {:?}", spec.program);
+        assert!(spec.program.starts_with(&spec.prefix), "inside the prefix");
         assert!(python_in(p).starts_with(p), "relative stays relative");
         let path = spec.path_var();
         let first = std::env::split_paths(&path).next().unwrap();
@@ -320,7 +378,7 @@ mod tests {
              print(os.environ['CONDA_PREFIX'])\nsys.exit(3)\n",
         )
         .unwrap();
-        let spec = RunSpec::new(&prefix, &script, d.path());
+        let spec = RunSpec::python(&prefix, &script, d.path());
         let mut lines = Vec::new();
         let code = execute(&spec, |l| lines.push(l)).await.unwrap();
         assert_eq!(code, Some(3), "exit code");
@@ -342,7 +400,7 @@ mod tests {
             lines.iter().any(|l| l.text == prefix.to_string_lossy()),
             "activated"
         );
-        let missing = RunSpec::new(&d.path().join("none"), &script, d.path());
+        let missing = RunSpec::python(&d.path().join("none"), &script, d.path());
         assert!(execute(&missing, |_| {}).await.is_err(), "no interpreter");
     }
 
@@ -429,7 +487,11 @@ mod tests {
             "exited"
         );
         let _task = a.update(Message::Run(RunEvent::Rerun));
-        assert_eq!(a.run.as_ref().unwrap().file, script, "same file again");
+        assert_eq!(
+            a.run.as_ref().unwrap().target,
+            RunTarget::File(script),
+            "same file again"
+        );
     }
 
     #[test]
@@ -446,7 +508,57 @@ mod tests {
         assert!(a.run.is_none(), "waits for the file");
         let id = a.active.unwrap();
         let _task = a.update(Message::Opened(id, super::super::load(&script)));
-        assert_eq!(a.run.as_ref().unwrap().file, script, "started");
+        assert_eq!(
+            a.run.as_ref().unwrap().target,
+            RunTarget::File(script),
+            "started"
+        );
+    }
+
+    #[test]
+    fn runs_tasks_in_the_shell() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(
+            d.path().join("pixi.toml"),
+            "[workspace]\nchannels = []\nplatforms = []\n\n[tasks]\n\
+             hello = \"echo hi\"\nloop = { depends-on = [\"loop\"] }\n",
+        )
+        .unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            task: Some("hello".into()),
+            ..Args::default()
+        });
+        let run = a.run.as_ref().unwrap();
+        assert_eq!(run.target, RunTarget::Task("hello".into()), "task");
+        assert_eq!(run.target.title(), "task hello", "title");
+        assert_eq!(run.status, RunStatus::Running, "started");
+        let _task = a.update(Message::Run(RunEvent::Task("loop".into())));
+        assert!(
+            matches!(&a.run.as_ref().unwrap().status, RunStatus::Failed(e) if e.contains("cycle")),
+            "cycle reported"
+        );
+        a.pixi = None;
+        let _task = a.update(Message::Run(RunEvent::Rerun));
+        assert!(
+            matches!(&a.run.as_ref().unwrap().status, RunStatus::Failed(e) if e.contains("pixi.toml")),
+            "needs a manifest"
+        );
+    }
+
+    #[tokio::test]
+    async fn shell_commands_stream_output() {
+        let d = tempfile::tempdir().unwrap();
+        let spec = RunSpec::shell(&d.path().join("env"), "echo task-ran", d.path());
+        let mut lines = Vec::new();
+        let code = execute(&spec, |l| lines.push(l)).await.unwrap();
+        assert_eq!(code, Some(0), "exit code");
+        assert_eq!(lines[0].text.trim(), "task-ran", "output");
+        assert_eq!(
+            RunTarget::File("a/b.py".into()).title(),
+            "b.py",
+            "file title"
+        );
     }
 
     #[test]

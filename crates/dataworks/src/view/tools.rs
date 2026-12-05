@@ -611,6 +611,9 @@ fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
             ..Padding::ZERO
         }),
     ];
+    if !m.tasks.is_empty() {
+        body = body.push(hline(t)).push(tasks_view(app, m));
+    }
     if let Some(locked) = locked_view(app) {
         body = body.push(hline(t)).push(locked);
     }
@@ -623,6 +626,57 @@ fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
         }),
         hline(t),
         scrollable(body).height(Length::Fill),
+    ]
+    .into()
+}
+
+/// The manifest's tasks, each with a Run button; the command shows beside
+/// the name, the description in a tooltip.
+fn tasks_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
+    let t = app.tokens;
+    let rows = m.tasks.iter().map(|task| {
+        let play = button(container(Icon::Play.view(12.0).color(t.success)).center(18))
+            .padding(2)
+            .style(style::ghost(t, false))
+            .on_press(Message::Run(RunEvent::Task(task.name.clone())));
+        let what = task
+            .cmd
+            .clone()
+            .unwrap_or_else(|| format!("runs {}", task.depends_on.join(", ")));
+        let mut r = row![
+            tip(t, play, "Run Task", None, Position::Right),
+            label(&task.name, TextSize::Body, t.text),
+            container(
+                label(what, TextSize::Body, t.text_faint)
+                    .wrapping(iced::widget::text::Wrapping::None)
+            )
+            .width(Length::Fill)
+            .clip(true),
+        ]
+        .spacing(GAP)
+        .align_y(Alignment::Center);
+        if let Some(f) = &task.feature {
+            r = r.push(label(f, TextSize::Body, t.text_faint));
+        }
+        let r: El<'a> = r
+            .height(26)
+            .padding(Padding {
+                left: INSET - 4.0,
+                right: INSET,
+                ..Padding::ZERO
+            })
+            .into();
+        match &task.description {
+            Some(d) => tip(t, r, d, None, Position::Bottom),
+            None => r,
+        }
+    });
+    column![
+        container(label("Tasks", TextSize::Small, t.text_faint)).padding([6.0, INSET]),
+        column(rows).padding(Padding {
+            bottom: 4.0,
+            ..Padding::ZERO
+        }),
     ]
     .into()
 }
@@ -726,10 +780,7 @@ fn run_view(app: &App) -> El<'_> {
     let Some(run) = &app.run else {
         return empty_state(t, "Run a Python file with Shift+F10 (⌃R on macOS)");
     };
-    let name = run
-        .file
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let name = run.target.title();
     let (status, color) = match &run.status {
         RunStatus::Running => ("Running…".to_owned(), t.accent),
         RunStatus::Exited(Some(0), took) => (

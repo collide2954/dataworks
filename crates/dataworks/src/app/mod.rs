@@ -386,7 +386,11 @@ impl App {
             args.settings,
             args.sql.as_deref(),
         );
-        (app, Task::batch(restored.into_iter().chain([task])))
+        let run = match args.task {
+            Some(name) => app.run_event(RunEvent::Task(name)),
+            None => Task::none(),
+        };
+        (app, Task::batch(restored.into_iter().chain([task, run])))
     }
 
     /// Starts the work a fresh window does: opening `files`, remembering the

@@ -133,8 +133,16 @@ matplotlib = "*"
 [pypi-dependencies]
 great-tables = ">=0.15"
 
+[tasks]
+fares = { cmd = "python analysis/fares.py", description = "Fare and tip patterns by borough" }
+check = { cmd = "python -c \"import polars, duckdb; print('imports ok')\"", description = "Import the core libraries" }
+report = { depends-on = ["check", "fares"], description = "Check, then print the fares report" }
+
 [feature.test.dependencies]
 pytest = "*"
+
+[feature.test.tasks]
+test = "pytest -q"
 
 [environments]
 test = ["test"]

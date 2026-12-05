@@ -35,6 +35,21 @@ pub(crate) struct Environment {
     pub no_default: bool,
 }
 
+/// A `[tasks]` entry: a shell command to run with the environment
+/// activated, after the tasks it depends on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PixiTask {
+    pub name: String,
+    /// The command; `None` for an alias that only runs its dependencies.
+    pub cmd: Option<String>,
+    pub depends_on: Vec<String>,
+    /// Where it runs, relative to the workspace root.
+    pub cwd: Option<String>,
+    pub description: Option<String>,
+    /// The feature that declares it (`None` for the default feature).
+    pub feature: Option<String>,
+}
+
 /// The parts of a `pixi.toml` the IDE shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct PixiManifest {
@@ -44,6 +59,7 @@ pub(crate) struct PixiManifest {
     /// Environments declared in `[environments]`.
     pub environments: Vec<Environment>,
     pub packages: Vec<Package>,
+    pub tasks: Vec<PixiTask>,
 }
 
 impl PixiManifest {
@@ -72,11 +88,14 @@ impl PixiManifest {
                 })
         };
         let mut packages = Vec::new();
+        let mut tasks = Vec::new();
         collect(&root, None, &mut packages);
+        collect_tasks(&root, None, &mut tasks);
         if let Some(features) = root.get("feature").and_then(Value::as_table) {
             for (name, feature) in features {
                 if let Some(t) = feature.as_table() {
                     collect(t, Some(name), &mut packages);
+                    collect_tasks(t, Some(name), &mut tasks);
                 }
             }
         }
@@ -92,7 +111,60 @@ impl PixiManifest {
                 .and_then(Value::as_table)
                 .map_or_default(|t| t.iter().map(|(k, v)| environment(k, v)).collect()),
             packages,
+            tasks,
         })
+    }
+
+    /// One shell command line running task `name` after its dependencies,
+    /// each once, in dependency order. Steps with a `cwd` change into it in
+    /// a subshell, so the line runs from the workspace root.
+    ///
+    /// # Errors
+    ///
+    /// Fails on an unknown task or a dependency cycle.
+    pub(crate) fn task_command(&self, name: &str) -> Result<String, String> {
+        let mut order = Vec::new();
+        self.visit_task(name, &mut Vec::new(), &mut order)?;
+        let steps: Vec<String> = order
+            .iter()
+            .filter_map(|t| {
+                let cmd = t.cmd.as_deref()?;
+                Some(match &t.cwd {
+                    Some(cwd) => format!("(cd \"{cwd}\" && {cmd})"),
+                    None => cmd.to_owned(),
+                })
+            })
+            .collect();
+        if steps.is_empty() {
+            return Err(format!("Task {name} has no command"));
+        }
+        Ok(steps.join(" && "))
+    }
+
+    fn visit_task<'a>(
+        &'a self,
+        name: &str,
+        path: &mut Vec<String>,
+        order: &mut Vec<&'a PixiTask>,
+    ) -> Result<(), String> {
+        if order.iter().any(|t| t.name == name) {
+            return Ok(());
+        }
+        if path.iter().any(|p| p == name) {
+            return Err(format!("Task cycle: {} -> {name}", path.join(" -> ")));
+        }
+        let task = self
+            .tasks
+            .iter()
+            .find(|t| t.name == name)
+            .ok_or_else(|| format!("No task named {name}"))?;
+        path.push(name.to_owned());
+        for dep in &task.depends_on {
+            self.visit_task(dep, path, order)?;
+        }
+        path.pop();
+        order.push(task);
+        Ok(())
     }
 
     /// What to solve for `pixi.lock`: the conda dependencies of `default`
@@ -168,6 +240,61 @@ fn environment(name: &str, value: &Value) -> Environment {
                 .collect()
         }),
         no_default,
+    }
+}
+
+/// The `tasks` of a manifest or feature table.
+fn collect_tasks(table: &Table, feature: Option<&String>, out: &mut Vec<PixiTask>) {
+    let Some(tasks) = table.get("tasks").and_then(Value::as_table) else {
+        return;
+    };
+    let text = |v: Option<&Value>| -> Option<String> {
+        match v? {
+            Value::String(s) => Some(s.clone()),
+            Value::Array(a) => Some(
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+            _ => None,
+        }
+    };
+    for (name, value) in tasks {
+        let (cmd, depends_on, cwd, description) = match value {
+            Value::Table(t) => (
+                text(t.get("cmd")),
+                t.get("depends-on")
+                    .or_else(|| t.get("depends_on"))
+                    .map_or_default(dependencies),
+                t.get("cwd").and_then(Value::as_str).map(str::to_owned),
+                t.get("description")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            ),
+            other => (text(Some(other)), Vec::new(), None, None),
+        };
+        out.push(PixiTask {
+            name: name.clone(),
+            cmd,
+            depends_on,
+            cwd,
+            description,
+            feature: feature.cloned(),
+        });
+    }
+}
+
+/// `depends-on`: a name, a list of names, or a list of `{ task = .. }`.
+fn dependencies(value: &Value) -> Vec<String> {
+    let name = |v: &Value| -> Option<String> {
+        v.as_str()
+            .or_else(|| v.get("task").and_then(Value::as_str))
+            .map(str::to_owned)
+    };
+    match value {
+        Value::Array(a) => a.iter().filter_map(name).collect(),
+        other => name(other).into_iter().collect(),
     }
 }
 
@@ -275,6 +402,52 @@ dependencies = 3
 [environments]
 test = ["test"]
 "#;
+
+    #[test]
+    fn parses_tasks() {
+        let m = PixiManifest::parse(
+            r#"
+[tasks]
+fmt = "ruff format"
+lint = { cmd = ["ruff", "check", "."], depends-on = "fmt", description = "Lint" }
+check = { depends-on = ["lint", { task = "test" }] }
+test = { cmd = "pytest", cwd = "tests", depends-on = ["fmt"] }
+loop = { cmd = "x", depends-on = ["loop2"] }
+loop2 = { cmd = "y", depends_on = ["loop"] }
+empty = { description = "nothing" }
+odd = 3
+
+[feature.docs.tasks]
+docs = "mkdocs build"
+"#,
+        )
+        .unwrap();
+        assert_eq!(m.tasks.len(), 9, "all tasks");
+        let lint = m.tasks.iter().find(|t| t.name == "lint").unwrap();
+        assert_eq!(lint.cmd.as_deref(), Some("ruff check ."), "array command");
+        assert_eq!(lint.description.as_deref(), Some("Lint"), "description");
+        let docs = m.tasks.iter().find(|t| t.name == "docs").unwrap();
+        assert_eq!(docs.feature.as_deref(), Some("docs"), "feature task");
+        assert_eq!(
+            m.task_command("check").unwrap(),
+            "ruff format && ruff check . && (cd \"tests\" && pytest)",
+            "dependencies once, in order"
+        );
+        assert_eq!(m.task_command("docs").unwrap(), "mkdocs build", "plain");
+        assert!(
+            m.task_command("loop").unwrap_err().contains("cycle"),
+            "cycle"
+        );
+        assert!(
+            m.task_command("nope").unwrap_err().contains("No task"),
+            "missing"
+        );
+        assert!(
+            m.task_command("empty").unwrap_err().contains("no command"),
+            "alias"
+        );
+        assert!(m.task_command("odd").is_err(), "not a command");
+    }
 
     #[test]
     fn parses_manifest() {

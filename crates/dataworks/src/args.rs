@@ -33,6 +33,8 @@ pub(crate) struct Args {
     pub filter: Option<String>,
     /// Run the first file (Python) once it opens.
     pub run: bool,
+    /// Run this pixi task at startup.
+    pub task: Option<String>,
     /// Open this tool window at startup.
     pub tool: Option<Tool>,
     /// Save a PNG screenshot here once loaded, then exit.
@@ -60,6 +62,7 @@ OPTIONS:
         --sql <QUERY>        Open a SQL console with QUERY and run it
         --where <CONDITION>  Filter the first table with CONDITION
         --run                Run the first FILE (Python) once it opens
+        --task <NAME>        Run the pixi task NAME
         --tool <NAME>        Open a tool window: project | database | packages | console |
                              results | problems | terminal | inspector | notifications
         --screenshot <PNG>   Save a screenshot when loaded, then exit
@@ -92,6 +95,7 @@ impl Args {
                 "--config" => out.config = Some(value(&arg)?.into()),
                 "--settings" => out.settings = true,
                 "--run" => out.run = true,
+                "--task" => out.task = Some(value(&arg)?),
                 "--tool" => {
                     let v = value(&arg)?;
                     out.tool =
@@ -150,6 +154,8 @@ mod tests {
             "--tool",
             "packages",
             "--run",
+            "--task",
+            "fares",
             "--screenshot",
             "out.png",
             "a.csv",
@@ -173,6 +179,7 @@ mod tests {
         assert_eq!(a.filter.as_deref(), Some("x > 1"), "where");
         assert_eq!(a.tool, Some(Tool::Packages), "tool");
         assert!(a.run, "run");
+        assert_eq!(a.task.as_deref(), Some("fares"), "task");
         assert!(
             parse(&["--tool", "nope"])
                 .unwrap_err()
