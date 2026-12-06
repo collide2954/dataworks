@@ -58,12 +58,23 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [ ] Cleaning, next: reorder steps, a column's actions from its header's context menu, save the query as a pixi task
 - [x] Our own incremental lexers for Python and SQL replace tree-sitter for highlighting and folding, within the same editor budgets
 - [x] Our own SQL formatter and linter in Rust: Reformat Code (Ctrl+Alt+L) and checks for `= NULL`, `NOT IN` over a subquery, joins without a condition, `SELECT *` over a join and unused CTEs, with findings in Problems
-- [ ] SQL checks, next: underlines in the editor, quick fixes, Reformat Code for Python (ruff in the project's environment)
+- [x] SQL checks in the editor: wavy underlines, and the inspection widget in the corner (a check, or the count with arrows; F2 / Shift+F2)
+- [x] JetBrains New UI details: file-type icons, the project root row, the status bar's order, indent guides
+- [ ] SQL checks, next: quick fixes, Reformat Code for Python (ruff in the project's environment)
 - [x] Hover previews, on by default with a setting to turn them off: data files in the Project tree (size, rows, columns and types, first rows) and editor tabs (path, saved state, cleaning steps, filter and sort)
 - [x] Hover previews in the grid: column headers (nulls, distinct values, range or most frequent values) and cut-off cells (the whole value, JSON laid out on lines)
 - [x] Hover previews in SQL: a table's name shows its file's card, a column's name its type, summary and histogram, through the statement's aliases
 - [ ] Data overview page per table: a card per column, a map of missing values, correlations
 - [ ] Sample mode for huge files: open a random or stratified sample at once, switch to the full data on demand; the status bar says it is a sample
+
+### Understand the data
+- [ ] Join assistant: pick two tables; likely join keys found by how much their values overlap, the share of rows that would match, and the JOIN written out
+- [ ] Column lineage: a result column's hover card says where it came from (`fare_per_km = fare_usd / distance_km` from `trips.parquet`), traced through the SQL
+- [ ] Semantic types: emails, URLs, money, country codes and dates stored as text are marked in the header, with the cleaning step that fits offered
+- [ ] Outlier tint: cells far outside a column's usual range (beyond 3 × the interquartile range) faintly tinted; a toggle in the filter bar
+- [ ] Time series: gaps and repeated timestamps found, resampling by day, week or month, a calendar heatmap in the Column Inspector
+- [ ] Data dictionary: notes on tables and columns in a project TOML file, shown in hover cards and the Column Inspector, exported as Markdown
+- [ ] Search inside data: find a value across every dataset in the project, matches listed by file and column
 
 ### Data quality
 - [ ] Quality rules in `[tool.dataworks]` (not null, unique, ranges, regular expressions), failures in Problems, runnable as a pixi task in CI
@@ -77,7 +88,13 @@ Built in this order: cleaning first, then the lexers, then the rest.
 
 ### Grid and import
 - [ ] CSV import wizard with a live preview (separator, encoding, header row, types)
-- [ ] Freeze, hide and reorder columns; color cells by value
+- [ ] Freeze, hide and reorder columns
+- [ ] Saved views: a grid's filter, sort, hidden columns and column order saved by name per file in `.dataworks/`, switched from a dropdown
+- [ ] Data bars, color scales and rules (red when negative) in cells
+- [ ] Column formats: currency, percent, thousands, bytes, date formats; display only, remembered per file
+- [ ] Edit cells and write them back to CSV, Parquet or DuckDB, with undo
+- [ ] Paste a table copied from a spreadsheet or web page as a new table; drop files onto the window to add them
+- [ ] Spreadsheets: choose the sheet and header row (today the first sheet opens), and query sheets in SQL
 - [ ] Nested data: expand struct and list cells; a record view for one row
 - [ ] Pivot table builder (rows, columns, values) computed with DuckDB's `PIVOT`, with its SQL
 
@@ -87,9 +104,16 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [ ] Rerun a pixi task or SQL console when its input files change
 - [ ] Project templates (analysis, ETL pipeline, SQL only): `pixi.toml`, folders, example tasks and quality rules
 - [ ] Git: change marks in the gutter, a diff viewer, a commit dialog
-- [ ] Pipeline map: which SQL files and tasks read and write which datasets; tasks skip a rerun when their inputs are unchanged
+- [ ] Pipeline graph: which files, SQL and scripts read and write which datasets, drawn as a graph; a changed file reruns what depends on it, in order, and skips steps whose inputs are unchanged
+- [ ] Snapshot files: a query, its result and its chart in one small file (SQL and Parquet inside) that opens as it was and can be rerun
+- [ ] TODO window for TODO and FIXME comments in SQL and Python; line bookmarks (F11)
+- [ ] Presentation mode: larger text, tool windows hidden, the shortcut just pressed shown on screen
+- [ ] Tabs and tool windows dragged out into windows of their own
+- [ ] Copy or save a chart as PNG or SVG
 
 ## M4: Language agents
+Next up, ahead of the rest of M3: Python cells and the variables window.
+
 - [ ] Python agent (executes code and reports live objects) installed into the pixi env
 - [ ] Rust-side language intelligence: completion and diagnostics from our own parsers + live runtime state
 - [ ] Console, variable explorer, rich display (PNG/SVG plots)
@@ -98,14 +122,17 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [ ] R agent
 - [ ] Remote data through DuckDB: S3, GCS, HTTP(S), Postgres; credentials in the OS keychain
 - [ ] Plugin system, with every IDE action exposed as a typed, replayable command
-- [ ] AI assistant plugin (opt-in, not installed by default): drives the whole IDE through the same commands a person uses, live and visible (cursor, typing, opened tabs, queries run), with a step log and stop button
+- [ ] AI assistant plugin (opt-in, not installed by default, with your own API key): Ask your data turns a question into SQL shown and editable before it runs; it drives the whole IDE through the same commands a person uses, live and visible (cursor, typing, opened tabs, queries run), with a step log and stop button; nothing is sent unless you ask
 
 ## M5: Visualization and polish
 - [x] Quick bar chart for small grouped results (one click in the Results window)
 - [ ] Native GPU charts (scatter/line/bar with LTTB downsampling) from any table
 - [ ] Chart builder: drag columns onto X, Y, color and facet; the chart is saved next to its query
 - [ ] Editor phase 2: minimap
-- [ ] Distribution: signed and notarized builds, AppImage, Flatpak, Homebrew, winget, in-app update check
+- [ ] Distribution: signed and notarized builds, AppImage, Flatpak, Homebrew, winget
+- [ ] In-app updates: a new release found, what changed shown, installed on restart; signed builds only, and can be turned off
+- [ ] Guided tour on a bundled sample project at first start, skippable
+- [ ] Translations: every UI string ready for translation, languages added as contributed
 - [ ] Screen readers via AccessKit
 - [ ] Opt-in, anonymous telemetry (off by default, documented schema)
 
@@ -126,7 +153,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 | Telemetry | Opt-in, anonymous |
 | Cleaning | Point-and-click steps compile to one DuckDB query you can read, save and rerun; no hidden state |
 | Hover previews | On by default, with a setting to turn them off |
-| AI | Optional plugin, not installed by default; acts through the public command layer so every step is visible in real time |
+| AI | Optional plugin, not installed by default, with the user's own key; generated SQL is shown before it runs; acts through the public command layer so every step is visible in real time |
 | Remote data | M4, via DuckDB extensions |
 | Settings | Searchable settings dialog over `settings.toml` |
 | Themes | Built-ins plus high-contrast; TOML user themes |
