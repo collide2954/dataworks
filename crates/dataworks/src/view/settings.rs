@@ -2,6 +2,7 @@
 //! The Settings dialog (Ctrl+Alt+S, ⌘, on macOS), after JetBrains IDEs:
 //! pages on the left, the page on the right, OK / Cancel / Apply below.
 
+use dataworks_ui::appear::{Anchor, appear};
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, row, scrollable, text, text_input,
@@ -84,6 +85,7 @@ pub(super) fn dialog(app: &App) -> El<'_> {
     .padding([12.0, INSET]);
     modal(
         t,
+        app.overlay_shown(),
         column![header, hline(t), body, hline(t), footer].into(),
         (WIDTH, HEIGHT),
         Message::Settings(SettingsEvent::Page(d.page)),
@@ -91,8 +93,15 @@ pub(super) fn dialog(app: &App) -> El<'_> {
 }
 
 /// A dialog card over the dimmed window; clicks on the dimmed part send
-/// `scrim` (the window behind ignores the mouse).
-pub(super) fn modal(t: Tokens, content: El<'_>, size: (f32, f32), scrim: Message) -> El<'_> {
+/// `scrim` (the window behind ignores the mouse). `shown` (`0..=1`) is how
+/// far it has arrived: the dimming deepens as the card settles in.
+pub(super) fn modal(
+    t: Tokens,
+    shown: f32,
+    content: El<'_>,
+    size: (f32, f32),
+    scrim: Message,
+) -> El<'_> {
     let card = container(content)
         .width(size.0)
         .height(size.1)
@@ -105,7 +114,7 @@ pub(super) fn modal(t: Tokens, content: El<'_>, size: (f32, f32), scrim: Message
                 radius: style::RADIUS_ISLAND.into(),
             },
             shadow: Shadow {
-                color: Color::from_rgba(0.0, 0.0, 0.0, 0.35),
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.35 * shown),
                 offset: Vector::new(0.0, 8.0),
                 blur_radius: 28.0,
             },
@@ -116,11 +125,17 @@ pub(super) fn modal(t: Tokens, content: El<'_>, size: (f32, f32), scrim: Message
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_: &Theme| container::Style {
-                background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.32).into()),
+                background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.32 * shown).into()),
                 ..container::Style::default()
             }),
     )
     .on_press(scrim);
+    let card = appear(
+        card,
+        shown,
+        Anchor::Top,
+        Some((t.bg_raised, style::RADIUS_ISLAND)),
+    );
     iced::widget::stack![dim, container(opaque(card)).center(Length::Fill)].into()
 }
 

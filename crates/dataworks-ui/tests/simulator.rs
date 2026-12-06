@@ -392,3 +392,43 @@ fn histogram_renders() {
         );
     }
 }
+
+#[test]
+fn cards_arriving_draw_part_way_then_exactly_in_place() {
+    use dataworks_ui::appear::{Anchor, appear};
+    use iced::widget::{container, text};
+
+    let t = Tokens::DARK;
+    let card = |progress: Option<f32>| -> Element<'static, Msg> {
+        let body = container(text("Rename").size(13))
+            .padding(16)
+            .width(160)
+            .style(move |_| container::Style {
+                background: Some(t.bg_raised.into()),
+                ..container::Style::default()
+            });
+        let content: Element<'static, Msg> = match progress {
+            Some(p) => appear(body, p, Anchor::Top, Some((t.bg_raised, 8.0))),
+            None => body.into(),
+        };
+        container(content).padding(20).into()
+    };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("appear");
+    let _ignored = std::fs::remove_dir_all(&dir);
+    let plain = dir.join("plain");
+    let shot = |progress| {
+        let mut ui = sim(Size::new(220.0, 100.0), card(progress));
+        ui.snapshot(&t.iced_theme()).unwrap()
+    };
+    assert!(shot(None).matches_image(&plain).unwrap(), "saved");
+    assert!(
+        shot(Some(1.0)).matches_image(&plain).unwrap(),
+        "a card that has arrived is drawn as if never moved"
+    );
+    let mid = shot(Some(0.4));
+    if let Some(out) = std::env::var_os("DW_SNAPSHOT_DIR") {
+        mid.matches_image(PathBuf::from(out).join("appear-mid"))
+            .unwrap();
+    }
+    assert!(!mid.matches_image(&plain).unwrap(), "part way it differs");
+}

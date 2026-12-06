@@ -24,8 +24,9 @@ pub(super) struct Scene<'a> {
     pub palette: &'a Palette,
     pub metrics: Metrics,
     pub font: Font,
-    /// Whether the carets are shown (focused, and in the blink's on half).
-    pub caret: bool,
+    /// How opaque the carets are: `0` hidden, `1` shown, in between while
+    /// a smooth blink fades.
+    pub caret: f32,
     /// Whether the pointer is over the gutter, which shows fold markers.
     pub hover_gutter: bool,
     /// Code to underline, characters in order of start.
@@ -177,7 +178,9 @@ impl Row<'_, '_> {
             if e.folds().is_folded(self.line) {
                 self.placeholder(r, display_width(text));
             }
-            if self.scene.caret {
+            if self.scene.caret > 0.0 {
+                let color =
+                    crate::theme::with_alpha(palette.caret, palette.caret.a * self.scene.caret);
                 for s in selections
                     .iter()
                     .filter(|s| (start..=end).contains(&s.head))
@@ -186,7 +189,7 @@ impl Row<'_, '_> {
                     Self::fill(
                         r,
                         self.rect(x - CARET_WIDTH / 2.0, x + CARET_WIDTH / 2.0),
-                        palette.caret,
+                        color,
                     );
                 }
             }

@@ -115,7 +115,8 @@ Built in this order: cleaning first, then the lexers, then the rest.
 
 - [x] Right-click menus on the Project tree, tabs, the editor and grid headers and cells, with the keymap's shortcuts; New File, Rename and Delete from the tree
 - [x] Middle-click closes a tab
-- [ ] One motion system: hover and press fades, tool windows that slide, menus, dialogs and popups that fade and scale, notifications that slide in, smooth editor scrolling, a caret that fades, folds and tree nodes that expand
+- [x] Menus, dialogs and popups that settle in (scale and fade), tool windows that slide open, a caret that fades
+- [ ] Hover and press fades, notifications that slide in, smooth editor scrolling, folds and tree nodes that expand
 - [ ] Recent Files (Ctrl+E), Back and Forward (Ctrl+Alt+Left/Right), Find in Files (Ctrl+Shift+F), File Structure (Ctrl+F12)
 - [ ] Tabs: drag to reorder, preview tabs (italic until edited), pinned tabs, double-click to maximize the editor
 - [ ] Split the editor right or down, or by dragging a tab to an edge

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Search Everywhere popup (Double Shift), and the Go to Line box.
 
+use dataworks_ui::appear::{Anchor, appear};
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, row, scrollable, text, text_input,
@@ -30,7 +31,7 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
     };
     // Appears with a short fade and a small downward settle.
     #[allow(clippy::cast_possible_truncation, reason = "0..=1")]
-    let shown = app.popup_fade.value(app.now) as f32;
+    let shown = app.motions.popup.value(app.now) as f32;
     let t = app.tokens.faded(shown);
     let hits = app.search_hits();
     let tabs = Scope::ALL
@@ -99,7 +100,8 @@ const GO_TO_WIDTH: f32 = 320.0;
 /// Go to Line:Column: a small box under the toolbar, with the cursor's
 /// line and the line count as a hint.
 pub(super) fn go_to_line(app: &App) -> El<'_> {
-    let t = app.tokens;
+    let shown = app.overlay_shown();
+    let t = app.tokens.faded(shown);
     let Some(input) = &app.go_to else {
         return Space::new().into();
     };
@@ -151,7 +153,7 @@ pub(super) fn go_to_line(app: &App) -> El<'_> {
             radius: style::RADIUS_ISLAND.into(),
         },
         shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.3),
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.3 * shown),
             offset: Vector::new(0.0, 6.0),
             blur_radius: 20.0,
         },
@@ -161,7 +163,7 @@ pub(super) fn go_to_line(app: &App) -> El<'_> {
         .on_press(Message::GoTo(GoToEvent::Close));
     iced::widget::stack![
         scrim,
-        container(opaque(card))
+        container(opaque(appear(card, shown, Anchor::Top, None)))
             .center_x(Length::Fill)
             .padding(Padding {
                 top: TOP,

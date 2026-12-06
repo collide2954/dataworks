@@ -209,6 +209,7 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
     let editor = CodeEditor::new(&console.editor, move |a| {
         Message::Sql(SqlEvent::Edit(id, a))
     })
+    .motion(app.motion)
     .id(console_editor_id(id))
     .palette(&palette(t, Language::Sql))
     .height(Length::Fill)
@@ -545,6 +546,7 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
     let cells = !doc.cells.is_empty();
     let keymap = &app.keymap;
     let mut editor = CodeEditor::new(&doc.editor, move |a| Message::Edit(id, a))
+        .motion(app.motion)
         .id(crate::app::editor_id(id))
         .palette(&palette(app.tokens, doc.language))
         .height(Length::Fill)

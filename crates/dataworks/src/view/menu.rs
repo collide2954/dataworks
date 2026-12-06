@@ -2,6 +2,7 @@
 //! The open right-click menu, and the small prompt some of its items ask
 //! (a file name, or whether to delete).
 
+use dataworks_ui::appear::{Anchor, appear};
 use dataworks_ui::{fonts, menu, style};
 use iced::widget::{Space, button, column, container, mouse_area, opaque, row, stack, text_input};
 use iced::{Alignment, Border, Color, Length, Padding, Shadow, Theme, Vector};
@@ -21,7 +22,13 @@ pub(super) fn overlay(app: &App) -> El<'_> {
     };
     let entries = app.menu_entries();
     let at = menu::place(m.at, menu::size(&entries), app.window);
-    let card = menu::view(app.tokens, entries, m.selected);
+    let shown = app.overlay_shown();
+    let card = appear(
+        menu::view(app.tokens.faded(shown), entries, m.selected),
+        shown,
+        Anchor::TopLeft,
+        None,
+    );
     let closer = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
         .on_press(Message::Menu(MenuEvent::Close))
         .on_middle_press(Message::Menu(MenuEvent::Close));
@@ -38,7 +45,8 @@ pub(super) fn overlay(app: &App) -> El<'_> {
 
 /// The prompt of a menu item, below the toolbar like Go to Line.
 pub(super) fn prompt(app: &App) -> El<'_> {
-    let t = app.tokens;
+    let shown = app.overlay_shown();
+    let t = app.tokens.faded(shown);
     let Some(a) = &app.menus.prompt else {
         return Space::new().into();
     };
@@ -99,7 +107,7 @@ pub(super) fn prompt(app: &App) -> El<'_> {
                 radius: style::RADIUS_ISLAND.into(),
             },
             shadow: Shadow {
-                color: Color::from_rgba(0.0, 0.0, 0.0, 0.3),
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.3 * shown),
                 offset: Vector::new(0.0, 6.0),
                 blur_radius: 20.0,
             },
@@ -109,7 +117,7 @@ pub(super) fn prompt(app: &App) -> El<'_> {
         .on_press(Message::Prompt(PromptEvent::Cancel));
     stack![
         scrim,
-        container(opaque(card))
+        container(opaque(appear(card, shown, Anchor::Top, None)))
             .center_x(Length::Fill)
             .padding(Padding {
                 top: PROMPT_TOP,
@@ -126,7 +134,7 @@ fn prompt_button<'a>(
     primary: bool,
     danger: bool,
 ) -> El<'a> {
-    let t = app.tokens;
+    let t = app.tokens.faded(app.overlay_shown());
     let b = button(
         container(label(
             title,

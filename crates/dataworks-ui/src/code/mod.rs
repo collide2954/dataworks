@@ -289,9 +289,51 @@ impl Focus {
         }
     }
 
-    fn caret_shown(&self) -> bool {
-        self.window_focused
-            && ((self.now - self.since).as_millis() / BLINK.as_millis()).is_multiple_of(2)
+    /// How opaque the carets are now, `0..=1`.
+    fn caret_alpha(&self, smooth: bool) -> f32 {
+        if !self.window_focused {
+            return 0.0;
+        }
+        blink(self.now - self.since, smooth).0
+    }
+}
+
+/// How long a smooth caret takes to fade out or in.
+const BLINK_FADE: Duration = Duration::from_millis(150);
+
+/// The caret's opacity `elapsed` after it was last placed, and how long it
+/// stays at that opacity (zero while fading, so every frame is drawn).
+///
+/// A smooth caret, as in JetBrains IDEs, stays on for a blink, fades out,
+/// stays off, then fades back in, all in two blinks; otherwise it is on for
+/// a blink and off for the next.
+fn blink(elapsed: Duration, smooth: bool) -> (f32, Duration) {
+    let period = 2 * BLINK;
+    let nanos = elapsed.as_nanos() % period.as_nanos();
+    let at = Duration::from_nanos(u64::try_from(nanos).unwrap_or(0));
+    if !smooth {
+        return if at < BLINK {
+            (1.0, BLINK.saturating_sub(at))
+        } else {
+            (0.0, period.saturating_sub(at))
+        };
+    }
+    let off_start = BLINK + BLINK_FADE;
+    let fade_in = period.saturating_sub(BLINK_FADE);
+    let eased = |t: Duration| {
+        #[allow(clippy::cast_possible_truncation, reason = "0..=1")]
+        let x = (t.as_secs_f64() / BLINK_FADE.as_secs_f64()).clamp(0.0, 1.0) as f32;
+        // Smoothstep: no jolt at either end.
+        x * x * (3.0 - 2.0 * x)
+    };
+    if at < BLINK {
+        (1.0, BLINK.saturating_sub(at))
+    } else if at < off_start {
+        (1.0 - eased(at.saturating_sub(BLINK)), Duration::ZERO)
+    } else if at < fade_in {
+        (0.0, fade_in.saturating_sub(at))
+    } else {
+        (eased(at.saturating_sub(fade_in)), Duration::ZERO)
     }
 }
 
@@ -348,6 +390,7 @@ pub struct CodeEditor<'a, Message> {
     font: Font,
     width: Length,
     height: Length,
+    smooth_caret: bool,
 }
 
 impl<'a, Message> CodeEditor<'a, Message> {
@@ -365,6 +408,7 @@ impl<'a, Message> CodeEditor<'a, Message> {
             palette: Palette::new(Tokens::DARK),
             metrics: Metrics::default(),
             font: fonts::MONO,
+            smooth_caret: true,
             width: Length::Fill,
             height: Length::Fill,
         }
@@ -419,6 +463,13 @@ impl<'a, Message> CodeEditor<'a, Message> {
     #[must_use]
     pub const fn metrics(mut self, metrics: Metrics) -> Self {
         self.metrics = metrics;
+        self
+    }
+
+    /// Whether the caret fades as it blinks; off under reduced motion.
+    #[must_use]
+    pub const fn motion(mut self, on: bool) -> Self {
+        self.smooth_caret = on;
         self
     }
 
@@ -671,7 +722,12 @@ impl<Message> CodeEditor<'_, Message> {
         }
     }
 
-    fn window(state: &mut State, event: &window::Event, shell: &mut Shell<'_, Message>) {
+    fn window(
+        state: &mut State,
+        event: &window::Event,
+        smooth: bool,
+        shell: &mut Shell<'_, Message>,
+    ) {
         let Some(focus) = &mut state.focus else {
             return;
         };
@@ -684,11 +740,12 @@ impl<Message> CodeEditor<'_, Message> {
             }
             window::Event::RedrawRequested(now) if focus.window_focused => {
                 focus.now = *now;
-                let blink = BLINK.as_millis();
-                let elapsed = (focus.now - focus.since).as_millis();
-                #[allow(clippy::cast_possible_truncation, reason = "under a second")]
-                let wait = Duration::from_millis((blink - elapsed % blink) as u64);
-                shell.request_redraw_at(focus.now + wait);
+                let (_, wait) = blink(focus.now - focus.since, smooth);
+                if wait.is_zero() {
+                    shell.request_redraw();
+                } else {
+                    shell.request_redraw_at(focus.now + wait);
+                }
             }
             _ => {}
         }
@@ -764,7 +821,7 @@ where
         let bounds = layout.bounds();
         match event {
             Event::Window(event) => {
-                Self::window(state, event, shell);
+                Self::window(state, event, self.smooth_caret, shell);
                 if matches!(event, window::Event::RedrawRequested(_)) {
                     shell.request_input_method(&self.input_method(state, bounds));
                     // A big file's parse goes on a slice per frame.
@@ -811,7 +868,9 @@ where
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
         self.fit(bounds);
-        let caret = state.focus.is_some_and(|f| f.caret_shown());
+        let caret = state
+            .focus
+            .map_or(0.0, |f| f.caret_alpha(self.smooth_caret));
         let hover_gutter = cursor
             .position_over(bounds)
             .is_some_and(|p| self.grid(bounds).in_gutter(p));
@@ -869,5 +928,35 @@ where
 {
     fn from(editor: CodeEditor<'a, Message>) -> Self {
         Self::new(editor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn carets_blink_and_fade() {
+        let ms = Duration::from_millis;
+        assert_eq!(blink(ms(0), false), (1.0, BLINK));
+        assert_eq!(blink(ms(600), false), (0.0, ms(400)));
+        let (on, wait) = blink(ms(100), true);
+        assert!((on - 1.0).abs() < f32::EPSILON && wait == ms(400), "on");
+        let (mid, wait) = blink(ms(575), true);
+        assert!(
+            (mid - 0.5).abs() < 0.01 && wait.is_zero(),
+            "fading out: {mid}"
+        );
+        let (off, wait) = blink(ms(700), true);
+        assert!(
+            off.abs() < f32::EPSILON && wait == ms(150),
+            "off until the fade in"
+        );
+        let (rising, _) = blink(ms(900), true);
+        assert!(rising > 0.0 && rising < 1.0, "fading in");
+        assert!(
+            (blink(ms(2100), true).0 - 1.0).abs() < f32::EPSILON,
+            "repeats"
+        );
     }
 }

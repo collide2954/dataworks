@@ -225,7 +225,8 @@ pub fn view<'a, Message: Clone + 'a>(
                 radius: style::RADIUS_MD.into(),
             },
             shadow: Shadow {
-                color: Color::from_rgba(0.0, 0.0, 0.0, 0.28),
+                // Faded tokens fade the shadow too.
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.28 * t.bg_raised.a),
                 offset: Vector::new(0.0, 4.0),
                 blur_radius: 14.0,
             },

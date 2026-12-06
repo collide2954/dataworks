@@ -13,8 +13,10 @@
 //! * [`motion`]: short eased transitions, as pure functions of time.
 //! * [`splitter`]: draggable gaps that resize islands.
 //! * [`menu`]: right-click menus.
+//! * [`appear`]: overlays scaling and settling into place.
 #![forbid(unsafe_code)]
 
+pub mod appear;
 pub mod brand;
 pub mod chart;
 pub mod code;

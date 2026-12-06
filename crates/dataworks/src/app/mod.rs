@@ -18,6 +18,7 @@ mod python;
 mod run;
 mod settings;
 mod sql;
+mod transitions;
 mod watch;
 mod welcome;
 
@@ -386,8 +387,8 @@ pub(crate) struct App {
     pub motion: bool,
     /// The time views render at: the latest animation frame.
     pub now: Instant,
-    /// Search Everywhere appearing (`0..=1`).
-    pub popup_fade: Tween,
+    /// Transitions in flight.
+    pub motions: transitions::Motions,
     saved_tools: Option<ToolWindows>,
     double_shift: DoubleShift,
     started: Instant,
@@ -466,7 +467,7 @@ impl App {
             notice: None,
             motion: false,
             now,
-            popup_fade: Tween::settled(1.0, now),
+            motions: transitions::Motions::new(now, ToolWindows::default()),
             saved_tools: None,
             double_shift: DoubleShift::default(),
             started: now,
@@ -772,6 +773,7 @@ impl App {
             Message::Watch(WatchEvent::Poll) | Message::CloseTab(_) | Message::Command(_)
         );
         let task = self.handle(message);
+        self.animate_changes();
         self.relint();
         for tab in &mut self.tabs {
             if let TabContent::Document(doc) = &mut tab.content {
@@ -826,6 +828,7 @@ impl App {
             Ok(state) => {
                 self.layout = state.layout;
                 self.tools = state.tools;
+                self.motions.open_already(self.tools);
                 let tasks = self.reopen(&state);
                 self.saved = state;
                 tasks
@@ -1304,9 +1307,9 @@ impl App {
     fn open_popup(&mut self, scope: Scope) -> Task<Message> {
         if self.popup.is_none() {
             let now = self.tick();
-            self.popup_fade = Tween::settled(0.0, now);
+            self.motions.popup = Tween::settled(0.0, now);
             ease(
-                &mut self.popup_fade,
+                &mut self.motions.popup,
                 1.0,
                 now,
                 motion::STANDARD,
@@ -1538,7 +1541,7 @@ impl App {
     /// Whether any transition is still moving, so frames are needed.
     pub(crate) fn is_animating(&self) -> bool {
         self.motion
-            && (self.popup_fade.is_animating(self.now)
+            && (self.motions.is_animating(self.now)
                 || self
                     .tabs
                     .iter()
@@ -1983,11 +1986,11 @@ packages:
     fn popup_fades_in_once() {
         let mut a = app(Args::default());
         let _task = a.update(Message::Command(Command::SearchEverywhere));
-        assert!(a.popup_fade.value(a.now) < 1.0, "starts transparent");
+        assert!(a.motions.popup.value(a.now) < 1.0, "starts transparent");
         assert!(a.is_animating(), "fading");
         let _task = a.update(Message::Frame(a.now + motion::STANDARD));
         assert!(
-            (a.popup_fade.value(a.now) - 1.0).abs() < 1e-9,
+            (a.motions.popup.value(a.now) - 1.0).abs() < 1e-9,
             "fully shown"
         );
         let _task = a.update(Message::Command(Command::GoToFile));
@@ -2133,7 +2136,7 @@ packages:
         assert!((table(&a).view.y - 130.0).abs() < 1e-9, "wheel jumps");
         let _task = a.update(Message::Command(Command::SearchEverywhere));
         assert!(
-            (a.popup_fade.value(a.now) - 1.0).abs() < 1e-9,
+            (a.motions.popup.value(a.now) - 1.0).abs() < 1e-9,
             "popup appears"
         );
         let profile = table(&a).dataset.profile(0).unwrap();

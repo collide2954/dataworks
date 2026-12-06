@@ -64,6 +64,7 @@ pub(super) fn window(app: &App) -> El<'_> {
     .height(Length::Fill);
     modal(
         t,
+        app.overlay_shown(),
         column![header, hline(t), content].into(),
         (WIDTH, HEIGHT),
         Message::Help(HelpEvent::Close),

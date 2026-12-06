@@ -91,20 +91,25 @@ fn workbench(app: &App) -> El<'_> {
     let mut body = row![tools::left_stripe(app), Space::new().width(gap)];
     if let Some(tool) = app.tools.left {
         body = body
-            .push(island(t, tools::tool_window(app, tool)).width(sizes.left))
+            .push(
+                island(t, tools::tool_window(app, tool))
+                    .width(sizes.left * app.side_shown(Side::Left)),
+            )
             .push(split(Side::Left, Axis::Horizontal));
     }
     let mut center = column![island(t, editor::editor(app))];
     if let Some(tool) = app.tools.bottom {
-        center = center
-            .push(split(Side::Bottom, Axis::Vertical))
-            .push(island(t, tools::tool_window(app, tool)).height(sizes.bottom));
+        center = center.push(split(Side::Bottom, Axis::Vertical)).push(
+            island(t, tools::tool_window(app, tool))
+                .height(sizes.bottom * app.side_shown(Side::Bottom)),
+        );
     }
     body = body.push(center.width(Length::Fill));
     if let Some(tool) = app.tools.right {
-        body = body
-            .push(split(Side::Right, Axis::Horizontal))
-            .push(island(t, tools::tool_window(app, tool)).width(sizes.right));
+        body = body.push(split(Side::Right, Axis::Horizontal)).push(
+            island(t, tools::tool_window(app, tool))
+                .width(sizes.right * app.side_shown(Side::Right)),
+        );
     }
     body = body
         .push(Space::new().width(gap))
