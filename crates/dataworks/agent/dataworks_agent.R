@@ -239,7 +239,9 @@ local({
     close(out$con)
     out$con <- NULL
     last <- lines[length(lines)]
-    text <- paste0(c(paste0(complete, "\n"), if (nzchar(last)) last), collapse = "")
+    # paste0() would make one "\n" of no lines at all.
+    if (length(complete)) complete <- paste0(complete, "\n")
+    text <- paste0(c(complete, if (nzchar(last)) last), collapse = "")
     send_stream(rid, "stdout", text)
   }
 

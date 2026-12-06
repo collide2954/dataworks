@@ -409,6 +409,7 @@ pub(super) fn tab_card<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
                 match doc.language {
                     Language::Python => "Python",
                     Language::Sql => "SQL",
+                    Language::R => "R",
                     Language::Plain => "Text",
                 }
                 .to_owned(),

@@ -49,6 +49,10 @@ struct Profile {
     long: fn(usize) -> String,
     /// Draws a plot.
     plot: &'static str,
+    /// Prints `one`, writes `two` to standard error, prints `three`.
+    interleaved: &'static str,
+    /// Prints `a` without a line break, then `b` with one.
+    partial: &'static str,
 }
 
 const PYTHON: Profile = Profile {
@@ -64,6 +68,8 @@ const PYTHON: Profile = Profile {
     slow: "import time\ntime.sleep(60)",
     long: |n| format!("print('x' * {n})\nprint('ü€😀')"),
     plot: "import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])",
+    interleaved: "import sys\nprint('one')\nsys.stderr.write('two\\n')\nprint('three')",
+    partial: "print('a', end='')\nprint('b')",
 };
 
 const R: Profile = Profile {
@@ -79,6 +85,8 @@ const R: Profile = Profile {
     slow: "Sys.sleep(60)",
     long: |n| format!("cat(strrep('x', {n}), '\\n', sep = '')\ncat('ü€😀\\n')"),
     plot: "plot(1:10)",
+    interleaved: "cat('one\\n')\nmessage('two')\ncat('three\\n')",
+    partial: "cat('a')\ncat('b\\n')",
 };
 
 /// A running agent.
@@ -351,6 +359,62 @@ fn shows_the_last_value() {
         let values = text_values(&replies);
         assert_eq!(values.len(), 1, "{}: one value: {replies:?}", p.language);
         assert!(values[0].contains("42"), "{}: {values:?}", p.language);
+        assert!(
+            stream(&replies, StreamName::Stdout).is_empty(),
+            "{}: a value is not printed output: {replies:?}",
+            p.language
+        );
+    });
+}
+
+#[test]
+fn keeps_output_in_the_order_written() {
+    each(|p, a| {
+        let replies = a.execute(p.interleaved);
+        assert_eq!(status(&replies), ExecStatus::Ok, "{}", p.language);
+        let order: Vec<(StreamName, &str)> = replies
+            .iter()
+            .filter_map(|m| match m {
+                Message::Stream { name, text, .. } => Some((*name, text.as_str())),
+                _ => None,
+            })
+            .collect();
+        let at = |s: &str| order.iter().position(|(_, t)| t.contains(s));
+        assert!(
+            at("one") < at("two") && at("two") < at("three") && at("one").is_some(),
+            "{}: {order:?}",
+            p.language
+        );
+        let replies = a.execute(p.partial);
+        assert_eq!(
+            stream(&replies, StreamName::Stdout),
+            "ab\n",
+            "{}",
+            p.language
+        );
+    });
+}
+
+#[test]
+fn reports_warnings_after_the_output() {
+    each(|p, a| {
+        if p.language != "r" {
+            return; // Python prints warnings itself, as a stderr write.
+        }
+        let replies =
+            a.execute("f <- function() { warning('careful'); 1 }\nx <- f()\ncat('done\\n')");
+        assert_eq!(
+            status(&replies),
+            ExecStatus::Ok,
+            "a warning is not an error"
+        );
+        let err = stream(&replies, StreamName::Stderr);
+        assert_eq!(err, "Warning message:\nIn f() : careful\n", "as R says it");
+        assert_eq!(
+            stream(&replies, StreamName::Stdout),
+            "done\n",
+            "output goes on"
+        );
     });
 }
 

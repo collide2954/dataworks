@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use crate::{python, sql};
+use crate::{python, r, sql};
 
 /// The languages DataWorks highlights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -17,6 +17,8 @@ pub enum Language {
     Python,
     /// SQL.
     Sql,
+    /// R.
+    R,
 }
 
 impl Language {
@@ -26,6 +28,7 @@ impl Language {
         match ext.to_ascii_lowercase().as_str() {
             "py" | "pyi" | "pyw" => Self::Python,
             "sql" => Self::Sql,
+            "r" => Self::R,
             _ => Self::Plain,
         }
     }
@@ -34,7 +37,7 @@ impl Language {
     #[must_use]
     pub const fn line_comment(self) -> Option<&'static str> {
         match self {
-            Self::Python => Some("#"),
+            Self::Python | Self::R => Some("#"),
             Self::Sql => Some("--"),
             Self::Plain => None,
         }
@@ -91,6 +94,8 @@ pub enum LineState {
     Python(python::State),
     /// Inside a SQL string, quoted name or comment.
     Sql(sql::State),
+    /// Inside an R string.
+    R(r::State),
 }
 
 /// The tagged spans of `line` in `language`, sorted and not overlapping,
@@ -102,7 +107,7 @@ pub fn highlight_line(language: Language, line: &str, state: LineState) -> (Vec<
         Language::Python => {
             let state = match state {
                 LineState::Python(s) => s,
-                LineState::Start | LineState::Sql(_) => python::State::Normal,
+                LineState::Start | LineState::Sql(_) | LineState::R(_) => python::State::Normal,
             };
             let (spans, end) = python_line(line, state);
             (
@@ -113,13 +118,21 @@ pub fn highlight_line(language: Language, line: &str, state: LineState) -> (Vec<
         Language::Sql => {
             let state = match state {
                 LineState::Sql(s) => s,
-                LineState::Start | LineState::Python(_) => sql::State::Normal,
+                LineState::Start | LineState::Python(_) | LineState::R(_) => sql::State::Normal,
             };
             let (spans, end) = sql_line(line, state);
             (
                 spans,
                 normal_or(end == sql::State::Normal, LineState::Sql(end)),
             )
+        }
+        Language::R => {
+            let state = match state {
+                LineState::R(s) => s,
+                LineState::Start | LineState::Python(_) | LineState::Sql(_) => r::State::Normal,
+            };
+            let (spans, end) = r_line(line, state);
+            (spans, normal_or(end == r::State::Normal, LineState::R(end)))
         }
     }
 }
@@ -420,6 +433,170 @@ fn sql_line(line: &str, state: sql::State) -> (Vec<Span>, sql::State) {
     (out, end)
 }
 
+/// R functions common enough to color as built in, sorted.
+const R_BUILTINS: [&str; 64] = [
+    "Filter",
+    "Map",
+    "Reduce",
+    "Sys.Date",
+    "Sys.time",
+    "abs",
+    "apply",
+    "as.character",
+    "as.factor",
+    "as.integer",
+    "as.numeric",
+    "c",
+    "cat",
+    "cbind",
+    "data.frame",
+    "do.call",
+    "exp",
+    "factor",
+    "format",
+    "get",
+    "head",
+    "identical",
+    "ifelse",
+    "invisible",
+    "is.na",
+    "is.null",
+    "lapply",
+    "length",
+    "levels",
+    "library",
+    "list",
+    "log",
+    "mapply",
+    "matrix",
+    "max",
+    "mean",
+    "median",
+    "message",
+    "min",
+    "names",
+    "nchar",
+    "ncol",
+    "nrow",
+    "order",
+    "paste",
+    "paste0",
+    "print",
+    "range",
+    "rbind",
+    "rep",
+    "require",
+    "rev",
+    "round",
+    "sapply",
+    "seq",
+    "seq_along",
+    "seq_len",
+    "sort",
+    "sprintf",
+    "sqrt",
+    "stop",
+    "sum",
+    "tail",
+    "unique",
+];
+
+/// The tag for an R name, from the tokens before and after it; `in_params`
+/// when it is directly inside a `function`'s parameter list.
+fn r_identifier(
+    word: &str,
+    prev: Option<(r::TokenKind, &str)>,
+    next: Option<(r::TokenKind, &str)>,
+    after_next: Option<(r::TokenKind, &str)>,
+    in_params: bool,
+) -> Option<Tag> {
+    use r::TokenKind as K;
+    let separated = matches!(prev, Some((K::Punctuation, "(" | ",")));
+    let named = matches!(next, Some((K::Operator, "=")));
+    let defines = matches!(next, Some((K::Operator, "<-" | "=")))
+        && matches!(after_next, Some((K::Keyword, "function" | "\\")));
+    if separated && (in_params || named) {
+        Some(Tag::Parameter)
+    } else if matches!(next, Some((K::Operator, "::" | ":::"))) {
+        Some(Tag::Type)
+    } else if defines || matches!(next, Some((K::Punctuation, "("))) {
+        let qualified = matches!(prev, Some((K::Operator, "::" | ":::")));
+        Some(
+            if !defines && !qualified && R_BUILTINS.binary_search(&word).is_ok() {
+                Tag::Builtin
+            } else {
+                Tag::Function
+            },
+        )
+    } else if matches!(prev, Some((K::Operator, "$") | (K::Punctuation, "@"))) {
+        Some(Tag::Property)
+    } else {
+        None
+    }
+}
+
+/// Tags for one line of R.
+fn r_line(line: &str, state: r::State) -> (Vec<Span>, r::State) {
+    use r::TokenKind as K;
+    let (tokens, end) = r::scan(line, state);
+    let text = |i: usize| &line[tokens[i].range.clone()];
+    let code: Vec<usize> = (0..tokens.len())
+        .filter(|&i| !matches!(tokens[i].kind, K::Whitespace | K::Comment))
+        .collect();
+    let mut out = Vec::new();
+    // Bracket depth inside a `function`'s parameter list, once it opens.
+    let mut params: Option<usize> = None;
+    let mut after_function = false;
+    for (n, &i) in code.iter().enumerate() {
+        let prev = n.checked_sub(1).map(|k| code[k]);
+        let next = code.get(n + 1).copied();
+        let after_next = code.get(n + 2).copied();
+        let word = text(i);
+        let tag = match tokens[i].kind {
+            K::Keyword if r::is_constant(word) => Some(Tag::Constant),
+            K::Keyword => {
+                after_function = word == "function" || word == "\\";
+                Some(Tag::Keyword)
+            }
+            K::Identifier => {
+                let at = |j: Option<usize>| j.map(|j| (tokens[j].kind, text(j)));
+                r_identifier(word, at(prev), at(next), at(after_next), params == Some(1))
+            }
+            K::String => Some(Tag::String),
+            K::Escape => Some(Tag::Escape),
+            K::Number => Some(Tag::Number),
+            K::Operator => Some(Tag::Operator),
+            K::QuotedIdentifier | K::Punctuation | K::Comment | K::Whitespace => None,
+        };
+        if tokens[i].kind == K::Punctuation {
+            match (word, params) {
+                ("(", None) if after_function => params = Some(1),
+                ("(" | "[" | "{", Some(d)) => params = Some(d + 1),
+                (")" | "]" | "}", Some(1)) => {
+                    params = None;
+                    after_function = false;
+                }
+                (")" | "]" | "}", Some(d)) => params = Some(d - 1),
+                _ => {}
+            }
+        }
+        if let Some(tag) = tag {
+            out.push(Span {
+                range: tokens[i].range.clone(),
+                tag,
+            });
+        }
+    }
+    add_comments(
+        &mut out,
+        tokens
+            .iter()
+            .filter(|t| t.kind == K::Comment)
+            .map(|t| t.range.clone()),
+    );
+    (out, end)
+}
+
 /// Adds comment spans to `out`, keeping it sorted. A comment's line break
 /// is not part of it.
 fn add_comments(out: &mut Vec<Span>, comments: impl Iterator<Item = Range<usize>>) {
@@ -459,6 +636,72 @@ mod tests {
             "plain text"
         );
         assert!(BUILTINS.windows(2).all(|w| w[0] < w[1]), "sorted");
+        assert!(R_BUILTINS.windows(2).all(|w| w[0] < w[1]), "sorted");
+        assert_eq!(Language::from_extension("R"), Language::R, "R");
+        assert_eq!(Language::R.line_comment(), Some("#"), "R");
+    }
+
+    #[test]
+    fn highlights_r() {
+        use Tag as T;
+        assert_eq!(
+            tags(Language::R, "by_zone <- function(df, n = 10L) {"),
+            [
+                ("by_zone", T::Function),
+                ("<-", T::Operator),
+                ("function", T::Keyword),
+                ("df", T::Parameter),
+                ("n", T::Parameter),
+                ("=", T::Operator),
+                ("10L", T::Number),
+            ]
+        );
+        assert_eq!(
+            tags(
+                Language::R,
+                "x <- dplyr::filter(trips, fare > 2) |> head(n = 5) # top"
+            ),
+            [
+                ("<-", T::Operator),
+                ("dplyr", T::Type),
+                ("::", T::Operator),
+                ("filter", T::Function),
+                (">", T::Operator),
+                ("2", T::Number),
+                ("|>", T::Operator),
+                ("head", T::Builtin),
+                ("n", T::Parameter),
+                ("=", T::Operator),
+                ("5", T::Number),
+                ("# top", T::Comment),
+            ]
+        );
+        assert_eq!(
+            tags(Language::R, "if (is.na(d$fare)) NULL else \"a\\n\""),
+            [
+                ("if", T::Keyword),
+                ("is.na", T::Builtin),
+                ("$", T::Operator),
+                ("fare", T::Property),
+                ("NULL", T::Constant),
+                ("else", T::Keyword),
+                ("\"a", T::String),
+                ("\\n", T::Escape),
+                ("\"", T::String),
+            ]
+        );
+        assert_eq!(
+            tags(Language::R, "sq <- \\(v) v^2"),
+            [
+                ("sq", T::Function),
+                ("<-", T::Operator),
+                ("\\", T::Keyword),
+                ("v", T::Parameter),
+                ("^", T::Operator),
+                ("2", T::Number),
+            ],
+            "a lambda"
+        );
     }
 
     #[test]
@@ -623,6 +866,19 @@ mod tests {
         let (_, s) = highlight_line(Language::Sql, "x", LineState::Python(python::State::Normal));
         assert_eq!(s, LineState::Start, "fresh");
         let (_, s) = highlight_line(Language::Python, "x", LineState::Sql(sql::State::String));
+        assert_eq!(s, LineState::Start, "fresh");
+
+        let (_, state) = highlight_line(Language::R, "x <- 'a", LineState::Start);
+        assert!(matches!(state, LineState::R(_)), "open R string");
+        let (spans, state) = highlight_line(Language::R, "b' + 1", state);
+        assert_eq!(
+            (spans[0].tag, state),
+            (Tag::String, LineState::Start),
+            "closed"
+        );
+        let (_, s) = highlight_line(Language::R, "x", LineState::Sql(sql::State::String));
+        assert_eq!(s, LineState::Start, "fresh");
+        let (_, s) = highlight_line(Language::Sql, "x", LineState::R(r::State::Normal));
         assert_eq!(s, LineState::Start, "fresh");
     }
 }
