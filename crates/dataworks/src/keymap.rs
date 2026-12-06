@@ -53,6 +53,9 @@ pub(crate) enum Command {
     PreviousTab,
     ToggleTheme,
     OpenSettings,
+    IncreaseFontSize,
+    DecreaseFontSize,
+    ResetFontSize,
     CloseProject,
     Help,
     ReportProblem,
@@ -61,7 +64,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 52] = [
+    pub(crate) const ALL: [Self; 55] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -110,6 +113,9 @@ impl Command {
         Self::PreviousTab,
         Self::ToggleTheme,
         Self::OpenSettings,
+        Self::IncreaseFontSize,
+        Self::DecreaseFontSize,
+        Self::ResetFontSize,
         Self::CloseProject,
         Self::Help,
         Self::ReportProblem,
@@ -169,6 +175,9 @@ impl Command {
             Self::PreviousTab => "Select Previous Tab",
             Self::ToggleTheme => "Switch Light/Dark Theme",
             Self::OpenSettings => "Settings…",
+            Self::IncreaseFontSize => "Increase Font Size",
+            Self::DecreaseFontSize => "Decrease Font Size",
+            Self::ResetFontSize => "Reset Font Size",
             Self::CloseProject => "Close Project",
             Self::Help => "Help",
             Self::ReportProblem => "Report a Problem…",
@@ -350,6 +359,9 @@ const fn physical_char(physical: Physical) -> Option<char> {
         Code::Digit7 => '7',
         Code::Backquote => '`',
         Code::Slash => '/',
+        // Shift turns these into `>` and `<` on many layouts.
+        Code::Period => '.',
+        Code::Comma => ',',
         _ => return None,
     })
 }
@@ -463,6 +475,8 @@ impl Keymap {
             (c(Char('e')).alt().shift(), Command::RunSelection),
             (c(F(12)).alt(), Command::Tool(Tool::Terminal)),
             (c(Char('`')).ctrl(), Command::ToggleTheme),
+            (c(Char('.')).alt().shift(), Command::IncreaseFontSize),
+            (c(Char(',')).alt().shift(), Command::DecreaseFontSize),
             (c(F(1)), Command::Help),
         ]);
         Self { platform, bindings }

@@ -415,6 +415,12 @@ type OnRunCell<'a, Message> = Box<dyn Fn(usize) -> Message + 'a>;
 /// Makes a message from the word under the pointer.
 type OnHover<'a, Message> = Box<dyn Fn(Option<Range<usize>>) -> Message + 'a>;
 
+/// Makes a message from a zoom: wheel notches, positive to enlarge.
+type OnZoom<'a, Message> = Box<dyn Fn(f32) -> Message + 'a>;
+
+/// Wheel movement in pixels that counts as one notch (trackpads).
+const PIXELS_PER_NOTCH: f32 = 50.0;
+
 /// A code editor showing `editor`.
 pub struct CodeEditor<'a, Message> {
     editor: &'a Editor,
@@ -424,6 +430,7 @@ pub struct CodeEditor<'a, Message> {
     problems: Vec<Range<usize>>,
     cells: Vec<usize>,
     on_run_cell: Option<OnRunCell<'a, Message>>,
+    on_zoom: Option<OnZoom<'a, Message>>,
     id: Option<widget::Id>,
     palette: Palette,
     metrics: Metrics,
@@ -444,6 +451,7 @@ impl<'a, Message> CodeEditor<'a, Message> {
             problems: Vec::new(),
             cells: Vec::new(),
             on_run_cell: None,
+            on_zoom: None,
             id: None,
             palette: Palette::new(Tokens::DARK),
             metrics: Metrics::default(),
@@ -489,6 +497,15 @@ impl<'a, Message> CodeEditor<'a, Message> {
     pub fn cells(mut self, lines: Vec<usize>, on_run: impl Fn(usize) -> Message + 'a) -> Self {
         self.cells = lines;
         self.on_run_cell = Some(Box::new(on_run));
+        self
+    }
+
+    /// Message produced by Ctrl+wheel (Cmd+wheel on macOS) with the
+    /// notches turned, positive away from the user; without it the wheel
+    /// scrolls whatever the modifiers.
+    #[must_use]
+    pub fn on_zoom(mut self, f: impl Fn(f32) -> Message + 'a) -> Self {
+        self.on_zoom = Some(Box::new(f));
         self
     }
 
@@ -632,30 +649,22 @@ impl<'a, Message> CodeEditor<'a, Message> {
                 self.hovered(state, &grid, cursor.position_over(bounds), shell);
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) => state.dragging = false,
-            mouse::Event::WheelScrolled { delta } if cursor.is_over(bounds) => {
-                let (x, y) = match *delta {
-                    mouse::ScrollDelta::Lines { x, y } => (-x * WHEEL_ROWS, -y * WHEEL_ROWS),
-                    mouse::ScrollDelta::Pixels { x, y } => (-x / grid.cell, -y / grid.line),
-                };
-                let (x, y) = if state.modifiers.shift() {
-                    (y, x)
+            mouse::Event::WheelScrolled { delta }
+                if cursor.is_over(bounds) && state.modifiers.command() =>
+            {
+                if let Some(on_zoom) = &self.on_zoom {
+                    let notches = match *delta {
+                        mouse::ScrollDelta::Lines { y, .. } => y,
+                        mouse::ScrollDelta::Pixels { y, .. } => y / PIXELS_PER_NOTCH,
+                    };
+                    shell.publish(on_zoom(notches));
+                    shell.capture_event();
                 } else {
-                    (x, y)
-                };
-                state.partial += Vector::new(x, y);
-                let whole = Vector::new(state.partial.x.trunc(), state.partial.y.trunc());
-                state.partial -= whole;
-                let before = view.top();
-                #[allow(clippy::cast_possible_truncation, reason = "a few rows")]
-                {
-                    view.scroll(whole.y as isize, self.editor.rows());
-                    view.scroll_columns(whole.x as isize);
+                    self.wheel(state, view, &grid, *delta, shell);
                 }
-                if self.motion {
-                    state.glide(before, view.top(), Instant::now());
-                }
-                shell.request_redraw();
-                shell.capture_event();
+            }
+            mouse::Event::WheelScrolled { delta } if cursor.is_over(bounds) => {
+                self.wheel(state, view, &grid, *delta, shell);
             }
             _ => {}
         }
@@ -663,6 +672,40 @@ impl<'a, Message> CodeEditor<'a, Message> {
 }
 
 impl<Message> CodeEditor<'_, Message> {
+    /// Scrolls by a wheel `delta`, sideways with Shift.
+    fn wheel(
+        &self,
+        state: &mut State,
+        view: &dataworks_editor::View,
+        grid: &Grid,
+        delta: mouse::ScrollDelta,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let (x, y) = match delta {
+            mouse::ScrollDelta::Lines { x, y } => (-x * WHEEL_ROWS, -y * WHEEL_ROWS),
+            mouse::ScrollDelta::Pixels { x, y } => (-x / grid.cell, -y / grid.line),
+        };
+        let (x, y) = if state.modifiers.shift() {
+            (y, x)
+        } else {
+            (x, y)
+        };
+        state.partial += Vector::new(x, y);
+        let whole = Vector::new(state.partial.x.trunc(), state.partial.y.trunc());
+        state.partial -= whole;
+        let before = view.top();
+        #[allow(clippy::cast_possible_truncation, reason = "a few rows")]
+        {
+            view.scroll(whole.y as isize, self.editor.rows());
+            view.scroll_columns(whole.x as isize);
+        }
+        if self.motion {
+            state.glide(before, view.top(), Instant::now());
+        }
+        shell.request_redraw();
+        shell.capture_event();
+    }
+
     /// Tells the app when the pointer, now at `p`, moves onto another word.
     fn hovered(
         &self,

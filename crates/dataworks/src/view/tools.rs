@@ -163,7 +163,13 @@ pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
     }
     header = header
         .push(Space::new().width(Length::Fill))
-        .push(icon_button(t, Icon::More, 24.0, None))
+        .push(tip(
+            t,
+            icon_button(t, Icon::More, 24.0, None),
+            "Options",
+            None,
+            Position::Bottom,
+        ))
         .push(tip(
             t,
             icon_button(

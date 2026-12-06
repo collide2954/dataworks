@@ -59,7 +59,42 @@ pub(super) fn editor(app: &App) -> El<'_> {
             super::with_menu(console_view(app, tab.id, c), MenuTarget::Editor(tab.id))
         }
     };
+    let body: El<'_> = if app.zoom.hint_shown(app.now) {
+        iced::widget::stack![body, zoom_hint(app)].into()
+    } else {
+        body
+    };
     column![tab_strip(app), body].width(Length::Fill).into()
+}
+
+/// The font size after a zoom, with a way back, in the editor's top-right
+/// corner for a moment.
+fn zoom_hint(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let size = app.zoom.size();
+    let mut body = row![label(
+        format!("Font size: {size:.0} pt"),
+        TextSize::Body,
+        t.text
+    )]
+    .spacing(12)
+    .align_y(Alignment::Center);
+    if (size - crate::app::ZOOM_DEFAULT).abs() > f32::EPSILON {
+        body = body.push(
+            button(label(
+                format!("Reset to {:.0} pt", crate::app::ZOOM_DEFAULT),
+                TextSize::Body,
+                t.accent,
+            ))
+            .padding(0)
+            .style(|_: &Theme, _| button::Style::default())
+            .on_press(Message::Command(Command::ResetFontSize)),
+        );
+    }
+    container(container(body).padding([6, 10]).style(style::card(t)))
+        .align_right(Length::Fill)
+        .padding([8.0, INSET])
+        .into()
 }
 
 fn tab_strip(app: &App) -> El<'_> {
@@ -214,6 +249,8 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
         Message::Sql(SqlEvent::Edit(id, a))
     })
     .motion(app.motion)
+    .metrics(app.zoom.metrics())
+    .on_zoom(Message::Zoom)
     .id(console_editor_id(id))
     .palette(&palette(t, Language::Sql))
     .height(Length::Fill)
@@ -235,7 +272,7 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
     let body: El<'a> = match &console.completion {
         Some(s) => iced::widget::stack![
             sql_code(app, id, editor),
-            suggestions(t, id, s, &console.editor)
+            suggestions(t, id, s, &console.editor, app.zoom.metrics())
         ]
         .into(),
         None => sql_code(app, id, editor),
@@ -247,7 +284,13 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
 const SUGGESTIONS_SHOWN: usize = 10;
 
 /// The completion popup, placed under the word being completed.
-fn suggestions<'a>(t: Tokens, id: TabId, s: &'a Suggestions, editor: &Editor) -> El<'a> {
+fn suggestions<'a>(
+    t: Tokens,
+    id: TabId,
+    s: &'a Suggestions,
+    editor: &Editor,
+    metrics: Metrics,
+) -> El<'a> {
     let first = s
         .selected
         .saturating_sub(SUGGESTIONS_SHOWN - 1)
@@ -298,7 +341,6 @@ fn suggestions<'a>(t: Tokens, id: TabId, s: &'a Suggestions, editor: &Editor) ->
             ..container::Style::default()
         });
     // Under the word, shifted left so the suggestions line up with it.
-    let metrics = Metrics::default();
     let origin = cell_origin(editor, metrics, s.line, s.column);
     let text_start = CARD_PAD + ROW_PAD + fonts::BODY + ICON_GAP;
     let x = origin.x - text_start;
@@ -551,6 +593,8 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
     let keymap = &app.keymap;
     let mut editor = CodeEditor::new(&doc.editor, move |a| Message::Edit(id, a))
         .motion(app.motion)
+        .metrics(app.zoom.metrics())
+        .on_zoom(Message::Zoom)
         .id(crate::app::editor_id(id))
         .palette(&palette(app.tokens, doc.language))
         .height(Length::Fill)

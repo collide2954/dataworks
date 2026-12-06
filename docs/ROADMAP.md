@@ -123,7 +123,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Recent Files (Ctrl+E), Back and Forward (Ctrl+Alt+Left/Right and the mouse side buttons), Find in Files (Ctrl+Shift+F) with a preview, File Structure (Ctrl+F12) for Python, SQL and Markdown
 - [ ] Tabs: drag to reorder, preview tabs (italic until edited), pinned tabs, double-click to maximize the editor
 - [ ] Split the editor right or down, or by dragging a tab to an edge
-- [ ] Ctrl+wheel zoom; a tooltip with name and shortcut on every toolbar and stripe button
+- [x] Ctrl+wheel zoom (and Alt+Shift+. or ,) with a font size hint; a tooltip with name and shortcut on every toolbar and stripe button
 
 ## M4: Language agents
 

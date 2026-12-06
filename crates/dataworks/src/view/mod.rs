@@ -239,6 +239,11 @@ fn icon_button<'a>(t: Tokens, icon: Icon, size: f32, msg: Option<Message>) -> El
 
 /// Wraps `content` in a JetBrains-style tooltip: a title and an optional
 /// shortcut in a dimmer color.
+/// How long the pointer rests on a button before its tooltip shows, so
+/// tooltips do not flicker past as the pointer crosses the toolbar.
+const TIP_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// A button's tooltip: its name, then its shortcut, if any, in a card.
 fn tip<'a>(
     t: Tokens,
     content: impl Into<El<'a>>,
@@ -256,6 +261,7 @@ fn tip<'a>(
         position,
     )
     .gap(6)
+    .delay(TIP_DELAY)
     .into()
 }
 
@@ -1023,6 +1029,40 @@ mod tests {
         );
         assert!(ui.find("1").is_ok(), "counted");
         let _snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+    }
+
+    /// After a zoom, the editor says its new font size and offers a reset.
+    #[test]
+    fn zoom_shows_its_size_with_a_reset() {
+        let d = workspace();
+        std::fs::write(d.path().join("a.py"), "def f(x):\n    return x * 2\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        a.motion = false;
+        let _id = open_now(&mut a, d.path().join("a.py"));
+        for _ in 0..3 {
+            let _task = a.update(Message::Command(Command::IncreaseFontSize));
+        }
+        render_as(&a, "zoom");
+        let settings = iced::Settings {
+            default_font: fonts::UI,
+            fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
+            ..iced::Settings::default()
+        };
+        let mut ui =
+            Simulator::with_size(settings.clone(), iced::Size::new(1280.0, 800.0), view(&a));
+        assert!(ui.find("Font size: 16 pt").is_ok());
+        ui.click("Reset to 13 pt").unwrap();
+        assert!(
+            ui.into_messages()
+                .any(|m| matches!(m, Message::Command(Command::ResetFontSize)))
+        );
+        let _task = a.update(Message::Command(Command::ResetFontSize));
+        let mut ui = Simulator::with_size(settings, iced::Size::new(1280.0, 800.0), view(&a));
+        assert!(ui.find("Font size: 13 pt").is_ok(), "still says the size");
+        assert!(ui.find("Reset to 13 pt").is_err(), "nothing to reset");
     }
 
     /// Pins a notification balloon's pixels and its place in the corner.

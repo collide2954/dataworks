@@ -23,6 +23,7 @@ use iced_test::simulator::{self, Simulator};
 enum Msg {
     Edit(Action),
     Run,
+    Zoom(f32),
 }
 
 fn settings() -> iced::Settings {
@@ -195,6 +196,40 @@ fn turns_clicks_into_actions() {
             .any(|m| matches!(m, Msg::Edit(Action::Drag { row: 2, .. }))),
         "dragged: {msgs:?}"
     );
+}
+
+#[test]
+fn ctrl_wheel_zooms_instead_of_scrolling() {
+    let long = SOURCE.repeat(20);
+    let editor = Editor::new(&long, Language::Python);
+    let zooming: Element<'_, Msg> = CodeEditor::new(&editor, Msg::Edit)
+        .on_zoom(Msg::Zoom)
+        .into();
+    let mut ui = Simulator::with_size(settings(), SIZE, zooming);
+    ui.point_at(Point::new(200.0, 100.0));
+    ui.simulate([Event::Keyboard(keyboard::Event::ModifiersChanged(
+        Modifiers::COMMAND,
+    ))]);
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Lines { x: 0.0, y: 1.0 },
+    })]);
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Pixels { x: 0.0, y: -25.0 },
+    })]);
+    assert_eq!(editor.view.top(), 0, "no scrolling");
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert_eq!(msgs, vec![Msg::Zoom(1.0), Msg::Zoom(-0.5)]);
+
+    // Without a zoom handler the wheel scrolls as usual.
+    let mut ui = Simulator::with_size(settings(), SIZE, view(&editor));
+    ui.point_at(Point::new(200.0, 100.0));
+    ui.simulate([Event::Keyboard(keyboard::Event::ModifiersChanged(
+        Modifiers::COMMAND,
+    ))]);
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
+    })]);
+    assert_eq!(editor.view.top(), 3);
 }
 
 #[test]

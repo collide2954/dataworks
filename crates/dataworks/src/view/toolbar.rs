@@ -46,22 +46,16 @@ pub(super) fn main_toolbar(app: &App) -> El<'_> {
             Position::Bottom,
         ));
     }
-    leading = leading.push(project_widget(app)).push(widget_button(
-        t,
-        row![
-            Icon::GitBranch.view(13.0).color(t.text_dim),
-            label(
-                app.branch
-                    .clone()
-                    .unwrap_or_else(|| "Version control".to_owned()),
-                TextSize::Body,
-                t.text
-            ),
-            Icon::ChevronDown.view(10.0).color(t.text_faint),
-        ],
-        None,
-    ));
     let shortcut = |c| app.keymap.shortcut(c);
+    leading = leading
+        .push(tip(
+            t,
+            project_widget(app),
+            "Project",
+            shortcut(Command::Tool(Tool::Project)),
+            Position::Bottom,
+        ))
+        .push(branch_widget(app));
     let trailing = row![
         run_widget(app),
         Space::new().width(10),
@@ -98,6 +92,32 @@ pub(super) fn main_toolbar(app: &App) -> El<'_> {
         .leading(leading)
         .trailing(trailing)
         .view(Message::TitleBar)
+}
+
+/// The Git branch, or a note that the project has no repository.
+fn branch_widget(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let branch = widget_button(
+        t,
+        row![
+            Icon::GitBranch.view(13.0).color(t.text_dim),
+            label(
+                app.branch
+                    .clone()
+                    .unwrap_or_else(|| "Version control".to_owned()),
+                TextSize::Body,
+                t.text
+            ),
+            Icon::ChevronDown.view(10.0).color(t.text_faint),
+        ],
+        None,
+    );
+    let tip_title = if app.branch.is_some() {
+        "Git Branch"
+    } else {
+        "No Git repository"
+    };
+    tip(t, branch, tip_title, None, Position::Bottom)
 }
 
 /// A borderless toolbar widget button (project, branch, environment).
@@ -199,7 +219,21 @@ fn run_widget(app: &App) -> El<'_> {
         None,
         Position::Bottom,
     );
-    row![env, run, debug, icon_button(t, Icon::More, 30.0, None)]
+    let env = tip(
+        t,
+        env,
+        "Python Interpreter",
+        app.keymap.shortcut(Command::Tool(Tool::Packages)),
+        Position::Bottom,
+    );
+    let more = tip(
+        t,
+        icon_button(t, Icon::More, 30.0, None),
+        "More Actions",
+        None,
+        Position::Bottom,
+    );
+    row![env, run, debug, more]
         .spacing(2)
         .align_y(Alignment::Center)
         .width(Length::Shrink)

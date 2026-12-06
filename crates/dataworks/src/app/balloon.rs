@@ -122,9 +122,10 @@ impl App {
             .is_some_and(|b| b.shown.is_animating(self.now))
     }
 
-    /// Whether a clock is needed to send the balloon off.
+    /// Whether a clock is needed to send the balloon off or hide the
+    /// zoom hint.
     pub(crate) fn wants_ticks(&self) -> bool {
-        self.motions.balloon.is_some()
+        self.motions.balloon.is_some() || self.zoom_wants_ticks()
     }
 }
 

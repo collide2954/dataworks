@@ -23,6 +23,7 @@ mod sql;
 mod transitions;
 mod watch;
 mod welcome;
+mod zoom;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -85,6 +86,7 @@ pub(crate) use sql::{
 pub(crate) use sql::{execute, start};
 pub(crate) use watch::{POLL, WatchEvent};
 pub(crate) use welcome::{Form, FormField, WELCOME_INPUT, Welcome, WelcomeEvent, home};
+pub(crate) use zoom::DEFAULT as ZOOM_DEFAULT;
 #[cfg(test)]
 pub(crate) use {
     env::read as read_env,
@@ -219,6 +221,16 @@ pub(crate) struct SearchPopup {
     pub selected: usize,
 }
 
+impl SearchPopup {
+    /// The popup `--search` asked for, showing `query`.
+    fn asked(query: String) -> Self {
+        Self {
+            query,
+            ..Self::default()
+        }
+    }
+}
+
 /// A raw key press, as delivered by the keyboard subscription.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeyPress {
@@ -301,6 +313,8 @@ pub(crate) enum Message {
     Balloon(BalloonEvent),
     /// The name prompt of a menu item.
     Prompt(PromptEvent),
+    /// Ctrl+wheel over an editor: wheel notches, positive to enlarge.
+    Zoom(f32),
 }
 
 /// What to run once the first file opens.
@@ -370,6 +384,8 @@ pub(crate) struct App {
     pub popup: Option<SearchPopup>,
     /// Recent Files, File Structure, Find in Files, Back and Forward.
     pub nav: navigate::Navigation,
+    /// The editors' font size.
+    pub zoom: zoom::Zoom,
     /// The Welcome screen, shown when no project is open.
     pub welcome: Option<Welcome>,
     /// Recently opened projects.
@@ -457,10 +473,8 @@ impl App {
             saved: ProjectState::default(),
             state_dir: state_dir(root.as_deref()),
             nav: navigate::Navigation::default(),
-            popup: args.search.map(|query| SearchPopup {
-                query,
-                ..SearchPopup::default()
-            }),
+            popup: args.search.map(SearchPopup::asked),
+            zoom: zoom::Zoom::default(),
             welcome: root.is_none().then(Welcome::default),
             recent: Recent::default(),
             dialog: None,
@@ -1041,13 +1055,7 @@ impl App {
             Message::Scrolled(id, view) => self.scrolled(id, view),
             Message::Wheel(id, view) => self.wheel(id, view),
             Message::Frame(now) => self.frame(now),
-            Message::Resized(size) => {
-                self.window = size;
-                for t in self.tables_mut() {
-                    t.viewport = size;
-                }
-                self.ensure_visible_pages()
-            }
+            Message::Resized(size) => self.resized(size),
             Message::PageLoaded(id, result) => self.page_loaded(id, result),
             Message::SelectColumn(id, col) => self.select_column(id, col),
             Message::SelectResult(id) => self.select_result(id),
@@ -1074,6 +1082,7 @@ impl App {
             Message::Export(event) => self.export_event(event),
             Message::Menu(event) => self.menu_event(event),
             Message::Balloon(event) => self.balloon_event(event),
+            Message::Zoom(notches) => self.zoom_by(notches),
             Message::Nav(event) => self.nav_event(event),
             Message::Prompt(event) => self.prompt_event(event),
             Message::Key(press) => self.key(&press),
@@ -1325,6 +1334,12 @@ impl App {
             }
             Command::Help => self.help_event(HelpEvent::Open(HelpPage::GettingStarted)),
             Command::About => self.help_event(HelpEvent::Open(HelpPage::About)),
+            Command::IncreaseFontSize => self.zoom_points(1.0),
+            Command::DecreaseFontSize => self.zoom_points(-1.0),
+            Command::ResetFontSize => {
+                self.zoom_to(zoom::DEFAULT);
+                Task::none()
+            }
             Command::ReportProblem => self.help_event(HelpEvent::Open(HelpPage::Report)),
             Command::CloseProject => self.close_project(),
             // Every command writes pending text; Save All asks for just that.
@@ -1577,10 +1592,20 @@ impl App {
         self.ensure_page(id)
     }
 
+    /// Fits the islands and grids to the window's new `size`.
+    fn resized(&mut self, size: Size) -> Task<Message> {
+        self.window = size;
+        for t in self.tables_mut() {
+            t.viewport = size;
+        }
+        self.ensure_visible_pages()
+    }
+
     /// Advances every animation to `now`.
     fn frame(&mut self, now: Instant) -> Task<Message> {
         self.now = now;
         self.balloon_tick(now);
+        self.zoom_tick(now);
         for t in self.tables_mut() {
             t.view.y = t.scroll.value(now);
         }

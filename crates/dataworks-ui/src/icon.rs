@@ -93,6 +93,12 @@ pub enum Icon {
     TextSearch,
     Heading,
     CaseSensitive,
+    ZoomIn,
+    ZoomOut,
+    Pin,
+    PinOff,
+    Columns,
+    Rows,
 }
 
 impl Icon {
@@ -184,6 +190,12 @@ impl Icon {
             Self::TextSearch => '\u{e5ad}',
             Self::Heading => '\u{e384}',
             Self::CaseSensitive => '\u{e3d9}',
+            Self::ZoomIn => '\u{e1b6}',
+            Self::ZoomOut => '\u{e1b7}',
+            Self::Pin => '\u{e259}',
+            Self::PinOff => '\u{e2b6}',
+            Self::Columns => '\u{e098}',
+            Self::Rows => '\u{e439}',
         }
     }
 
@@ -226,6 +238,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "a list, one line per icon")]
     fn codepoints_are_private_use_and_unique() {
         let all = [
             Icon::Folder,
@@ -296,6 +309,12 @@ mod tests {
             Icon::TextSearch,
             Icon::Heading,
             Icon::CaseSensitive,
+            Icon::ZoomIn,
+            Icon::ZoomOut,
+            Icon::Pin,
+            Icon::PinOff,
+            Icon::Columns,
+            Icon::Rows,
         ];
         let mut seen = std::collections::HashSet::new();
         for icon in all {
