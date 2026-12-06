@@ -230,15 +230,18 @@ common ones are:
 | Go to File | Ctrl+Shift+N | ⇧⌘O |
 | Go to Line:Column | Ctrl+G | ⌘L |
 | Recent Files | Ctrl+E | ⌘E |
+| Switcher | Ctrl+Tab | ⌃⇥ |
 | File Structure | Ctrl+F12 | ⌘F12 |
 | Back, Forward | Ctrl+Alt+Left, Ctrl+Alt+Right | ⌘[, ⌘] |
 | Find in Files | Ctrl+Shift+F | ⇧⌘F |
 | Find, Replace | Ctrl+F, Ctrl+R | ⌘F, ⌘R |
 | Add Next Occurrence | Alt+J | ⌃G |
 | Comment Line | Ctrl+/ | ⌘/ |
+| Extend, Shrink Selection | Ctrl+W, Ctrl+Shift+W | ⌥↑, ⌥↓ |
 | Run, Stop | Shift+F10, Ctrl+F2 | ⌃R, ⌘F2 |
 | Run SQL statement | Ctrl+Enter | ⌘⏎ |
-| Project, Console, Inspector | Alt+1, Alt+4, Alt+7 | ⌘1, ⌘4, ⌘7 |
+| Project, Console, Inspector (focus, then hide) | Alt+1, Alt+4, Alt+7 | ⌘1, ⌘4, ⌘7 |
+| Back to the editor, and hide the tool window | Esc, Shift+Esc | ⎋, ⇧⎋ |
 | Hide All Tool Windows | Ctrl+Shift+F12 | ⇧⌘F12 |
 | Settings | Ctrl+Alt+S | ⌘, |
 

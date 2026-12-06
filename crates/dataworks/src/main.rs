@@ -107,9 +107,16 @@ fn subscription(app: &App) -> Subscription<Message> {
     } else {
         Subscription::none()
     };
+    // The Switcher switches when Ctrl goes up.
+    let release = if app.keys.switcher.is_some() {
+        iced::event::listen_with(ctrl_released)
+    } else {
+        Subscription::none()
+    };
     Subscription::batch([
         clock,
         drop,
+        release,
         window::resize_events().map(|(_, size)| Message::Resized(size)),
         iced::event::listen_with(key_event),
         frames,
@@ -129,6 +136,16 @@ fn tab_released(event: iced::Event, _: iced::event::Status, _: window::Id) -> Op
         ))
     )
     .then_some(Message::Tab(app::TabEvent::Release))
+}
+
+/// Ctrl going up, which ends a Ctrl+Tab in the Switcher.
+fn ctrl_released(event: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Message> {
+    match event {
+        iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m)) if !m.control() => {
+            Some(Message::Switcher(app::SwitcherEvent::Release))
+        }
+        _ => None,
+    }
 }
 
 fn key_event(event: iced::Event, status: iced::event::Status, _: window::Id) -> Option<Message> {

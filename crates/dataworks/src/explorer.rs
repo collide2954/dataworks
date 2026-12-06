@@ -65,6 +65,8 @@ pub(crate) struct Explorer {
     pub root: Option<PathBuf>,
     /// Where the root is, as the root row shows it: `~/code/project`.
     pub location: String,
+    /// The root folder's name.
+    title: String,
     nodes: Vec<Node>,
     expanded: HashSet<PathBuf>,
 }
@@ -87,6 +89,9 @@ impl Explorer {
             location: crate::view::welcome::tilde(
                 &std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
             ),
+            title: root
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
             nodes,
             expanded,
         }
@@ -121,10 +126,15 @@ impl Explorer {
 
     /// Display name of the workspace.
     pub(crate) fn name(&self) -> String {
-        self.root.as_deref().and_then(Path::file_name).map_or_else(
-            || "No folder".to_owned(),
-            |n| n.to_string_lossy().into_owned(),
-        )
+        if self.root.is_none() || self.title.is_empty() {
+            return "No folder".to_owned();
+        }
+        self.title.clone()
+    }
+
+    /// The root folder's name, as its row shows it.
+    pub(crate) fn root_name(&self) -> &str {
+        &self.title
     }
 
     /// Expands or collapses a folder.

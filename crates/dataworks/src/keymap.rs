@@ -56,6 +56,7 @@ pub(crate) enum Command {
     MoveToOppositeGroup,
     Unsplit,
     NextTab,
+    Switcher,
     PreviousTab,
     ToggleTheme,
     OpenSettings,
@@ -70,7 +71,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 61] = [
+    pub(crate) const ALL: [Self; 62] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -122,6 +123,7 @@ impl Command {
         Self::MoveToOppositeGroup,
         Self::Unsplit,
         Self::NextTab,
+        Self::Switcher,
         Self::PreviousTab,
         Self::ToggleTheme,
         Self::OpenSettings,
@@ -191,6 +193,7 @@ impl Command {
             Self::Unsplit => "Unsplit All",
             Self::NextTab => "Select Next Tab",
             Self::PreviousTab => "Select Previous Tab",
+            Self::Switcher => "Switcher",
             Self::ToggleTheme => "Switch Light/Dark Theme",
             Self::OpenSettings => "Settings…",
             Self::IncreaseFontSize => "Increase Font Size",
@@ -217,6 +220,11 @@ pub(crate) enum KeyCode {
     Escape,
     Tab,
     Shift,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Backspace,
 }
 
 /// A key plus modifiers.
@@ -300,6 +308,11 @@ impl Chord {
             KeyCode::Escape => "Esc".to_owned(),
             KeyCode::Tab => "Tab".to_owned(),
             KeyCode::Shift => "Shift".to_owned(),
+            KeyCode::Home => "Home".to_owned(),
+            KeyCode::End => "End".to_owned(),
+            KeyCode::PageUp => "Page Up".to_owned(),
+            KeyCode::PageDown => "Page Down".to_owned(),
+            KeyCode::Backspace => "Backspace".to_owned(),
         };
         if platform == Platform::MacOs {
             let mut out = String::new();
@@ -342,6 +355,11 @@ const fn named_key(named: Named) -> Option<KeyCode> {
         Named::Escape => KeyCode::Escape,
         Named::Tab => KeyCode::Tab,
         Named::Shift => KeyCode::Shift,
+        Named::Home => KeyCode::Home,
+        Named::End => KeyCode::End,
+        Named::PageUp => KeyCode::PageUp,
+        Named::PageDown => KeyCode::PageDown,
+        Named::Backspace => KeyCode::Backspace,
         Named::F1 => KeyCode::F(1),
         Named::F2 => KeyCode::F(2),
         Named::F3 => KeyCode::F(3),
@@ -480,7 +498,7 @@ pub(crate) struct Keymap {
 impl Keymap {
     /// The default JetBrains keymap ("macOS" variant on macOS).
     pub(crate) fn jetbrains(platform: Platform) -> Self {
-        use KeyCode::{Char, Down, Enter, F, Up};
+        use KeyCode::{Char, Down, Enter, F, Tab, Up};
         let c = Chord::new;
         let mut bindings = if platform == Platform::MacOs {
             mac_bindings()
@@ -500,6 +518,7 @@ impl Keymap {
             (c(Char('.')).alt().shift(), Command::IncreaseFontSize),
             (c(Char(',')).alt().shift(), Command::DecreaseFontSize),
             (c(F(1)), Command::Help),
+            (c(Tab).ctrl(), Command::Switcher),
         ]);
         Self { platform, bindings }
     }

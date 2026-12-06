@@ -188,7 +188,7 @@ impl App {
     }
 
     /// Opens `path` in a tab that stays: a preview tab showing it is kept.
-    fn open_kept(&mut self, path: PathBuf) -> Task<Message> {
+    pub(super) fn open_kept(&mut self, path: PathBuf) -> Task<Message> {
         let task = self.open(path.clone());
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.path == path) {
             tab.preview = false;

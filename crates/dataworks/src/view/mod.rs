@@ -16,6 +16,7 @@ mod preview;
 mod python;
 mod settings;
 mod split;
+mod switcher;
 mod toolbar;
 mod tools;
 pub(crate) mod welcome;
@@ -51,6 +52,9 @@ pub(crate) fn view(app: &App) -> El<'_> {
     }
     if app.nav.popup.is_some() {
         layers = layers.push(navigate::popup(app));
+    }
+    if app.keys.switcher.is_some() {
+        layers = layers.push(switcher::switcher(app));
     }
     if app.dialog.is_some() {
         layers = layers.push(settings::dialog(app));
@@ -1094,6 +1098,47 @@ mod tests {
         };
         let mut ui = Simulator::with_size(settings, iced::Size::new(1280.0, 800.0), view(&a));
         assert!(ui.find("Unpin Tab").is_ok() && ui.find("Close All but Pinned").is_ok());
+    }
+
+    /// The Project tree with the keyboard: the selection lit with the
+    /// accent and speed search marking what it found; then the Switcher.
+    #[test]
+    fn renders_tree_focus_and_the_switcher() {
+        use crate::app::tests::{named, typed};
+        use iced::keyboard::key::Named;
+        let d = workspace();
+        std::fs::create_dir(d.path().join("data")).unwrap();
+        for n in ["fares.py", "trips.sql", "data/taxi.csv", "data/zones.csv"] {
+            std::fs::write(d.path().join(n), "a\n1\n").unwrap();
+        }
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            chrome: Some(Platform::Linux),
+            ..Args::default()
+        });
+        a.motion = false;
+        let _fares = open_now(&mut a, d.path().join("fares.py"));
+        let _sql = open_now(&mut a, d.path().join("trips.sql"));
+        let _task = a.update(Message::Key(crate::app::tests::chord_press('1', true)));
+        let _task = a.update(named(Named::ArrowDown));
+        for c in ["z", "o", "n"] {
+            let _task = a.update(typed(c));
+        }
+        assert!(a.tree_focused() && a.keys.tree.search == "zon");
+        render_as(&a, "tree-focus");
+        let _task = a.update(named(Named::Escape));
+        let _task = a.update(named(Named::Escape));
+        render_as(&a, "tree-unfocused");
+        let _task = a.update(Message::Command(Command::Switcher));
+        assert!(a.keys.switcher.is_some());
+        render_as(&a, "switcher");
+        let settings = iced::Settings {
+            default_font: fonts::UI,
+            fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
+            ..iced::Settings::default()
+        };
+        let mut ui = Simulator::with_size(settings, iced::Size::new(1280.0, 800.0), view(&a));
+        assert!(ui.find("Open Tabs").is_ok() && ui.find("Alt+1").is_ok());
     }
 
     /// A split editor shows both groups and a divider; a dragged tab

@@ -83,6 +83,8 @@ fn named_command(named: Named, m: Modifiers, mac: bool) -> Option<Action> {
         Named::Backspace => Some(Action::Backspace),
         Named::Delete => Some(Action::Delete),
         Named::Enter => Some(Action::Enter),
+        // Ctrl+Tab and the like belong to the app: the switcher.
+        Named::Tab if m.control() || m.alt() || m.logo() => None,
         Named::Tab if shift => Some(Action::Unindent),
         Named::Tab => Some(Action::Indent),
         Named::Escape => Some(Action::Collapse),
@@ -262,6 +264,11 @@ mod tests {
             "enter"
         );
         assert_eq!(named(Named::Tab, NONE, false), edit(Action::Indent), "tab");
+        assert_eq!(
+            named(Named::Tab, CTRL, false),
+            None,
+            "ctrl+tab is the app's"
+        );
         assert_eq!(
             named(Named::Tab, SHIFT, false),
             edit(Action::Unindent),

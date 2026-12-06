@@ -329,7 +329,7 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::CloseTab => Icon::Close,
         Command::SplitRight => Icon::Columns,
         Command::SplitDown => Icon::Rows,
-        Command::MoveToOppositeGroup => Icon::ArrowLeftRight,
+        Command::MoveToOppositeGroup | Command::Switcher => Icon::ArrowLeftRight,
         Command::NextTab | Command::Redo => Icon::ChevronRight,
         Command::Undo => Icon::CornerDownLeft,
         Command::PreviousTab => Icon::ChevronDown,

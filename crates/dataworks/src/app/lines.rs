@@ -56,6 +56,7 @@ impl App {
         if changed {
             self.refresh_matches();
         }
+        self.keys.focus = None;
         iced::widget::operation::focus(focus)
     }
 }

@@ -14,9 +14,10 @@ use super::{
     El, INSET, TextSize, clean, count, editor, empty_state, fitted, hline, icon_button, inspector,
     label, thousands, tip,
 };
+use crate::app::focus::TREE;
 use crate::app::{
     App, BalloonEvent, EnvEvent, EnvJob, ExportEvent, Level, MenuEvent, MenuTarget, Message,
-    PreviewEvent, Run, RunEvent, RunStatus, TabContent,
+    PreviewEvent, Run, RunEvent, RunStatus, TabContent, speed_match,
 };
 use crate::explorer::Node;
 use crate::keymap::Command;
@@ -161,6 +162,9 @@ pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
     if tool == Tool::Problems && count > 0 {
         header = header.push(label(count.to_string(), TextSize::Body, t.text_dim));
     }
+    if tool == Tool::Project && app.tree_focused() && !app.keys.tree.search.is_empty() {
+        header = header.push(speed_search(app));
+    }
     header = header
         .push(Space::new().width(Length::Fill))
         .push(tip(
@@ -211,12 +215,27 @@ fn indent<'a>(depth: usize) -> El<'a> {
     Space::new().width(w).into()
 }
 
+/// How a tree row is lit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lit {
+    No,
+    /// Selected in a tree with the keyboard focus: the accent.
+    Focused,
+    /// Selected in a tree without it: gray.
+    Unfocused,
+}
+
+/// The gray of a selection without the keyboard focus.
+fn unfocused_selection(t: Tokens) -> Color {
+    dataworks_ui::theme::with_alpha(t.text, 0.09)
+}
+
 /// A clickable tree row: `depth` levels of indent, then `content`.
 fn tree_button(
     t: Tokens,
     depth: usize,
     content: iced::widget::Row<'_, Message>,
-    active: bool,
+    lit: Lit,
     msg: Message,
 ) -> El<'_> {
     let row = button(
@@ -230,16 +249,32 @@ fn tree_button(
         .align_y(Alignment::Center),
     )
     .width(Length::Fill)
-    .height(26)
+    .height(crate::app::focus::TREE_ROW)
     .padding([0.0, INSET - LIST_PAD]);
-    hover::ghost(row, t, active, Some(msg))
+    match lit {
+        Lit::No => hover::ghost(row, t, false, Some(msg)),
+        Lit::Focused => hover::ghost(row, t, true, Some(msg)),
+        Lit::Unfocused => row
+            .style(move |_: &Theme, _| button::Style {
+                background: Some(unfocused_selection(t).into()),
+                text_color: t.text,
+                border: Border {
+                    radius: style::RADIUS_SM.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            })
+            .on_press(msg)
+            .into(),
+    }
 }
 
 // ---------------------------------------------------------------- project
 
 fn project(app: &App) -> El<'_> {
-    let active = app.active_tab().map(|tab| tab.path.as_path());
-    let mut rows = column![].padding([0.0, LIST_PAD]).spacing(1);
+    let mut rows = column![]
+        .padding([0.0, LIST_PAD])
+        .spacing(crate::app::focus::TREE_GAP);
     let open = match &app.explorer.root {
         Some(root) => {
             rows = rows.push(root_row(app, root));
@@ -252,10 +287,86 @@ fn project(app: &App) -> El<'_> {
             app.explorer
                 .visible("")
                 .into_iter()
-                .map(|n| tree_row(app, n, active)),
+                .map(|n| tree_row(app, n)),
         );
     }
-    scrollable(rows).height(Length::Fill).into()
+    scrollable(rows)
+        .id(TREE)
+        .on_scroll(|v| Message::TreeScrolled(v.absolute_offset().y, v.bounds().height))
+        .height(Length::Fill)
+        .into()
+}
+
+/// How the row for `path` is lit: the tree's selection, or with nothing
+/// selected yet, the active file.
+fn lit(app: &App, path: &Path) -> Lit {
+    let selected = match &app.keys.tree.selected {
+        Some(p) => p == path,
+        None => app.active_tab().is_some_and(|t| t.path == path),
+    };
+    match (selected, app.tree_focused()) {
+        (false, _) => Lit::No,
+        (true, true) => Lit::Focused,
+        (true, false) => Lit::Unfocused,
+    }
+}
+
+/// A tree row's name, the part speed search found marked.
+fn tree_name<'a>(app: &App, name: &'a str, color: Color, font: iced::Font) -> El<'a> {
+    let t = app.tokens;
+    let found = app
+        .tree_focused()
+        .then(|| speed_match(name, &app.keys.tree.search))
+        .flatten();
+    let Some(found) = found else {
+        return label(name, TextSize::Body, color).font(font).into();
+    };
+    rich_text([
+        span::<(), iced::Font>(&name[..found.start]).color(color),
+        span(&name[found.clone()])
+            .color(t.text)
+            .background(dataworks_ui::theme::with_alpha(t.warning, 0.32))
+            .border(Border {
+                radius: 2.0.into(),
+                ..Border::default()
+            }),
+        span(&name[found.end..]).color(color),
+    ])
+    .font(font)
+    .size(fonts::BODY)
+    .wrapping(text::Wrapping::None)
+    .into()
+}
+
+/// What speed search is looking for, beside the tool window's title; red
+/// when nothing shown matches.
+fn speed_search(app: &App) -> El<'_> {
+    let t = app.tokens;
+    let query = &app.keys.tree.search;
+    let found = app
+        .tree_rows()
+        .iter()
+        .any(|r| speed_match(r.name, query).is_some());
+    let field = container(
+        row![
+            Icon::Search.view(13.0).color(t.text_faint),
+            label(query, TextSize::Body, if found { t.text } else { t.danger })
+                .wrapping(text::Wrapping::None),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .padding([2.0, 8.0])
+    .style(move |_: &Theme| container::Style {
+        background: Some(t.bg_raised.into()),
+        border: Border {
+            color: if found { t.accent } else { t.danger },
+            width: 1.0,
+            radius: style::RADIUS_SM.into(),
+        },
+        ..container::Style::default()
+    });
+    field.into()
 }
 
 /// The project itself, as JetBrains IDEs show it: its name in bold, then
@@ -278,19 +389,18 @@ fn root_row<'a>(app: &'a App, root: &'a Path) -> El<'a> {
                 .height(16)
                 .center_x(16)
                 .center_y(16),
-            label(app.explorer.name(), TextSize::Body, t.text).font(fonts::UI_SEMIBOLD),
+            tree_name(app, app.explorer.root_name(), t.text, fonts::UI_SEMIBOLD),
             label(&app.explorer.location, TextSize::Body, t.text_faint)
                 .wrapping(text::Wrapping::None),
         ],
-        false,
+        lit(app, root),
         Message::ToggleFolder(root.to_path_buf()),
     );
     super::with_menu(row, MenuTarget::Tree(root.to_path_buf()))
 }
 
-fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
+fn tree_row<'a>(app: &'a App, n: &'a Node) -> El<'a> {
     let t = app.tokens;
-    let is_active = active == Some(n.path.as_path());
     let (chevron, icon): (Option<Icon>, El<'a>) = if n.is_dir {
         let open = app.explorer.is_expanded(&n.path);
         let (chevron, folder) = if open {
@@ -321,8 +431,8 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
     let row = tree_button(
         t,
         n.depth + 1,
-        row![chevron, icon, label(&n.name, TextSize::Body, t.text),],
-        is_active,
+        row![chevron, icon, tree_name(app, &n.name, t.text, fonts::UI)],
+        lit(app, &n.path),
         msg,
     );
     let menu = Message::Menu(MenuEvent::Open(MenuTarget::Tree(n.path.clone())));
@@ -362,7 +472,7 @@ fn database(app: &App) -> El<'_> {
             label("workspace", TextSize::Body, t.text),
             label("DuckDB", TextSize::Body, t.text_faint),
         ],
-        false,
+        Lit::No,
         Message::Command(Command::Tool(Tool::Database)),
     )]
     .spacing(1);
@@ -406,7 +516,7 @@ fn table_rows<'a>(
                 t.text
             ),
         ],
-        false,
+        Lit::No,
         Message::ToggleTable(first.path.clone()),
     ));
     if open {

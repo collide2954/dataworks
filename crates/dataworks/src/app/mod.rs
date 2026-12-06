@@ -9,6 +9,7 @@ mod env;
 mod export;
 mod filter;
 mod find;
+pub(crate) mod focus;
 mod goto;
 mod help;
 mod lines;
@@ -22,6 +23,7 @@ mod run;
 mod settings;
 mod split;
 mod sql;
+mod switcher;
 mod tabs;
 mod transitions;
 mod watch;
@@ -65,6 +67,7 @@ pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use export::ExportEvent;
 pub(crate) use filter::{Entry, FilterEvent, FilterField};
 pub(crate) use find::{FIND_INPUT, Find, FindEvent, REPLACE_INPUT};
+pub(crate) use focus::{KeyState, speed_match};
 pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
 pub(crate) use help::{Help, HelpEvent, HelpPage, REPOSITORY};
 use lines::LineEdit;
@@ -89,6 +92,9 @@ pub(crate) use sql::{
 };
 #[cfg(test)]
 pub(crate) use sql::{execute, start};
+pub(crate) use switcher::{
+    Column as SwitcherColumn, Switcher, SwitcherEvent, TOOLS as SWITCHER_TOOLS,
+};
 pub(crate) use tabs::TabEvent;
 pub(crate) use watch::{POLL, WatchEvent};
 pub(crate) use welcome::{Form, FormField, WELCOME_INPUT, Welcome, WelcomeEvent, home};
@@ -331,6 +337,10 @@ pub(crate) enum Message {
     Zoom(f32),
     /// Dragging, pinning and previewing tabs.
     Tab(TabEvent),
+    /// The Switcher (Ctrl+Tab).
+    Switcher(SwitcherEvent),
+    /// The Project tree scrolled: its offset and height.
+    TreeScrolled(f32, f32),
 }
 
 /// The Python Console's height when `--run-cells` shows what cells print
@@ -441,6 +451,8 @@ pub(crate) struct App {
     /// Transitions in flight.
     pub motions: transitions::Motions,
     saved_tools: Option<ToolWindows>,
+    /// Where the keyboard is: a tool window, the tree, the Switcher.
+    pub keys: KeyState,
     double_shift: DoubleShift,
     started: Instant,
     indexing: bool,
@@ -518,6 +530,7 @@ impl App {
             now,
             motions: transitions::Motions::new(now, ToolWindows::default()),
             saved_tools: None,
+            keys: KeyState::default(),
             double_shift: DoubleShift::default(),
             started: now,
             indexing: false,
@@ -828,11 +841,13 @@ impl App {
         let notified = self.notifications.len();
         let before = self.active;
         self.focus_clicked(&message);
+        self.follow_focus(&message);
         let task = self.handle(message);
         self.settle_split(before);
         self.animate_changes();
         self.announce(notified);
         self.track_place();
+        self.note_active();
         self.relint();
         self.keep_edited_previews();
         for tab in &mut self.tabs {
@@ -1081,12 +1096,15 @@ impl App {
             Message::ResizeFrom(direction) => {
                 window::latest().and_then(move |id| window::drag_resize(id, direction))
             }
-            Message::ToggleFolder(_) | Message::ToggleTable(_) => {
+            Message::ToggleFolder(_) | Message::ToggleTable(_) | Message::TreeScrolled(..) => {
                 self.tree_message(message);
                 Task::none()
             }
             Message::Open(path) => self.open(path),
-            Message::Opened(id, result) => self.opened(id, result),
+            Message::Opened(id, result) => {
+                let task = self.opened(id, result);
+                Task::batch([task, self.focus_loaded(id)])
+            }
             Message::CloseTab(id) => {
                 self.close_tab(id);
                 Task::none()
@@ -1128,6 +1146,7 @@ impl App {
             Message::Tab(event) => self.tab_event(event),
             Message::Nav(event) => self.nav_event(event),
             Message::Prompt(event) => self.prompt_event(event),
+            Message::Switcher(event) => self.switcher_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)
@@ -1155,6 +1174,7 @@ impl App {
     fn tree_message(&mut self, message: Message) {
         match message {
             Message::ToggleFolder(dir) => self.explorer.toggle(&dir),
+            Message::TreeScrolled(offset, height) => self.tree_scrolled(offset, height),
             Message::ToggleTable(path) if !self.expanded_tables.remove(&path) => {
                 self.expanded_tables.insert(path);
             }
@@ -1241,8 +1261,15 @@ impl App {
             return self.command(Command::SearchEverywhere);
         }
         let Some(chord) = chord else {
+            // Speed search takes letters no key binding knows.
+            if !press.captured && self.tree_focused() {
+                return self.focus_key(press, None).unwrap_or_else(Task::none);
+            }
             return Task::none();
         };
+        if self.keys.switcher.is_some() {
+            return self.switcher_key(chord);
+        }
         if chord.key == KeyCode::Escape && self.welcome.as_ref().is_some_and(|w| w.form.is_some()) {
             return self.welcome_event(WelcomeEvent::Dismiss);
         }
@@ -1287,12 +1314,26 @@ impl App {
         {
             return task;
         }
+        if chord.key == KeyCode::Tab && chord.ctrl && !chord.alt && !chord.logo {
+            self.popup = None;
+            self.nav.popup = None;
+            return self.open_switcher(chord.shift);
+        }
+        if !press.captured
+            && let Some(task) = self.focus_key(press, Some(chord))
+        {
+            return task;
+        }
         if press.captured && !chord.is_global() {
             return Task::none();
         }
-        self.keymap
-            .command(chord)
-            .map_or_else(Task::none, |c| self.command(c))
+        // A tool window's shortcut focuses it before it hides it; its
+        // stripe button just shows or hides it.
+        match self.keymap.command(chord) {
+            Some(Command::Tool(tool)) => self.tool_shortcut(tool),
+            Some(c) => self.command(c),
+            None => Task::none(),
+        }
     }
 
     /// Navigation inside the Search Everywhere popup.
@@ -1363,6 +1404,7 @@ impl App {
                 Task::none()
             }
             Command::NextTab => self.cycle_tab(true),
+            Command::Switcher => self.open_switcher(false),
             Command::PreviousTab => self.cycle_tab(false),
             Command::ToggleTheme => {
                 let settings = Settings {
@@ -2359,6 +2401,35 @@ packages:
         )
     }
 
+    /// Typing `text` with no modifier.
+    pub(crate) fn typed(text: &str) -> Message {
+        press(
+            Key::Character(text.into()),
+            Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+            Modifiers::empty(),
+        )
+    }
+
+    /// `n` with Shift held.
+    pub(crate) fn shifted(n: iced::keyboard::key::Named) -> Message {
+        press(
+            Key::Named(n),
+            Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+            Modifiers::SHIFT,
+        )
+    }
+
+    /// A digit or letter with Alt (`alt`) or Ctrl held.
+    pub(crate) fn chord_press(c: char, alt: bool) -> KeyPress {
+        KeyPress {
+            key: Key::Character(c.to_string().into()),
+            physical: Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+            modifiers: if alt { Modifiers::ALT } else { Modifiers::CTRL },
+            repeat: false,
+            captured: false,
+        }
+    }
+
     fn ws_app(d: &tempfile::TempDir) -> App {
         app(Args {
             workspace: Some(d.path().into()),
@@ -2541,7 +2612,9 @@ packages:
         let second = open_now(&mut a, d.path().join("notes.md"));
         let alt = |c, ch: &str| press(Key::Character(ch.into()), Physical::Code(c), Modifiers::ALT);
         let _task = a.update(alt(Code::Digit1, "1"));
-        assert!(!a.tools.is_open(Tool::Project), "Alt+1 hides project");
+        assert_eq!(a.keys.focus, Some(Tool::Project), "Alt+1 focuses project");
+        let _task = a.update(alt(Code::Digit1, "1"));
+        assert!(!a.tools.is_open(Tool::Project), "then hides it");
         let _task = a.update(alt(Code::Digit1, "1"));
         assert!(a.tools.is_open(Tool::Project), "Alt+1 shows project");
         // Typing into a text field never triggers plain-key bindings…

@@ -125,6 +125,10 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Split the editor right or down (Split and Move, Move to Opposite Group, Unsplit All), or by dragging a tab to an edge; the split is remembered with the project
 - [ ] Split Right and Split Down that show the same file in both groups, with one buffer and a caret and scroll position per group
 - [x] Ctrl+wheel zoom (and Alt+Shift+. or ,) with a font size hint; a tooltip with name and shortcut on every toolbar and stripe button
+- [x] Brackets and quotes typed in pairs, typed over, wrapped around a selection and deleted together; Enter between brackets; Extend and Shrink Selection (Ctrl+W, Ctrl+Shift+W); the matching bracket lit
+- [x] Keyboard focus in tool windows: Alt+number focuses a window before it hides it, Esc goes back to the editor, Shift+Esc hides the window
+- [x] The Project tree from the keyboard: arrows, Left and Right to collapse and expand, Enter to open, and speed search by typing
+- [x] Switcher (Ctrl+Tab): tool windows and open tabs, the most recent first, switching when Ctrl goes up
 
 ## M4: Language agents
 
