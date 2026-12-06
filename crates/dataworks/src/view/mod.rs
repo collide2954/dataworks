@@ -26,7 +26,7 @@ use dataworks_ui::splitter::{Axis, Splitter};
 use dataworks_ui::{Icon, Tokens, fonts, hover, style};
 use iced::widget::{Space, button, column, container, mouse_area, row, stack, text, tooltip};
 use iced::window::Direction;
-use iced::{Alignment, Color, Element, Length, mouse};
+use iced::{Alignment, Border, Color, Element, Length, Theme, mouse};
 
 use crate::app::{App, Language, MenuEvent, MenuTarget, Message, TabContent};
 use crate::tools::Side;
@@ -272,6 +272,20 @@ fn tip<'a>(
     .gap(6)
     .delay(TIP_DELAY)
     .into()
+}
+
+/// The Stop glyph: a small filled square, as JetBrains IDEs draw it.
+pub(super) fn stop_square<'a>(color: Color, size: f32) -> El<'a> {
+    container(Space::new().width(size).height(size))
+        .style(move |_: &Theme| container::Style {
+            background: Some(color.into()),
+            border: Border {
+                radius: 2.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// One quiet centered line for an empty tool window or editor, as in

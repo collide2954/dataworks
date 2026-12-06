@@ -415,11 +415,14 @@ impl App {
             h.abort();
         }
         self.tools.show(Tool::Run);
+        // The clock, not the last frame: with nothing animating, `now` can
+        // be seconds old, and the run would seem to take that much longer.
+        let started = self.tick();
         self.run = Some(Run {
             target,
             lines: Vec::new(),
             status: RunStatus::Running,
-            started: self.now,
+            started,
             command: spec.as_ref().ok().map(|(_, shown)| shown.clone()),
             handle: None,
         });
@@ -504,6 +507,30 @@ mod tests {
             .map(|d| d.join(name))
             .find(|p| p.is_file())
             .ok_or(())
+    }
+
+    #[test]
+    fn a_run_is_timed_from_the_clock() {
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("a.py");
+        fs::write(&script, "print(1)\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Open(script.clone()));
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Opened(id, super::super::load(&script)));
+        // The last frame was long ago, with nothing animating since.
+        if let Some(old) = a.now.checked_sub(Duration::from_secs(30)) {
+            a.now = old;
+        }
+        let _task = a.update(Message::Run(RunEvent::Start));
+        let run = a.run.as_ref().unwrap();
+        assert!(
+            run.started.elapsed() < Duration::from_secs(10),
+            "timed from the clock, not the last frame"
+        );
     }
 
     #[test]

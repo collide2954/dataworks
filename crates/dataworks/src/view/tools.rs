@@ -1126,17 +1126,19 @@ fn run_view(app: &App) -> El<'_> {
         RunStatus::Failed(e) => (e.clone(), t.danger),
     };
     let running = run.status == RunStatus::Running;
-    let action = |icon: Icon, color, message: Option<Message>| {
-        button(icon.view(13.0).color(color))
+    let action = |glyph: El<'static>, message: Option<Message>| {
+        button(container(glyph).center(14))
             .padding(4)
             .style(style::ghost(t, false))
             .on_press_maybe(message)
     };
     let bar = row![
-        action(Icon::Play, t.success, Some(Message::Run(RunEvent::Rerun))),
         action(
-            Icon::CircleX,
-            if running { t.danger } else { t.text_faint },
+            Icon::RotateCcw.view(13.0).color(t.success).into(),
+            Some(Message::Run(RunEvent::Rerun))
+        ),
+        action(
+            super::stop_square(if running { t.danger } else { t.text_faint }, 10.0),
             running.then_some(Message::Run(RunEvent::Stop))
         ),
         label(name, TextSize::Body, t.text),

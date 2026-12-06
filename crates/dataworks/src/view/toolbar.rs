@@ -268,7 +268,7 @@ fn run_buttons(app: &App) -> (El<'_>, Option<El<'_>>) {
         tip(
             t,
             hover::ghost(
-                button(container(stop_square(t.danger)).center(22)).padding(4),
+                button(container(super::stop_square(t.danger, 11.0)).center(22)).padding(4),
                 t,
                 false,
                 Some(Message::Run(RunEvent::Stop)),
@@ -279,20 +279,6 @@ fn run_buttons(app: &App) -> (El<'_>, Option<El<'_>>) {
         )
     });
     (run, stop)
-}
-
-/// The Stop glyph: a small filled square, as JetBrains IDEs draw it.
-fn stop_square<'a>(color: Color) -> El<'a> {
-    container(Space::new().width(11).height(11))
-        .style(move |_: &Theme| container::Style {
-            background: Some(color.into()),
-            border: Border {
-                radius: 2.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
 }
 
 /// Up to two initials: the first letters of the first two words of `name`.
