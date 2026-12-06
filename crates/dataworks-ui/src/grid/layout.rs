@@ -141,11 +141,12 @@ impl Layout {
         };
         let left: f32 = self.widths.iter().take(column).sum();
         let width = self.widths.get(column).copied().unwrap_or(0.0);
-        let x = if left < view.x {
-            left
-        } else {
-            view.x.max((left + width - self.body_width()).min(left))
-        };
+        // Between the scroll that brings the column's right edge in (its left
+        // edge, if it is wider than the body) and the one at its left edge.
+        let x = view
+            .x
+            .max((left + width - self.body_width()).min(left))
+            .min(left);
         self.clamp(View { y, x })
     }
 
@@ -346,6 +347,56 @@ mod tests {
         assert_eq!(l.reveal(12, 0, right).x, 0.0, "back to the left");
     }
 
+    #[test]
+    fn reveal_edges() {
+        let l = layout(1_000);
+        let rh = l.metrics.row_height;
+        let left = View { y: 0.0, x: 100.0 };
+        assert_eq!(
+            l.reveal(0, 1, left),
+            left,
+            "a column starting at the view's left edge is shown"
+        );
+        assert_eq!(
+            l.reveal(0, 0, left).x,
+            0.0,
+            "a column left of the view scrolls to its left edge"
+        );
+        let wide = Layout {
+            widths: vec![100.0, 1_000.0, 50.0],
+            ..layout(1_000)
+        };
+        assert_eq!(
+            wide.reveal(0, 1, View::default()).x,
+            100.0,
+            "a column wider than the body shows its left edge"
+        );
+        assert_eq!(
+            wide.reveal(0, 1, View { y: 0.0, x: 400.0 }).x,
+            100.0,
+            "from the right, too"
+        );
+        // A body shorter than a row: a row at the view's top scrolls on to
+        // its bottom edge, like a row below the view; one above the view
+        // scrolls to its top edge.
+        let short = Layout {
+            height: 46.0 + 10.0,
+            ..layout(1_000)
+        };
+        let at_row = View {
+            y: 5.0 * rh,
+            x: 0.0,
+        };
+        assert!(
+            (short.reveal(5, 0, at_row).y - (6.0 * rh - 10.0)).abs() < 1e-9,
+            "row at the top: its bottom edge"
+        );
+        assert!(
+            (short.reveal(4, 0, at_row).y - 4.0 * rh).abs() < 1e-9,
+            "row above: its top edge"
+        );
+    }
+
     fn layout(rows: u64) -> Layout {
         Layout {
             metrics: Metrics::default(),
@@ -429,6 +480,68 @@ mod tests {
             ..layout(1)
         };
         assert_eq!(empty.visible_columns(View::default()).0, 0..0, "no columns");
+    }
+
+    #[test]
+    fn column_scrolled_exactly_out() {
+        let l = layout(1_000);
+        let (cols, x0) = l.visible_columns(View { y: 0.0, x: 100.0 });
+        assert_eq!(cols, 1..3, "the first column ends at the view's left edge");
+        assert!(x0.abs() < f32::EPSILON, "the second starts at it: {x0}");
+    }
+
+    #[test]
+    fn thumb_in_proportion() {
+        // 20 rows: twice the body, so the thumb is half the track.
+        let l = layout(20);
+        let (y, h) = l.vertical_thumb(View::default()).unwrap();
+        assert!((y - 46.0).abs() < f32::EPSILON, "at the top: {y}");
+        assert!((h - 130.0).abs() < 1e-4, "half the track: {h}");
+        let (y, _) = l.vertical_thumb(View { y: 130.0, x: 0.0 }).unwrap();
+        assert!((y - (46.0 + 65.0)).abs() < 1e-4, "half way: {y}");
+        let v = l.view_for_thumb(46.0 + 65.0, View::default());
+        assert!((v.y - 130.0).abs() < 1e-9, "half way back: {v:?}");
+        let v = l.view_for_thumb(46.0 + 13.0, View::default());
+        assert!((v.y - 26.0).abs() < 1e-9, "a tenth of the way: {v:?}");
+    }
+
+    #[test]
+    fn hit_edges() {
+        let l = layout(1_000);
+        let g = l.gutter_width();
+        let v = View::default();
+        assert_eq!(l.hit(0.0, 0.0, v), Hit::Corner, "the origin is inside");
+        assert_eq!(l.hit(g + 5.0, -1.0, v), Hit::Nothing, "above");
+        assert_eq!(
+            l.hit(g, 10.0, v),
+            Hit::Header(0),
+            "header from the gutter's edge"
+        );
+        assert_eq!(
+            l.hit(g + 100.0, 10.0, v),
+            Hit::Header(1),
+            "next header from the column's edge"
+        );
+        assert_eq!(
+            l.hit(g + 5.0, 46.0, v),
+            Hit::Cell(0, 0),
+            "body from the header's edge"
+        );
+        assert_eq!(
+            l.hit(g, 50.0, v),
+            Hit::Cell(0, 0),
+            "cell from the gutter's edge"
+        );
+        assert_eq!(
+            l.hit(g + 100.0, 50.0, v),
+            Hit::Cell(0, 1),
+            "next cell from the column's edge"
+        );
+        assert_eq!(
+            l.hit(g - 1.0, 50.0, v),
+            Hit::Gutter(0),
+            "gutter up to its edge"
+        );
     }
 
     #[test]
