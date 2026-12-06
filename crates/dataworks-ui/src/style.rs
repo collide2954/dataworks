@@ -64,6 +64,26 @@ pub fn card(t: Tokens) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// The footer strip of a card, as Quick Documentation popups show where a
+/// name is defined: a shade off the card, with a line above, and the card's
+/// bottom corners.
+pub fn card_footer(t: Tokens) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(t.bg_panel.into()),
+        border: Border {
+            color: Color::TRANSPARENT,
+            width: 0.0,
+            radius: iced::border::Radius {
+                top_left: 0.0,
+                top_right: 0.0,
+                bottom_right: RADIUS_MD - 1.0,
+                bottom_left: RADIUS_MD - 1.0,
+            },
+        },
+        ..container::Style::default()
+    }
+}
+
 /// A 1px divider line.
 pub fn divider(t: Tokens) -> impl Fn(&Theme) -> container::Style {
     surface(t.border)
