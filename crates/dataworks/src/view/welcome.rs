@@ -104,7 +104,7 @@ fn sidebar<'a>(t: Tokens) -> El<'a> {
                 Message::Command(Command::OpenSettings)
             ),
             item(
-                Icon::Sparkles,
+                Icon::GraduationCap,
                 "Learn",
                 false,
                 Message::Command(Command::Help)

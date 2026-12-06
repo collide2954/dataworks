@@ -341,7 +341,7 @@ fn command_icon(c: Command, app: &App) -> Icon {
         },
         Command::OpenSettings => Icon::Settings,
         Command::CloseProject => Icon::FolderOpen,
-        Command::Help => Icon::Sparkles,
+        Command::Help => Icon::CircleHelp,
         Command::ReportProblem => Icon::Bug,
         Command::About => Icon::Info,
         Command::IncreaseFontSize | Command::ExtendSelection => Icon::ZoomIn,
