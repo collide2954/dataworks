@@ -295,8 +295,8 @@ pub(super) fn grid<'a>(app: &'a App, id: TabId, table: &'a Table) -> El<'a> {
     .into()
 }
 
-/// A SQL console: a run button over the editor.
-fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
+/// Over a SQL editor: Execute, and whether DuckDB is up.
+fn sql_bar(app: &App, id: TabId) -> El<'_> {
     let t = app.tokens;
     let run_key = if app.platform() == Platform::MacOs {
         "⌘↩"
@@ -320,7 +320,7 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
     } else {
         "Starting DuckDB…"
     };
-    let bar = row![
+    row![
         run,
         Space::new().width(Length::Fill),
         label(status, TextSize::Small, t.text_faint),
@@ -332,7 +332,14 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
         top: 0.0,
         bottom: 0.0,
     })
-    .height(32);
+    .height(32)
+    .into()
+}
+
+/// A SQL console: a run button over the editor.
+fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
+    let t = app.tokens;
+    let bar = sql_bar(app, id);
     let suggesting = console.completion.is_some();
     let keymap = &app.keymap;
     let editor = CodeEditor::new(&console.editor, move |a| {
@@ -744,7 +751,12 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
         });
     }
     if sql {
-        sql_code(app, id, editor)
+        column![
+            sql_bar(app, id),
+            hline(app.tokens),
+            sql_code(app, id, editor)
+        ]
+        .into()
     } else {
         editor.into()
     }
