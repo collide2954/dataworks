@@ -34,6 +34,8 @@ pub(super) struct Scene<'a> {
     pub hover_gutter: bool,
     /// Code to underline, characters in order of start.
     pub problems: &'a [Range<usize>],
+    /// What the find bar matched, characters in order of start.
+    pub found: &'a [Range<usize>],
     /// Lines cells start on, in order.
     pub cells: &'a [usize],
     /// The bracket at the caret and the one matching it.
@@ -177,6 +179,7 @@ impl Row<'_, '_> {
             ),
         );
         r.with_layer(text_area, |r| {
+            self.found(r, start, end, text);
             for s in selections {
                 let range = s.range();
                 // Ending before this line, or starting on the next one.
@@ -270,6 +273,28 @@ impl Row<'_, '_> {
                 palette.guide
             };
             Self::fill(r, self.rect(x, x + 1.0), color);
+        }
+    }
+
+    /// A box behind each find match on this line, characters
+    /// `start..end` of the text.
+    fn found<R: renderer::Renderer>(
+        &self,
+        r: &mut R,
+        start: usize,
+        end: usize,
+        text: RopeSlice<'_>,
+    ) {
+        let found = self.scene.found;
+        let first = found.partition_point(|f| f.end <= start);
+        for f in found[first..].iter().take_while(|f| f.start < end) {
+            let from = display_column(text, f.start.max(start) - start);
+            let to = display_column(text, f.end.min(end) - start);
+            Self::fill(
+                r,
+                self.rect(self.x(from), self.x(to)),
+                self.scene.palette.found,
+            );
         }
     }
 

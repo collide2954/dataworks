@@ -745,6 +745,14 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
             _ if is_global(keymap, press) => Binding::Ignore,
             _ => Binding::Default,
         });
+    if let Some(find) = app.find.as_ref().filter(|f| f.tab == Some(id)) {
+        editor = editor.found(
+            find.matches
+                .iter()
+                .map(|m| doc.char_at(m.line, m.start)..doc.char_at(m.line, m.end))
+                .collect(),
+        );
+    }
     if doc.language == Language::Python {
         editor = editor.cells(doc.cells.clone(), move |line| {
             Message::Python(PythonEvent::RunCell(id, line))

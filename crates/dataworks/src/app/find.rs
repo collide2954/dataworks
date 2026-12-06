@@ -193,7 +193,7 @@ impl App {
     }
 
     /// Selects the next (or previous) match after the cursor, wrapping
-    /// around, and focuses the editor so the selection shows.
+    /// around, scrolled into view.
     fn step(&mut self, forward: bool) -> Task<Message> {
         if self.find.as_ref().is_none_or(|f| f.tab != self.active) {
             self.refresh_matches();
@@ -219,8 +219,10 @@ impl App {
         let TabContent::Document(doc) = &mut tab.content else {
             return Task::none();
         };
+        // Focus stays where it is, as in JetBrains IDEs: Enter in the find
+        // field goes on to the next match rather than typing over this one.
         doc.select(m.line, m.start, m.end);
-        iced::widget::operation::focus(document::editor_id(tab.id))
+        Task::none()
     }
 
     /// Replaces the selected match, then selects the next one. With none

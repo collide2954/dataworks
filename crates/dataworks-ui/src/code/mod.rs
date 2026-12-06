@@ -73,6 +73,8 @@ pub struct Palette {
     pub separator: Color,
     /// Behind the bracket at the caret and the one matching it.
     pub bracket: Color,
+    /// Behind what the find bar found.
+    pub found: Color,
 }
 
 impl Palette {
@@ -95,6 +97,7 @@ impl Palette {
             run: t.success,
             separator: t.border,
             bracket: mix(t.bg_base, t.accent, 0.3),
+            found: with_alpha(t.warning, 0.32),
         }
     }
 
@@ -466,6 +469,7 @@ pub struct CodeEditor<'a, Message> {
     key_binding: Option<KeyBinding<'a, Message>>,
     on_hover: Option<OnHover<'a, Message>>,
     problems: Vec<Range<usize>>,
+    found: Vec<Range<usize>>,
     cells: Vec<usize>,
     on_run_cell: Option<OnRunCell<'a, Message>>,
     on_zoom: Option<OnZoom<'a, Message>>,
@@ -487,6 +491,7 @@ impl<'a, Message> CodeEditor<'a, Message> {
             key_binding: None,
             on_hover: None,
             problems: Vec::new(),
+            found: Vec::new(),
             cells: Vec::new(),
             on_run_cell: None,
             on_zoom: None,
@@ -526,6 +531,14 @@ impl<'a, Message> CodeEditor<'a, Message> {
     #[must_use]
     pub fn problems(mut self, problems: Vec<Range<usize>>) -> Self {
         self.problems = problems;
+        self
+    }
+
+    /// Lights `found`, characters of the text in order of start, as
+    /// JetBrains IDEs light what the find bar matched.
+    #[must_use]
+    pub fn found(mut self, found: Vec<Range<usize>>) -> Self {
+        self.found = found;
         self
     }
 
@@ -1013,6 +1026,7 @@ where
                 offset: state.glide_offset(self.editor.view.top(), Instant::now()),
                 hover_gutter,
                 problems: &self.problems,
+                found: &self.found,
                 cells: &self.cells,
                 brackets: state.brackets_of(self.editor),
             },
