@@ -187,16 +187,18 @@ fn run_widget(app: &App) -> El<'_> {
             label(interpreter(app), TextSize::Body, t.text),
             Icon::ChevronDown.view(10.0).color(t.text_faint),
         ],
-        Some(Message::Command(Command::Tool(Tool::Packages))),
+        Some(Message::Menu(MenuEvent::Open(
+            MenuTarget::InterpreterWidget,
+        ))),
     );
+    let env = dataworks_ui::menu::opens_below(env, |b| Message::Menu(MenuEvent::Below(b)));
     let (run, stop) = run_buttons(app);
-    let env = tip(
-        t,
-        env,
-        "Python Interpreter",
-        app.keymap.shortcut(Command::Tool(Tool::Packages)),
-        Position::Bottom,
-    );
+    // No tooltip over the menu the widget opened.
+    let env = if app.menus.open.is_some() {
+        env
+    } else {
+        tip(t, env, "Python Interpreter", None, Position::Bottom)
+    };
     let more = super::menu_button(app, Icon::More, 30.0, MenuTarget::RunWidget, "More Actions");
     row![env, run]
         .push(stop)

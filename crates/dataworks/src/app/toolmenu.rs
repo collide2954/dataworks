@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A tool window's Options menu (the ⋮ in its header), as in JetBrains
 //! IDEs: what the window can do, then Hide; and the More Actions menu of
-//! the main toolbar's run and project widgets; and the menu of a table in
+//! the main toolbar's run, project and interpreter widgets; and the menu of a table in
 //! the Database tool window.
 
 use dataworks_ui::Icon;
@@ -107,7 +107,6 @@ impl App {
         let file = self.active_tab().filter(
             |t| matches!(&t.content, TabContent::Document(d) if d.language != Language::Plain),
         );
-        let idle = self.env_job.is_none() && matches!(self.pixi, Some(Ok(_)));
         vec![
             Item::new(
                 file.map_or_else(|| "Run".to_owned(), |t| format!("Run '{}'", t.title)),
@@ -122,13 +121,8 @@ impl App {
                 .enabled(running)
                 .into(),
             Entry::Separator,
-            Item::new("Update Lock File", Message::Env(EnvEvent::Lock))
-                .enabled(idle)
-                .into(),
-            Item::new("Install Environment", Message::Env(EnvEvent::Install))
-                .icon(Icon::Download)
-                .enabled(idle)
-                .into(),
+            self.lock_entry(),
+            self.install_entry(),
             Entry::Separator,
             Item::new(
                 "Python Console",
@@ -137,6 +131,49 @@ impl App {
             .shortcut(self.keymap.shortcut(Command::Tool(Tool::Python)))
             .into(),
         ]
+    }
+
+    /// Update Lock File, while no environment job runs.
+    fn lock_entry(&self) -> Entry<Message> {
+        Item::new("Update Lock File", Message::Env(EnvEvent::Lock))
+            .enabled(self.env_idle())
+            .into()
+    }
+
+    /// Install Environment, while no environment job runs.
+    fn install_entry(&self) -> Entry<Message> {
+        Item::new("Install Environment", Message::Env(EnvEvent::Install))
+            .icon(Icon::Download)
+            .enabled(self.env_idle())
+            .into()
+    }
+
+    fn env_idle(&self) -> bool {
+        self.env_job.is_none() && matches!(self.pixi, Some(Ok(_)))
+    }
+
+    /// The interpreter widget, as in JetBrains IDEs: the environment in use,
+    /// then managing its packages.
+    pub(super) fn interpreter_entries(&self) -> Vec<Entry<Message>> {
+        let packages = Command::Tool(Tool::Packages);
+        let mut e: Vec<Entry<Message>> = Vec::new();
+        if matches!(self.pixi, Some(Ok(_))) {
+            e.extend([
+                Item::new("pixi: default", Message::Menu(MenuEvent::Close))
+                    .icon(Icon::Check)
+                    .into(),
+                Entry::Separator,
+            ]);
+        }
+        e.extend([
+            Item::new("Manage Packages", Message::Command(packages))
+                .icon(Icon::Package)
+                .shortcut(self.keymap.shortcut(packages))
+                .into(),
+            self.lock_entry(),
+            self.install_entry(),
+        ]);
+        e
     }
 
     /// The project widget, as in JetBrains IDEs: the other recent
@@ -308,6 +345,25 @@ mod tests {
             Some(other.path()),
             "opens from a project"
         );
+    }
+
+    #[test]
+    fn interpreter_widget_menu() {
+        let (d, mut a, _id) = ready();
+        let open = |a: &mut App| {
+            let _task = a.update(Message::Menu(MenuEvent::Open(
+                MenuTarget::InterpreterWidget,
+            )));
+            labels(a)
+        };
+        assert_eq!(
+            open(&mut a),
+            ["Manage Packages", "Update Lock File", "Install Environment"],
+            "no manifest, no environment"
+        );
+        std::fs::write(d.path().join("pixi.toml"), "[workspace]\nname = \"w\"\n").unwrap();
+        a.pixi = crate::workspace::PixiManifest::load(d.path());
+        assert_eq!(open(&mut a)[0], "pixi: default", "the one in use first");
     }
 
     #[test]
