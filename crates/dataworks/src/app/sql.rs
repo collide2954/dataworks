@@ -257,8 +257,9 @@ pub(crate) struct SqlState {
     pub views: Vec<SqlView>,
     /// Lower-case table and view names, for highlighting.
     pub tables: Arc<[String]>,
-    /// Tables and views with their columns, for completion.
-    catalog: Arc<[TableInfo]>,
+    /// Tables and views with their columns, for completion and the
+    /// Database tool window.
+    pub catalog: Arc<[TableInfo]>,
     /// Whether the engine failed to start.
     pub failed: bool,
     queries: usize,
@@ -820,6 +821,15 @@ mod tests {
         result
     }
 
+    /// The whole window, to look for the Database tool window's rows.
+    fn tree(a: &App) -> iced_test::simulator::Simulator<'_, Message> {
+        iced_test::simulator::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1280.0, 800.0),
+            crate::view::view(a),
+        )
+    }
+
     #[test]
     fn database_files_are_attached() {
         let d = workspace();
@@ -848,6 +858,18 @@ mod tests {
                 .any(|t| t.database.as_deref() == Some("shop") && t.name == "orders"),
             "its tables in the catalog"
         );
+        if !a.tools.is_open(Tool::Database) {
+            a.tools.toggle(Tool::Database);
+        }
+        let mut ui = tree(&a);
+        assert!(ui.find("DuckDB").is_ok(), "the database is a source");
+        assert!(ui.find("orders").is_err(), "folded");
+        drop(ui);
+        a.expanded_tables.extend([db.clone(), db.join("orders")]);
+        let mut ui = tree(&a);
+        assert!(ui.find("orders").is_ok(), "its tables");
+        assert!(ui.find("integer").is_ok(), "and their columns");
+        drop(ui);
 
         let results = a.results.len();
         let _task = a.update(Message::Open(db));

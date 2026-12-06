@@ -480,7 +480,7 @@ fn by_file(columns: &[IndexedColumn]) -> Vec<&[IndexedColumn]> {
 
 fn database(app: &App) -> El<'_> {
     let t = app.tokens;
-    if app.columns.is_empty() {
+    if app.columns.is_empty() && !app.sql.views.iter().any(|v| v.database) {
         return empty_state(t, "No data sources");
     }
     let mut rows = column![tree_button(
@@ -498,6 +498,9 @@ fn database(app: &App) -> El<'_> {
     .spacing(1);
     for group in by_file(&app.columns) {
         rows = table_rows(app, group, rows);
+    }
+    for db in app.sql.views.iter().filter(|v| v.database) {
+        rows = database_rows(app, &db.name, &db.path, rows);
     }
     dataworks_ui::smooth::wheel(scrollable(rows.padding([0.0, LIST_PAD])).height(Length::Fill))
 }
@@ -539,19 +542,93 @@ fn table_rows<'a>(
     ));
     if open {
         for c in group {
-            rows = rows.push(
-                row![
-                    indent(2),
-                    Space::new().width(CHEVRON),
-                    Icon::for_kind(c.kind).view(14.0).color(t.text_faint),
-                    label(&c.name, TextSize::Body, t.text),
-                    label(&c.dtype, TextSize::Body, t.text_faint),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .height(26)
-                .padding([0.0, INSET - LIST_PAD]),
-            );
+            rows = rows.push(column_row(t, 2, c.kind, &c.name, &c.dtype));
+        }
+    }
+    rows
+}
+
+/// A column in the Database tool window: its kind, name and type.
+fn column_row<'a>(
+    t: Tokens,
+    depth: usize,
+    kind: dataworks_data::ColumnKind,
+    name: &'a str,
+    dtype: &'a str,
+) -> El<'a> {
+    row![
+        indent(depth),
+        Space::new().width(CHEVRON),
+        Icon::for_kind(kind).view(14.0).color(t.text_faint),
+        label(name, TextSize::Body, t.text),
+        label(dtype, TextSize::Body, t.text_faint),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .height(26)
+    .padding([0.0, INSET - LIST_PAD])
+    .into()
+}
+
+/// A DuckDB database file attached as `name`, as a data source of its own
+/// beside the workspace, as in JetBrains IDEs: its tables, and their
+/// columns when expanded.
+fn database_rows<'a>(
+    app: &'a App,
+    name: &'a str,
+    path: &'a Path,
+    mut rows: iced::widget::Column<'a, Message>,
+) -> iced::widget::Column<'a, Message> {
+    let t = app.tokens;
+    let chevron = |open: bool| {
+        (if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        })
+        .view(12.0)
+        .color(t.text_faint)
+    };
+    let open = app.expanded_tables.contains(path);
+    rows = rows.push(tree_button(
+        t,
+        0,
+        row![
+            chevron(open),
+            Icon::Database.view(14.0).color(t.accent),
+            label(name, TextSize::Body, t.text),
+            label("DuckDB", TextSize::Body, t.text_faint),
+        ],
+        Lit::No,
+        Message::ToggleTable(path.to_path_buf()),
+    ));
+    if !open {
+        return rows;
+    }
+    let tables = app
+        .sql
+        .catalog
+        .iter()
+        .filter(|table| table.database.as_deref() == Some(name));
+    for table in tables {
+        // Expansion is kept by path: the file, then the table's name.
+        let key = path.join(&table.name);
+        let open = app.expanded_tables.contains(&key);
+        rows = rows.push(tree_button(
+            t,
+            1,
+            row![
+                chevron(open),
+                Icon::Table.view(14.0).color(t.accent),
+                label(&table.name, TextSize::Body, t.text),
+            ],
+            Lit::No,
+            Message::ToggleTable(key),
+        ));
+        if open {
+            for c in &table.columns {
+                rows = rows.push(column_row(t, 2, c.kind(), &c.name, &c.dtype));
+            }
         }
     }
     rows
