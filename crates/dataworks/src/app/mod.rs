@@ -291,6 +291,8 @@ pub(crate) enum Message {
     ShowProblem(TabId, std::ops::Range<usize>),
     /// Fold or unfold a file's findings in Problems.
     FoldProblems(TabId),
+    /// The status bar error was clicked: show it whole in the Console.
+    ShowNotice,
     Scrolled(TabId, View),
     /// A mouse-wheel notch: scroll smoothly to this view.
     Wheel(TabId, View),
@@ -669,6 +671,21 @@ impl App {
             level,
             text,
         });
+    }
+
+    fn dismiss_notification(&mut self, index: usize) -> Task<Message> {
+        if index < self.notifications.len() {
+            self.notifications.remove(index);
+        }
+        Task::none()
+    }
+
+    /// Dismisses the status bar error and shows the Console, which has it
+    /// whole.
+    fn show_notice(&mut self) -> Task<Message> {
+        self.notice = None;
+        self.tools.show(Tool::Console);
+        Task::none()
     }
 
     /// Number of warnings and errors (the Problems badge).
@@ -1121,6 +1138,7 @@ impl App {
             }
             Message::ShowProblem(id, range) => self.show_problem(id, range),
             Message::FoldProblems(id) => self.fold_problems(id),
+            Message::ShowNotice => self.show_notice(),
             Message::Preview(event) => self.preview_event(event),
             Message::Scrolled(id, view) => self.scrolled(id, view),
             Message::Wheel(id, view) => self.wheel(id, view),
@@ -1166,12 +1184,7 @@ impl App {
             | Message::SearchScope(_)
             | Message::SearchPick(_)
             | Message::SearchClose => self.search_message(message),
-            Message::DismissNotification(index) => {
-                if index < self.notifications.len() {
-                    self.notifications.remove(index);
-                }
-                Task::none()
-            }
+            Message::DismissNotification(index) => self.dismiss_notification(index),
             Message::CaptureNow => window::latest()
                 .and_then(window::screenshot)
                 .map(Message::Captured),
@@ -2110,6 +2123,10 @@ packages:
         let _task = a.update(Message::PageLoaded(id, Err("disk vanished".into())));
         assert_eq!(a.notice.as_deref(), Some("disk vanished"), "errors surface");
         assert_eq!(a.problem_count(), 1, "errors are problems");
+        a.tools.show(Tool::Run);
+        let _task = a.update(Message::ShowNotice);
+        assert!(a.notice.is_none(), "a click dismisses it");
+        assert!(a.tools.is_open(Tool::Console), "and shows the Console");
         let _task = a.update(Message::PageLoaded(999, Ok(Page::default())));
         assert_eq!(a.problem_count(), 1, "unknown tab ignored");
     }

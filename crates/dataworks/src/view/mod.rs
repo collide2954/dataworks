@@ -363,6 +363,34 @@ fn empty_state<'a>(t: Tokens, message: impl text::IntoFragment<'a>) -> El<'a> {
 
 // ---------------------------------------------------------------- status bar
 
+/// The latest error, on one line. A click shows the whole message in the
+/// Console and dismisses it, as the status bar message does in JetBrains
+/// IDEs.
+fn notice(t: Tokens, n: &str) -> El<'_> {
+    let line = row![
+        Icon::CircleAlert.view(12.0).color(t.danger),
+        label(
+            editor::sentence(n.lines().next().unwrap_or_default()),
+            TextSize::Small,
+            t.danger
+        )
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    tip(
+        t,
+        hover::ghost(
+            button(line).padding([1.0, 4.0]),
+            t,
+            false,
+            Some(Message::ShowNotice),
+        ),
+        "Show in Console",
+        None,
+        tooltip::Position::Top,
+    )
+}
+
 fn status_bar(app: &App) -> El<'_> {
     let t = app.tokens;
     let item = |s: String| -> El<'_> { label(s, TextSize::Small, t.text_dim).into() };
@@ -370,19 +398,7 @@ fn status_bar(app: &App) -> El<'_> {
         .spacing(16)
         .align_y(Alignment::Center);
     if let Some(n) = &app.notice {
-        left = left.push(
-            row![
-                Icon::CircleAlert.view(12.0).color(t.danger),
-                // One line: the full message is in the console.
-                label(
-                    editor::sentence(n.lines().next().unwrap_or_default()),
-                    TextSize::Small,
-                    t.danger
-                )
-            ]
-            .spacing(5)
-            .align_y(Alignment::Center),
-        );
+        left = left.push(notice(t, n));
     }
     // JetBrains order: caret, line ending, encoding, indent, then the
     // interpreter, or the SQL dialect for SQL.
@@ -1084,8 +1100,9 @@ mod tests {
         }
         render(&a); // popup scrolled to the selection
         a.sql.failed = true;
+        a.notice = Some("cannot open t.py: the file is not there\nmore".into());
         let _task = a.update(Message::Command(Command::NewConsole));
-        render(&a); // engine unavailable
+        render(&a); // engine unavailable, and an error in the status bar
         let mut starting = app(Args::default());
         let _task = starting.update(Message::Command(Command::NewConsole));
         let _task = starting.update(Message::Command(Command::ToggleTheme));
