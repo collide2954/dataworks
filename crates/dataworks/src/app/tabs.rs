@@ -6,9 +6,12 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use dataworks_sql::names::is_database;
 use iced::Task;
 
+use super::menu::TableRef;
 use super::split::{Split, SplitAxis, SplitEvent};
+use super::sql::SqlEvent;
 use super::{App, Message, TabContent, TabId};
 use crate::keymap::Command;
 
@@ -56,6 +59,8 @@ pub(crate) struct Editors {
     pub divider: Option<f32>,
     /// The tree row last clicked, and when.
     tree_click: Option<(PathBuf, Instant)>,
+    /// The Database tool window row last clicked, and when.
+    table_click: Option<(PathBuf, Instant)>,
 }
 
 impl App {
@@ -143,6 +148,46 @@ impl App {
         }
     }
 
+    /// A click on a row of the Database tool window folds or unfolds it; a
+    /// double click opens the table, as in JetBrains IDEs: a workspace file
+    /// in a tab, an attached database's table in a console. The two clicks
+    /// fold and unfold, so the tree stays as it was.
+    pub(super) fn table_click(&mut self, path: PathBuf) -> Task<Message> {
+        let now = Instant::now();
+        let double =
+            self.editors.table_click.as_ref().is_some_and(|(p, at)| {
+                *p == path && now.saturating_duration_since(*at) < DOUBLE_CLICK
+            });
+        self.editors.table_click = (!double).then(|| (path.clone(), now));
+        if !self.expanded_tables.remove(&path) {
+            self.expanded_tables.insert(path.clone());
+        }
+        if !double {
+            return Task::none();
+        }
+        if path.is_file() && !is_database(&path) {
+            return self.open_kept(path);
+        }
+        // An attached table's row is keyed by its database file and name.
+        let database = path
+            .parent()
+            .and_then(|db| self.sql.views.iter().find(|v| v.database && v.path == db));
+        match (database, path.file_name()) {
+            (Some(db), Some(name)) => {
+                let table = TableRef {
+                    database: Some(db.name.clone()),
+                    name: name.to_string_lossy().into_owned(),
+                    file: None,
+                };
+                self.update(Message::Sql(SqlEvent::Console(
+                    table.name.clone(),
+                    table.sql_name(),
+                )))
+            }
+            _ => Task::none(),
+        }
+    }
+
     /// Whether a tab is being dragged, so button releases are listened for.
     pub(crate) const fn dragging_tab(&self) -> bool {
         self.editors.drag.is_some()
@@ -179,7 +224,7 @@ impl App {
     /// Opens `path` in the preview tab, replacing the file it shows, unless
     /// it is open already.
     fn open_preview(&mut self, path: PathBuf) -> Task<Message> {
-        if self.tabs.iter().any(|t| t.path == path) || super::is_database(&path) {
+        if self.tabs.iter().any(|t| t.path == path) || is_database(&path) {
             return self.open(path);
         }
         let slot = self.tabs.iter().position(|t| t.preview);

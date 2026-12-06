@@ -841,8 +841,9 @@ mod tests {
         )
     }
 
-    #[test]
-    fn database_files_are_attached() {
+    /// A workspace holding `shop.duckdb`, with an `orders` table, and an
+    /// app on it with DuckDB started.
+    fn attached() -> (tempfile::TempDir, App, PathBuf) {
         let d = workspace();
         let db = d.path().join("shop.duckdb");
         let mut maker = Engine::open(&d.path().join("maker")).unwrap();
@@ -860,6 +861,33 @@ mod tests {
         assert!(a.sql_files().contains(&db), "SQL sees the database");
         let started = start(&state_dir(Some(d.path())), &a.sql_files());
         let _task = a.update(Message::Sql(SqlEvent::Started(started)));
+        (d, a, db)
+    }
+
+    #[test]
+    fn double_clicks_open_tables() {
+        let (d, mut a, db) = attached();
+        // An attached table opens in a console, a workspace file in a tab.
+        let double = |a: &mut App, path: PathBuf| {
+            let folded = a.expanded_tables.contains(&path);
+            for _ in 0..2 {
+                let _task = a.update(Message::ToggleTable(path.clone()));
+            }
+            assert_eq!(a.expanded_tables.contains(&path), folded, "as it was");
+        };
+        double(&mut a, db.join("orders"));
+        let tab = a.active_tab().unwrap();
+        assert_eq!(tab.title, "orders", "a console on it");
+        let csv = d.path().join("t.csv");
+        double(&mut a, csv.clone());
+        assert_eq!(a.active_tab().unwrap().path, csv, "the file");
+        double(&mut a, db);
+        assert_eq!(a.active_tab().unwrap().path, csv, "a database only folds");
+    }
+
+    #[test]
+    fn database_files_are_attached() {
+        let (d, mut a, db) = attached();
         let shop = a.sql.views.iter().find(|v| v.database).unwrap();
         assert_eq!(shop.name, "shop", "attached under its stem");
         assert!(

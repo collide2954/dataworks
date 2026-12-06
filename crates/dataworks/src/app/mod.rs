@@ -1124,7 +1124,8 @@ impl App {
             Message::ResizeFrom(direction) => {
                 window::latest().and_then(move |id| window::drag_resize(id, direction))
             }
-            Message::ToggleFolder(_) | Message::ToggleTable(_) | Message::TreeScrolled(..) => {
+            Message::ToggleTable(path) => self.table_click(path),
+            Message::ToggleFolder(_) | Message::TreeScrolled(..) => {
                 self.tree_message(message);
                 Task::none()
             }
@@ -1202,9 +1203,6 @@ impl App {
         match message {
             Message::ToggleFolder(dir) => self.explorer.toggle(&dir),
             Message::TreeScrolled(offset, height) => self.tree_scrolled(offset, height),
-            Message::ToggleTable(path) if !self.expanded_tables.remove(&path) => {
-                self.expanded_tables.insert(path);
-            }
             _ => {}
         }
     }
