@@ -20,6 +20,8 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 pub(crate) enum TabEvent {
     /// A left press on a tab: selects it and starts dragging it.
     Press(TabId),
+    /// Selects a tab, as picked from Show Hidden Tabs.
+    Show(TabId),
     /// The pointer moved onto a tab: a dragged tab moves to its place.
     Enter(TabId),
     /// The left button went up: a drag ends.
@@ -61,6 +63,10 @@ impl App {
         match event {
             TabEvent::Press(id) => {
                 self.editors.drag = Some(id);
+                self.active = Some(id);
+                self.ensure_page(id)
+            }
+            TabEvent::Show(id) => {
                 self.active = Some(id);
                 self.ensure_page(id)
             }

@@ -20,7 +20,21 @@ pub(super) fn overlay(app: &App) -> El<'_> {
     let Some(m) = &app.menus.open else {
         return Space::new().into();
     };
-    let entries = app.menu_entries();
+    // Choosing any item closes the menu, whatever the item does.
+    let entries: Vec<_> = app
+        .menu_entries()
+        .into_iter()
+        .map(|e| match e {
+            menu::Entry::Item(mut item) => {
+                item.on_press = item.on_press.map(|m| match m {
+                    Message::Menu(_) => m,
+                    other => Message::Menu(MenuEvent::Chose(Box::new(other))),
+                });
+                menu::Entry::Item(item)
+            }
+            separator @ menu::Entry::Separator => separator,
+        })
+        .collect();
     let at = menu::place(m.at, menu::size(&entries), app.window);
     let shown = app.overlay_shown();
     let card = appear(

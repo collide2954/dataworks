@@ -920,6 +920,15 @@ mod tests {
             open_now(&mut a, d.path().join(name));
             render(&a); // Python, SQL and plain documents
         }
+        let first = a.active.unwrap();
+        for i in 0..6 {
+            let p = d.path().join(format!("notes_number_{i}.txt"));
+            std::fs::write(&p, "x\n").unwrap();
+            open_now(&mut a, p);
+        }
+        render(&a); // more tabs than fit: Show Hidden Tabs
+        a.active = Some(first);
+        render(&a); // the active tab first, the rest hidden
         let _task = a.update(Message::GoTo(crate::app::GoToEvent::Open));
         render(&a); // Go to Line
         let _task = a.update(Message::GoTo(crate::app::GoToEvent::Close));

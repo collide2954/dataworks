@@ -65,6 +65,8 @@ pub(crate) enum Target {
     ToolWindow(crate::tools::Tool),
     /// The run widget's More Actions button.
     RunWidget,
+    /// The tab bar's Show Hidden Tabs button: the tabs that did not fit.
+    HiddenTabs(Vec<TabId>),
 }
 
 /// An open menu.
@@ -105,6 +107,9 @@ pub(crate) enum MenuEvent {
     Ask(Prompt),
     /// An item of a tool window's Options menu.
     Tool(super::toolmenu::ToolAction),
+    /// An item that does something other than a menu action was chosen:
+    /// the menu closes, then the item does its work.
+    Chose(Box<Message>),
 }
 
 /// A question a menu item asks before acting.
@@ -200,6 +205,7 @@ impl App {
             Target::Plot(id) => self.plot_entries(*id),
             Target::ToolWindow(tool) => self.tool_entries(*tool),
             Target::RunWidget => self.run_widget_entries(),
+            Target::HiddenTabs(ids) => self.hidden_tab_entries(ids),
         };
         menu::tidy(entries)
     }
@@ -646,7 +652,11 @@ impl App {
                 });
                 return task;
             }
-            Target::Tree(_) | Target::Plot(_) | Target::ToolWindow(_) | Target::RunWidget => {}
+            Target::Tree(_)
+            | Target::Plot(_)
+            | Target::ToolWindow(_)
+            | Target::RunWidget
+            | Target::HiddenTabs(_) => {}
         }
         self.menus.open = Some(Menu {
             target,
@@ -669,6 +679,7 @@ impl App {
             }
             MenuEvent::SelectInProject(path) => self.select_in_project(path),
             MenuEvent::Tool(action) => self.tool_action(action),
+            MenuEvent::Chose(message) => self.update(*message),
             MenuEvent::CloseOthers(id) => self.close_where(|_, t| t.id != id && !t.pinned),
             MenuEvent::CloseAll => self.close_where(|_, _| true),
             MenuEvent::CloseRight(id) => {

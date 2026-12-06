@@ -132,6 +132,14 @@ impl App {
         ]
     }
 
+    /// Show Hidden Tabs: the tabs `ids` that did not fit, by title.
+    pub(super) fn hidden_tab_entries(&self, ids: &[super::TabId]) -> Vec<Entry<Message>> {
+        ids.iter()
+            .filter_map(|id| self.tab(*id))
+            .map(|tab| Item::new(&tab.title, Message::Tab(super::TabEvent::Show(tab.id))).into())
+            .collect()
+    }
+
     pub(super) fn tool_action(&mut self, action: ToolAction) -> Task<Message> {
         match action {
             ToolAction::CollapseAll => self.explorer.collapse_all(),
@@ -167,7 +175,7 @@ mod tests {
 
     #[test]
     fn each_tool_window_has_its_options() {
-        let (_d, mut a, _id) = ready();
+        let (_d, mut a, id) = ready();
         open(&mut a, Tool::Project);
         assert_eq!(labels(&a), ["Select Opened File", "Collapse All", "Hide"]);
         open(&mut a, Tool::Console);
@@ -195,6 +203,16 @@ mod tests {
         let _task = a.update(Message::Menu(MenuEvent::Tool(ToolAction::CollapseAll)));
         assert!(!a.explorer.is_expanded(&sub), "collapsed");
         assert!(a.explorer.is_expanded(&root), "the root stays open");
+        let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::HiddenTabs(
+            vec![id, 999],
+        ))));
+        assert_eq!(labels(&a), ["t.csv"], "closed tabs are left out");
+        a.active = None;
+        let _task = a.update(Message::Menu(MenuEvent::Chose(Box::new(Message::Tab(
+            super::super::TabEvent::Show(id),
+        )))));
+        assert_eq!(a.active, Some(id), "picked");
+        assert!(a.menus.open.is_none(), "and the menu closes");
         let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::RunWidget)));
         assert_eq!(
             labels(&a),

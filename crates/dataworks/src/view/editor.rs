@@ -149,9 +149,33 @@ fn zoom_hint(app: &App) -> El<'_> {
         .into()
 }
 
+/// Space between tabs.
+const TAB_GAP: f32 = 4.0;
+/// Room the Show Hidden Tabs button takes.
+const MORE_TABS: f32 = 32.0;
+
 fn tab_strip(app: &App, group: Group) -> El<'_> {
+    iced::widget::responsive(move |size| tab_row(app, group, size.width))
+        .height(38)
+        .into()
+}
+
+/// The tabs of `group` that fit in `width`, then, if some do not, the ▾
+/// that lists them, as JetBrains IDEs show hidden tabs.
+fn tab_row(app: &App, group: Group, width: f32) -> El<'_> {
+    let t = app.tokens;
     let shown = app.shown_in(group);
-    let tabs = app.tabs.iter().filter(|t| t.group == group).map(|tab| {
+    let tabs: Vec<&Tab> = app.tabs.iter().filter(|t| t.group == group).collect();
+    let widths: Vec<f32> = tabs.iter().map(|tab| tab_width(&tab.title)).collect();
+    let active = tabs.iter().position(|tab| Some(tab.id) == shown);
+    let fit = fitting(&widths, active, width - 2.0 * (INSET - TAB_PAD));
+    let hidden: Vec<TabId> = tabs
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !fit.contains(i))
+        .map(|(_, tab)| tab.id)
+        .collect();
+    let mut strip = row(tabs[fit].iter().map(|tab| {
         let tab_el = editor_tab(app, tab, shown == Some(tab.id));
         super::preview::hover(
             app,
@@ -159,11 +183,70 @@ fn tab_strip(app: &App, group: Group) -> El<'_> {
             || super::preview::tab_card(app, tab),
             Position::Bottom,
         )
-    });
-    container(row(tabs).spacing(4).height(34).align_y(Alignment::Center))
+    }))
+    .spacing(TAB_GAP)
+    .height(34)
+    .align_y(Alignment::Center);
+    if !hidden.is_empty() {
+        let more = dataworks_ui::menu::opens_below(
+            super::icon_button(
+                t,
+                Icon::ChevronDown,
+                26.0,
+                Some(Message::Menu(MenuEvent::Open(MenuTarget::HiddenTabs(
+                    hidden,
+                )))),
+            ),
+            |at| Message::Menu(MenuEvent::Pointer(at)),
+        );
+        strip = strip.push(Space::new().width(Length::Fill)).push(tip(
+            t,
+            more,
+            "Show Hidden Tabs",
+            None,
+            Position::Bottom,
+        ));
+    }
+    container(strip)
         .width(Length::Fill)
         .padding([2.0, INSET - TAB_PAD])
         .into()
+}
+
+/// About how wide the tab titled `title` is: its icon, title and close
+/// button, the title at about 7 px a character, as menus reckon.
+#[allow(clippy::cast_precision_loss, reason = "a few dozen characters")]
+fn tab_width(title: &str) -> f32 {
+    title.chars().count() as f32 * 7.0 + 2.0 * TAB_PAD + 14.0 + 8.0 + 8.0 + 18.0
+}
+
+/// Which tabs of `widths` fit in `room`: all if they do; otherwise as many
+/// as fit beside the Show Hidden Tabs button, from the first, or ending at
+/// the `active` one when it would be left out. The active tab always shows.
+#[allow(clippy::cast_precision_loss, reason = "a few dozen tabs")]
+fn fitting(widths: &[f32], active: Option<usize>, room: f32) -> std::ops::Range<usize> {
+    let fits = |range: std::ops::Range<usize>, room: f32| {
+        let gaps = range.len().saturating_sub(1) as f32;
+        widths[range].iter().sum::<f32>() + TAB_GAP * gaps <= room
+    };
+    if fits(0..widths.len(), room) {
+        return 0..widths.len();
+    }
+    let room = room - MORE_TABS;
+    let mut end = 0;
+    while end < widths.len() && fits(0..end + 1, room) {
+        end += 1;
+    }
+    match active {
+        Some(a) if a >= end => {
+            let mut start = a;
+            while start > 0 && fits(start - 1..a + 1, room) {
+                start -= 1;
+            }
+            start..a + 1
+        }
+        _ => 0..end.max(active.map_or(0, |a| a + 1)),
+    }
 }
 
 /// An editor tab: pressed to select and drag, double-clicked to keep a
@@ -870,6 +953,25 @@ fn welcome(app: &App) -> El<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabs_that_do_not_fit_are_hidden_but_the_active_one() {
+        let w = [100.0; 5];
+        let all = 5.0 * 100.0 + 4.0 * TAB_GAP;
+        assert_eq!(fitting(&w, Some(4), all), 0..5, "all fit");
+        let room = 3.0 * 100.0 + 2.0 * TAB_GAP + MORE_TABS;
+        assert_eq!(fitting(&w, Some(1), room), 0..3, "from the first");
+        assert_eq!(fitting(&w, Some(4), room), 2..5, "ending at the active one");
+        assert_eq!(fitting(&w, None, room), 0..3);
+        assert_eq!(
+            fitting(&w, Some(0), 10.0),
+            0..1,
+            "too narrow: still the active one"
+        );
+        assert_eq!(fitting(&w, Some(3), 10.0), 3..4);
+        assert_eq!(fitting(&[], None, 10.0), 0..0);
+        assert!(tab_width("fares.py") > tab_width("a.py"));
+    }
     use crate::app::tests::app;
     use crate::args::Args;
 
