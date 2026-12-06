@@ -476,6 +476,29 @@ impl Editor {
         self.syntax.as_ref().is_some_and(Syntax::is_parsing)
     }
 
+    /// The characters of the word at display `row` and `column`, if the
+    /// point is on one: not past the end of its line, nor on spaces or
+    /// punctuation.
+    #[must_use]
+    pub fn word_under(&self, row: usize, column: usize) -> Option<Range<usize>> {
+        if row >= self.rows() {
+            return None;
+        }
+        let line = self.folds.line_of(row);
+        let slice = text::content(self.rope.line(line));
+        if column >= text::display_width(slice) {
+            return None;
+        }
+        // `column_at` rounds to the nearer edge; the point is on the
+        // character that starts at or before it.
+        let mut at = text::column_at(slice, column);
+        if text::display_column(slice, at) > column {
+            at -= 1;
+        }
+        let pos = self.rope.line_to_char(line) + at;
+        (self.rope.get_char(pos).map(Class::of) == Some(Class::Word)).then(|| self.word_at(pos))
+    }
+
     /// The number of display rows.
     #[must_use]
     pub fn rows(&self) -> usize {
@@ -1073,6 +1096,19 @@ pub(crate) mod tests {
             !Editor::new("x", Language::Plain).is_parsing(),
             "plain text"
         );
+    }
+
+    #[test]
+    fn finds_the_word_under_a_point() {
+        let e = Editor::new("SELECT t.fare_usd\n\tFROM trips", Language::Plain);
+        assert_eq!(e.word_under(0, 0), Some(0..6), "a keyword");
+        assert_eq!(e.word_under(0, 6), None, "a space");
+        assert_eq!(e.word_under(0, 8), None, "a dot");
+        assert_eq!(e.word_under(0, 12), Some(9..17), "after the dot");
+        assert_eq!(e.word_under(0, 17), None, "past the end");
+        assert_eq!(e.word_under(1, 2), None, "inside a tab");
+        assert_eq!(e.word_under(1, 4), Some(19..23), "after a tab");
+        assert_eq!(e.word_under(2, 0), None, "no such row");
     }
 
     #[test]

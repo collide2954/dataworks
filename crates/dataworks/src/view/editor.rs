@@ -222,8 +222,12 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
         }
     });
     let body: El<'a> = match &console.completion {
-        Some(s) => iced::widget::stack![editor, suggestions(t, id, s, &console.editor)].into(),
-        None => editor.into(),
+        Some(s) => iced::widget::stack![
+            super::preview::code(app, id, editor),
+            suggestions(t, id, s, &console.editor)
+        ]
+        .into(),
+        None => super::preview::code(app, id, editor),
     };
     column![bar, hline(t), body].into()
 }
@@ -532,7 +536,7 @@ fn is_global(keymap: &Keymap, press: Press<'_>) -> bool {
 fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
     let sql = doc.language == Language::Sql;
     let keymap = &app.keymap;
-    CodeEditor::new(&doc.editor, move |a| Message::Edit(id, a))
+    let editor = CodeEditor::new(&doc.editor, move |a| Message::Edit(id, a))
         .id(crate::app::editor_id(id))
         .palette(&palette(app.tokens, doc.language))
         .height(Length::Fill)
@@ -542,8 +546,12 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
             }
             _ if is_global(keymap, press) => Binding::Ignore,
             _ => Binding::Default,
-        })
-        .into()
+        });
+    if sql {
+        super::preview::code(app, id, editor)
+    } else {
+        editor.into()
+    }
 }
 
 /// The empty editor: JetBrains-style shortcut hints.

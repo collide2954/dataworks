@@ -632,6 +632,54 @@ mod tests {
         render_hovering(&a, iced::Point::new(700.0, 168.0), "hover-cell");
     }
 
+    /// Renders the hover card of a column named in a SQL console.
+    #[test]
+    fn renders_sql_hover_cards() {
+        use std::fmt::Write as _;
+
+        use crate::app::{SqlEvent, start, state_dir};
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("taxi-insights");
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("trips.csv");
+        let mut csv = String::from("trip_id,borough,fare_usd\n");
+        for i in 0..400_u32 {
+            let borough = ["Manhattan", "Brooklyn", "Queens", "Bronx"][(i % 4) as usize];
+            let fare = 6.0 + f64::from((i * 37) % 23) * 1.75 + f64::from(i % 5) * 0.5;
+            let _ok = writeln!(csv, "{i},{borough},{fare:.2}");
+        }
+        std::fs::write(&path, csv).unwrap();
+        let mut a = app(Args {
+            workspace: Some(root.clone()),
+            ..Args::default()
+        });
+        let started = start(&state_dir(Some(&root)), std::slice::from_ref(&path));
+        let _task = a.update(Message::Sql(SqlEvent::Started(started)));
+        let _task = a.update(Message::Command(Command::NewConsole));
+        let console = a.active.unwrap();
+        let text = "SELECT borough, avg(fare_usd) AS fare\nFROM trips\nGROUP BY borough";
+        for action in [
+            dataworks_editor::Action::SelectAll,
+            dataworks_editor::Action::Insert(text.into()),
+        ] {
+            let _task = a.update(Message::Sql(SqlEvent::Edit(console, action)));
+        }
+        let start_of = text.find("fare_usd").unwrap();
+        let _task = a.update(Message::Preview(crate::app::PreviewEvent::Code(
+            console,
+            Some(start_of..start_of + "fare_usd".len()),
+        )));
+        let dataset = dataworks_data::Dataset::open(&path).unwrap();
+        let profile = dataset.profile(2).map_err(|e| e.to_string());
+        let _task = a.update(Message::Preview(crate::app::PreviewEvent::ColumnRead(
+            path,
+            "fare_usd".into(),
+            profile,
+        )));
+        assert!(a.code_target().is_some(), "resolves");
+        render_hovering(&a, iced::Point::new(565.0, 125.0), "hover-sql");
+    }
+
     /// Renders the Clean tool window in every state.
     #[test]
     fn renders_the_clean_window() {

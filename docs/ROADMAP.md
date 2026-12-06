@@ -61,7 +61,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [ ] SQL checks, next: underlines in the editor, quick fixes, Reformat Code for Python (ruff in the project's environment)
 - [x] Hover previews, on by default with a setting to turn them off: data files in the Project tree (size, rows, columns and types, first rows) and editor tabs (path, saved state, cleaning steps, filter and sort)
 - [x] Hover previews in the grid: column headers (nulls, distinct values, range or most frequent values) and cut-off cells (the whole value, JSON laid out on lines)
-- [ ] Hover previews, next: tables and columns in SQL (type, stats, histogram)
+- [x] Hover previews in SQL: a table's name shows its file's card, a column's name its type, summary and histogram, through the statement's aliases
 - [ ] Data overview page per table: a card per column, a map of missing values, correlations
 - [ ] Sample mode for huge files: open a random or stratified sample at once, switch to the full data on demand; the status bar says it is a sample
 

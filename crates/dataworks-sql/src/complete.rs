@@ -171,6 +171,72 @@ pub fn complete(text: &str, offset: usize, tables: &[TableInfo]) -> Completion {
     }
 }
 
+/// What a name in a statement refers to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target<'t> {
+    /// A table or view.
+    Table(&'t TableInfo),
+    /// A column of a table the statement reads.
+    Column(&'t TableInfo, &'t ColumnInfo),
+}
+
+/// What the name at byte `offset` of `text` refers to: a table after
+/// `FROM`, a qualifier or a table name, or a column of a table the
+/// statement reads (through its alias when qualified).
+#[must_use]
+pub fn target<'t>(text: &str, offset: usize, tables: &'t [TableInfo]) -> Option<Target<'t>> {
+    let (tokens, _) = lex::scan(text, State::Normal);
+    let statement = statement_tokens(&tokens, offset);
+    let i = statement
+        .iter()
+        .position(|t| t.range.contains(&offset))
+        .filter(|&i| is_name(&statement[i]))?;
+    let word = |t: &Token| unquote(&text[t.range.clone()]);
+    let name = word(&statement[i]);
+    let before = |n: usize| i.checked_sub(n).and_then(|j| statement.get(j));
+    let sources = sources(text, &statement, tables);
+    let by_alias = |a: &str| {
+        sources
+            .iter()
+            .find(|(alias, _)| alias.eq_ignore_ascii_case(a))
+            .map(|(_, t)| *t)
+    };
+    let column_of = |t: &'t TableInfo| {
+        t.columns
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(&name))
+            .map(|c| Target::Column(t, c))
+    };
+    // `q.name`: a table of database `q`, or a column of table or alias `q`.
+    if word_is(before(1), text, ".")
+        && let Some(q) = before(2).filter(|t| is_name(t)).map(word)
+    {
+        return find_table(tables, Some(&q), &name)
+            .map(Target::Table)
+            .or_else(|| {
+                by_alias(&q)
+                    .or_else(|| find_table(tables, None, &q))
+                    .and_then(column_of)
+            });
+    }
+    // `name.x`: a table, alias or database.
+    if word_is(statement.get(i + 1), text, ".") {
+        return by_alias(&name)
+            .or_else(|| find_table(tables, None, &name))
+            .map(Target::Table);
+    }
+    let after_from = before(1)
+        .is_some_and(|t| t.kind == TokenKind::Keyword && is_table_context(&text[t.range.clone()]));
+    if after_from {
+        return find_table(tables, None, &name).map(Target::Table);
+    }
+    sources
+        .iter()
+        .find_map(|(_, t)| column_of(t))
+        .or_else(|| by_alias(&name).map(Target::Table))
+        .or_else(|| find_table(tables, None, &name).map(Target::Table))
+}
+
 fn is_table_context(word: &str) -> bool {
     TABLE_CONTEXT
         .binary_search(&word.to_ascii_uppercase().as_str())
@@ -410,6 +476,57 @@ mod tests {
                 ..table("zones", &[("region", "varchar")])
             },
         ]
+    }
+
+    /// What the name at the `|` in `text` refers to, as `table` or
+    /// `table.column`.
+    fn target_at(text: &str) -> Option<String> {
+        let offset = text.find('|').unwrap();
+        let text = text.replace('|', "");
+        let tables = catalog();
+        target(&text, offset, &tables).map(|t| match t {
+            Target::Table(t) => t.name.clone(),
+            Target::Column(t, c) => format!("{}.{}", t.name, c.name),
+        })
+    }
+
+    #[test]
+    fn finds_what_names_refer_to() {
+        let cases = [
+            ("SELECT fare FROM |trips", Some("trips")),
+            ("SELECT fa|re FROM trips", Some("trips.fare")),
+            (
+                "SELECT t.zo|ne_id FROM trips t JOIN zones z USING (zone_id)",
+                Some("trips.zone_id"),
+            ),
+            (
+                "SELECT z.zo|ne_id FROM trips t JOIN zones z USING (zone_id)",
+                Some("zones.zone_id"),
+            ),
+            ("SELECT |t.fare FROM trips AS t", Some("trips")),
+            (
+                "SELECT \"pickup |time\" FROM trips",
+                Some("trips.pickup time"),
+            ),
+            ("SELECT * FROM shop.|orders", Some("orders")),
+            (
+                "SELECT * FROM shop.orders o WHERE o.to|tal > 1",
+                Some("orders.total"),
+            ),
+            ("SELECT na|me FROM trips; SELECT name FROM zones", None),
+            (
+                "SELECT name FROM trips; SELECT na|me FROM zones",
+                Some("zones.name"),
+            ),
+            ("SELECT |zones FROM trips", Some("zones")),
+            ("SELECT nothing|_here FROM trips", None),
+            ("SELECT 'fa|re' FROM trips", None),
+            ("SELECT fare FROM trips WH|ERE", None),
+            ("SELECT q.x|y FROM trips", None),
+        ];
+        for (text, want) in cases {
+            assert_eq!(target_at(text).as_deref(), want, "{text}");
+        }
     }
 
     /// Completes at the `|` in `text`.

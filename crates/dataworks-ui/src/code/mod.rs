@@ -10,6 +10,8 @@
 pub mod keys;
 mod paint;
 
+use std::ops::Range;
+
 use dataworks_editor::{Action, Click, Editor, Tag};
 use iced::advanced::clipboard::{self, Clipboard};
 use iced::advanced::input_method::{self, InputMethod};
@@ -210,6 +212,19 @@ impl Grid {
         (row, left + column)
     }
 
+    /// The display row and column of the character cell under `p`, if `p`
+    /// is on the text.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "checked non-negative"
+    )]
+    fn cell_under(&self, p: Point, top: usize, left: usize) -> Option<(usize, usize)> {
+        let row = ((p.y - self.top) / self.line).floor();
+        let column = ((p.x - self.text_x) / self.cell).floor();
+        (row >= 0.0 && column >= 0.0).then(|| (top + row as usize, left + column as usize))
+    }
+
     fn in_gutter(&self, p: Point) -> bool {
         self.gutter && p.x < self.text_x - TEXT_GAP / 2.0
     }
@@ -274,6 +289,8 @@ struct State {
     preedit: Option<input_method::Preedit>,
     /// Wheel movement not yet a whole row or column.
     partial: Vector,
+    /// The word under the pointer.
+    hover: Option<Range<usize>>,
     modifiers: keyboard::Modifiers,
 }
 
@@ -295,11 +312,15 @@ impl operation::Focusable for State {
 /// The app's look at key presses before the editor's own handling.
 type KeyBinding<'a, Message> = Box<dyn Fn(Press<'_>) -> Binding<Message> + 'a>;
 
+/// Makes a message from the word under the pointer.
+type OnHover<'a, Message> = Box<dyn Fn(Option<Range<usize>>) -> Message + 'a>;
+
 /// A code editor showing `editor`.
 pub struct CodeEditor<'a, Message> {
     editor: &'a Editor,
     on_action: Box<dyn Fn(Action) -> Message + 'a>,
     key_binding: Option<KeyBinding<'a, Message>>,
+    on_hover: Option<OnHover<'a, Message>>,
     id: Option<widget::Id>,
     palette: Palette,
     metrics: Metrics,
@@ -315,6 +336,7 @@ impl<'a, Message> CodeEditor<'a, Message> {
             editor,
             on_action: Box::new(on_action),
             key_binding: None,
+            on_hover: None,
             id: None,
             palette: Palette::new(Tokens::DARK),
             metrics: Metrics::default(),
@@ -335,6 +357,14 @@ impl<'a, Message> CodeEditor<'a, Message> {
     #[must_use]
     pub fn key_binding(mut self, f: impl Fn(Press<'_>) -> Binding<Message> + 'a) -> Self {
         self.key_binding = Some(Box::new(f));
+        self
+    }
+
+    /// Message produced when the pointer moves onto a word, with its
+    /// characters, or off it.
+    #[must_use]
+    pub fn on_hover(mut self, f: impl Fn(Option<Range<usize>>) -> Message + 'a) -> Self {
+        self.on_hover = Some(Box::new(f));
         self
     }
 
@@ -427,6 +457,9 @@ impl<'a, Message> CodeEditor<'a, Message> {
                 let (row, column) = grid.at(*position, view.top(), view.left());
                 shell.publish((self.on_action)(Action::Drag { row, column }));
             }
+            mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft => {
+                self.hovered(state, &grid, cursor.position_over(bounds), shell);
+            }
             mouse::Event::ButtonReleased(mouse::Button::Left) => state.dragging = false,
             mouse::Event::WheelScrolled { delta } if cursor.is_over(bounds) => {
                 let (x, y) = match *delta {
@@ -455,6 +488,28 @@ impl<'a, Message> CodeEditor<'a, Message> {
 }
 
 impl<Message> CodeEditor<'_, Message> {
+    /// Tells the app when the pointer, now at `p`, moves onto another word.
+    fn hovered(
+        &self,
+        state: &mut State,
+        grid: &Grid,
+        p: Option<Point>,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let Some(on_hover) = &self.on_hover else {
+            return;
+        };
+        let view = &self.editor.view;
+        let word = p
+            .filter(|p| !grid.in_gutter(*p))
+            .and_then(|p| grid.cell_under(p, view.top(), view.left()))
+            .and_then(|(row, column)| self.editor.word_under(row, column));
+        if word != state.hover {
+            state.hover.clone_from(&word);
+            shell.publish(on_hover(word));
+        }
+    }
+
     fn key(
         &self,
         state: &mut State,

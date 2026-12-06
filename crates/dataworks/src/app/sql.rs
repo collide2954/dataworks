@@ -276,6 +276,22 @@ impl SqlState {
             .map(|v| v.name.as_str())
     }
 
+    /// Tables and views with their columns.
+    pub(crate) fn catalog(&self) -> &[TableInfo] {
+        &self.catalog
+    }
+
+    /// The file behind `table`, a view of a workspace file.
+    pub(crate) fn path_of(&self, table: &TableInfo) -> Option<&Path> {
+        if table.database.is_some() {
+            return None;
+        }
+        self.views
+            .iter()
+            .find(|v| !v.database && v.name.eq_ignore_ascii_case(&table.name))
+            .map(|v| v.path.as_path())
+    }
+
     /// Whether queries can run.
     pub(crate) const fn is_ready(&self) -> bool {
         self.engine.is_some()

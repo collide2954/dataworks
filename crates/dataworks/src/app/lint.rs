@@ -14,7 +14,7 @@ use iced::Task;
 use super::{App, Language, Message, TabContent, TabId, console_editor_id, document};
 
 /// SQL above this size is not checked as it is typed.
-const MAX_BYTES: usize = 1 << 20;
+pub(super) const MAX_BYTES: usize = 1 << 20;
 
 /// Something the linter found in an open SQL editor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +61,7 @@ fn check(tab: TabId, editor: &Editor) -> Vec<CodeProblem> {
 
 impl TabContent {
     /// The SQL editor this tab shows, if it shows one.
-    fn sql_editor(&self) -> Option<&Editor> {
+    pub(super) fn sql_editor(&self) -> Option<&Editor> {
         match self {
             Self::Document(doc) if doc.language == Language::Sql => Some(&doc.editor),
             Self::Console(console) => Some(&console.editor),

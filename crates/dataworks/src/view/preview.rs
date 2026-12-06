@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Hover preview cards: what a data file in the Project tree holds, what
-//! an editor tab shows, a column's summary and a cut-off cell's value.
+//! an editor tab shows, a column's summary, a cut-off cell's value, and the
+//! tables and columns named in SQL.
 
 use std::path::Path;
 
 use dataworks_data::{ColumnKind, ColumnProfile, Format, Stats, format_float};
+use dataworks_sql::complete::{TableInfo, Target};
+use dataworks_ui::chart::Histogram;
+use dataworks_ui::code::CodeEditor;
 use dataworks_ui::grid::Hover;
+use dataworks_ui::rest::Rest;
 use dataworks_ui::{Tokens, fonts, style};
 use iced::widget::{Column, column, container, row, tooltip};
 use iced::{Alignment, Length};
 
 use super::{El, TextSize, hline, label, thousands};
-use crate::app::{App, FilePreview, Language, Tab, TabContent, Table};
+use crate::app::{
+    App, FilePreview, Language, Message, PreviewEvent, Tab, TabContent, TabId, Table,
+};
 
 /// A card's width.
 const WIDTH: f32 = 360.0;
@@ -50,13 +57,108 @@ pub(super) fn hover<'a>(
         .into()
 }
 
+/// `editor`, the SQL editor of tab `id`, with cards for the tables and
+/// columns it names, unless hover previews are off.
+pub(super) fn code<'a>(app: &'a App, id: TabId, editor: CodeEditor<'a, Message>) -> El<'a> {
+    if !app.shown_settings().previews {
+        return editor.into();
+    }
+    let editor = editor.on_hover(move |w| Message::Preview(PreviewEvent::Code(id, w)));
+    let word = app.previews.code.as_ref().filter(|(tab, _)| *tab == id);
+    let card = word.and_then(|_| sql_card(app));
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        word.hash(&mut h);
+        card.is_some().hash(&mut h);
+        h.finish()
+    };
+    Rest::new(editor, card, key, crate::app::PREVIEW_DELAY).into()
+}
+
+/// The card of the table or column the pointer rests on in a SQL editor.
+fn sql_card(app: &App) -> Option<El<'_>> {
+    let t = app.tokens;
+    let (target, path) = app.code_target()?;
+    match target {
+        Target::Table(table) => {
+            Some(path.map_or_else(|| table_card(t, table), |p| file_card(app, p, &table.name)))
+        }
+        Target::Column(table, c) => {
+            let mut body = column![
+                title(t, &c.name),
+                label(&c.dtype, TextSize::Small, t.kind_color(c.kind())),
+                fact(t, format!("In {}", table.name)),
+            ];
+            if let Some(summary_of) = path.and_then(|p| app.previews.column(p, &c.name)) {
+                match summary_of {
+                    Ok(p) => body = summary(t, body, p),
+                    Err(e) => body = body.push(fact(t, e.clone())),
+                }
+            }
+            Some(card(t, body))
+        }
+    }
+}
+
+/// The card of a table with no file behind it, in an attached database.
+fn table_card(t: Tokens, table: &TableInfo) -> El<'_> {
+    let name = table
+        .database
+        .as_ref()
+        .map_or_else(|| table.name.clone(), |d| format!("{d}.{}", table.name));
+    let count = table.columns.len();
+    let body = column![
+        label(name, TextSize::Body, t.text).font(fonts::UI_SEMIBOLD),
+        fact(
+            t,
+            format!("{count} column{}", if count == 1 { "" } else { "s" })
+        ),
+    ];
+    let columns = table
+        .columns
+        .iter()
+        .map(|c| (c.name.as_str(), c.dtype.as_str(), c.kind()));
+    card(t, column_list(t, body, columns.collect()))
+}
+
+/// `body` with a line, then `columns` (name, type, kind), the first few.
+fn column_list<'a>(
+    t: Tokens,
+    mut body: Column<'a, Message>,
+    columns: Vec<(&'a str, &'a str, ColumnKind)>,
+) -> Column<'a, Message> {
+    if columns.is_empty() {
+        return body;
+    }
+    body = body.push(hline(t));
+    for &(name, dtype, kind) in columns.iter().take(COLUMNS) {
+        body = body.push(
+            row![
+                label(name, TextSize::Small, t.text).width(Length::Fill),
+                label(dtype, TextSize::Small, t.kind_color(kind)),
+            ]
+            .align_y(Alignment::Center),
+        );
+    }
+    if columns.len() > COLUMNS {
+        let more = columns.len() - COLUMNS;
+        body = body.push(label(
+            format!("{more} more column{}", if more == 1 { "" } else { "s" }),
+            TextSize::Small,
+            t.text_faint,
+        ));
+    }
+    body
+}
+
 /// A card: `body` in the tooltip's box.
-fn card(t: Tokens, body: Column<'_, crate::app::Message>) -> El<'_> {
+fn card(t: Tokens, body: Column<'_, Message>) -> El<'_> {
     card_of(t, body, WIDTH)
 }
 
 /// A card `width` wide.
-fn card_of(t: Tokens, body: Column<'_, crate::app::Message>, width: f32) -> El<'_> {
+fn card_of(t: Tokens, body: Column<'_, Message>, width: f32) -> El<'_> {
     container(body.spacing(6))
         .padding(PAD)
         .width(width)
@@ -132,26 +234,7 @@ pub(super) fn file_card<'a>(app: &'a App, path: &'a Path, name: &'a str) -> El<'
             .map(|c| (c.name.as_str(), c.dtype.as_str(), c.kind))
             .collect(),
     };
-    if !columns.is_empty() {
-        body = body.push(hline(t));
-        for &(name, dtype, kind) in columns.iter().take(COLUMNS) {
-            body = body.push(
-                row![
-                    label(name, TextSize::Small, t.text).width(Length::Fill),
-                    label(dtype, TextSize::Small, t.kind_color(kind)),
-                ]
-                .align_y(Alignment::Center),
-            );
-        }
-        if columns.len() > COLUMNS {
-            let more = columns.len() - COLUMNS;
-            body = body.push(label(
-                format!("{more} more column{}", if more == 1 { "" } else { "s" }),
-                TextSize::Small,
-                t.text_faint,
-            ));
-        }
-    }
+    body = column_list(t, body, columns);
     if let Some(Ok(p)) = preview
         && !p.head.is_empty()
     {
@@ -280,9 +363,9 @@ pub(super) fn grid_card<'a>(app: &App, table: &'a Table) -> Option<El<'a>> {
 /// or the most frequent values.
 fn summary<'a>(
     t: Tokens,
-    mut body: Column<'a, crate::app::Message>,
+    mut body: Column<'a, Message>,
     p: &'a ColumnProfile,
-) -> Column<'a, crate::app::Message> {
+) -> Column<'a, Message> {
     let mut facts = vec![if p.nulls == 0 {
         "No nulls".to_owned()
     } else {
@@ -302,6 +385,7 @@ fn summary<'a>(
             max,
             mean,
             median,
+            histogram,
             ..
         } => {
             facts.push(format!(
@@ -314,6 +398,12 @@ fn summary<'a>(
                 format_float(*mean),
                 format_float(*median)
             ));
+            for f in facts.drain(..) {
+                body = body.push(fact(t, f));
+            }
+            body = body.push(
+                Histogram::new(histogram.counts.clone(), t.accent, t.border).into_element(48.0),
+            );
         }
         Stats::Categorical { top } if top.iter().any(|(_, n)| *n > 1) => {
             for f in facts.drain(..) {
