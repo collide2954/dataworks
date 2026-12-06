@@ -125,6 +125,30 @@ impl Layout {
         }
     }
 
+    /// The view nearest `view` that shows all of cell `(row, column)`.
+    #[must_use]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "row offsets stay far inside f64's exact range"
+    )]
+    pub fn reveal(&self, row: u64, column: usize, view: View) -> View {
+        let rh = self.metrics.row_height;
+        let top = row as f64 * rh;
+        let y = if top < view.y {
+            top
+        } else {
+            view.y.max(top + rh - self.body_height())
+        };
+        let left: f32 = self.widths.iter().take(column).sum();
+        let width = self.widths.get(column).copied().unwrap_or(0.0);
+        let x = if left < view.x {
+            left
+        } else {
+            view.x.max((left + width - self.body_width()).min(left))
+        };
+        self.clamp(View { y, x })
+    }
+
     /// Rows intersecting the viewport.
     #[must_use]
     #[allow(
@@ -297,6 +321,30 @@ pub fn ellipsize(s: &str, max_chars: usize) -> std::borrow::Cow<'_, str> {
 mod tests {
     use super::*;
     use dataworks_data::ColumnKind;
+
+    #[test]
+    fn reveal_scrolls_just_enough() {
+        let l = layout(1_000);
+        let rh = l.metrics.row_height;
+        let here = View {
+            y: 10.0 * rh,
+            x: 0.0,
+        };
+        assert_eq!(l.reveal(12, 0, here), here, "already shown");
+        assert_eq!(l.reveal(3, 0, here).y, 3.0 * rh, "above: to the top");
+        let below = l.reveal(40, 0, here);
+        assert!(
+            (below.y + l.body_height() - 41.0 * rh).abs() < 1e-6,
+            "below: to the bottom"
+        );
+        // The third column ends at 450 px, past the body's right edge.
+        let right = l.reveal(12, 2, here);
+        assert!(
+            (right.x - (450.0 - l.body_width())).abs() < 1e-3,
+            "{right:?}"
+        );
+        assert_eq!(l.reveal(12, 0, right).x, 0.0, "back to the left");
+    }
 
     fn layout(rows: u64) -> Layout {
         Layout {

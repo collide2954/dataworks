@@ -287,7 +287,7 @@ pub(crate) struct Chord {
 }
 
 impl Chord {
-    const fn new(key: KeyCode) -> Self {
+    pub(crate) const fn new(key: KeyCode) -> Self {
         Self {
             key,
             ctrl: false,

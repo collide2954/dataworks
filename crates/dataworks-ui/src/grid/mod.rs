@@ -14,7 +14,7 @@ use iced::advanced::text::Alignment as TextAlign;
 use iced::alignment::Vertical;
 use iced::mouse::{self, Cursor, ScrollDelta};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Text};
-use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
+use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, window};
 
 use crate::fonts;
 use crate::icon::Icon;
@@ -50,6 +50,9 @@ pub enum Hover {
 /// Makes a message from what the pointer rests on.
 type OnHover<'a, Message> = Box<dyn Fn(Option<Hover>) -> Message + 'a>;
 
+/// Makes a message from a clicked cell's row and column.
+type OnCell<'a, Message> = Box<dyn Fn(u64, usize) -> Message + 'a>;
+
 /// Everything the grid needs to draw one frame.
 pub struct DataGrid<'a, Message> {
     columns: &'a [Column],
@@ -58,6 +61,10 @@ pub struct DataGrid<'a, Message> {
     rows: u64,
     view: View,
     selected: Option<usize>,
+    /// The current cell `(row, column)`.
+    cell: Option<(u64, usize)>,
+    /// Whether to scroll the current cell into view.
+    reveal: bool,
     tokens: Tokens,
     metrics: Metrics,
     /// Rounded bottom corners `(radius, outside color)`, matching an island.
@@ -67,6 +74,7 @@ pub struct DataGrid<'a, Message> {
     /// Where an in-flight smooth scroll is heading; wheel notches add to it.
     scroll_target: Option<f64>,
     on_select: Option<Box<dyn Fn(usize) -> Message + 'a>>,
+    on_cell: Option<OnCell<'a, Message>>,
     sort: Option<(usize, SortOrder)>,
     on_sort: Option<Box<dyn Fn(usize) -> Message + 'a>>,
     on_hover: Option<OnHover<'a, Message>>,
@@ -91,6 +99,8 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
             rows,
             view: View::default(),
             selected: None,
+            cell: None,
+            reveal: false,
             tokens,
             metrics: Metrics::default(),
             corners: None,
@@ -98,6 +108,7 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
             on_wheel: None,
             scroll_target: None,
             on_select: None,
+            on_cell: None,
             sort: None,
             on_sort: None,
             on_hover: None,
@@ -116,6 +127,30 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
     #[must_use]
     pub const fn selected(mut self, column: Option<usize>) -> Self {
         self.selected = column;
+        self
+    }
+
+    /// Marks the current cell `(row, column)`, as the keyboard moves it.
+    #[must_use]
+    pub const fn cell(mut self, cell: Option<(u64, usize)>) -> Self {
+        self.cell = cell;
+        self
+    }
+
+    /// Scrolls the current cell into view at the next frame, through
+    /// [`Self::on_scroll`], which then hears of the view even when it does
+    /// not change.
+    #[must_use]
+    pub const fn reveal(mut self, reveal: bool) -> Self {
+        self.reveal = reveal;
+        self
+    }
+
+    /// Message produced when the user clicks a body cell. Without it, a
+    /// click on a cell selects its column through [`Self::on_select`].
+    #[must_use]
+    pub fn on_cell(mut self, f: impl Fn(u64, usize) -> Message + 'a) -> Self {
+        self.on_cell = Some(Box::new(f));
         self
     }
 
@@ -272,6 +307,33 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
         }
     }
 
+    /// A left press at viewport point `p`.
+    fn left_press(&self, state: &mut State, layout: &Layout, p: Point) -> Option<Action<Message>> {
+        match layout.hit(p.x, p.y, self.view) {
+            Hit::Header(c) if self.on_sort_button(layout, c, p.x) => self
+                .on_sort
+                .as_ref()
+                .map(|f| Action::publish(f(c)).and_capture()),
+            Hit::Cell(r, c) if self.on_cell.is_some() => self
+                .on_cell
+                .as_ref()
+                .map(|f| Action::publish(f(r, c)).and_capture()),
+            Hit::Header(c) | Hit::Cell(_, c) => self.select(c),
+            Hit::VerticalScrollbar => {
+                let (top, h) = layout.vertical_thumb(self.view)?;
+                let grab = if (top..top + h).contains(&p.y) {
+                    p.y - top
+                } else {
+                    h / 2.0
+                };
+                state.dragging = Some(grab);
+                let next = layout.view_for_thumb(p.y - grab, self.view);
+                self.scrolled(next)
+            }
+            Hit::Corner | Hit::Gutter(_) | Hit::Nothing => None,
+        }
+    }
+
     fn scrolled(&self, next: View) -> Option<Action<Message>> {
         self.on_scroll
             .as_ref()
@@ -308,6 +370,10 @@ impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
         let layout = self.layout(bounds.size());
         let local = cursor.position_in(bounds);
         match event {
+            Event::Window(window::Event::RedrawRequested(_)) if self.reveal => {
+                let (row, column) = self.cell?;
+                self.scrolled(layout.reveal(row, column, self.view))
+            }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if local.is_some() => {
                 self.wheel(&layout, *delta)
             }
@@ -334,26 +400,7 @@ impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                let p = local?;
-                match layout.hit(p.x, p.y, self.view) {
-                    Hit::Header(c) if self.on_sort_button(&layout, c, p.x) => self
-                        .on_sort
-                        .as_ref()
-                        .map(|f| Action::publish(f(c)).and_capture()),
-                    Hit::Header(c) | Hit::Cell(_, c) => self.select(c),
-                    Hit::VerticalScrollbar => {
-                        let (top, h) = layout.vertical_thumb(self.view)?;
-                        let grab = if (top..top + h).contains(&p.y) {
-                            p.y - top
-                        } else {
-                            h / 2.0
-                        };
-                        state.dragging = Some(grab);
-                        let next = layout.view_for_thumb(p.y - grab, self.view);
-                        self.scrolled(next)
-                    }
-                    Hit::Corner | Hit::Gutter(_) | Hit::Nothing => None,
-                }
+                self.left_press(state, &layout, local?)
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
                 let p = local?;
@@ -494,7 +541,7 @@ impl<Message> Painter<'_, '_, Message> {
             if let Some((x, w)) = selected {
                 frame.fill_rectangle(Point::new(x, y), Size::new(w, rh32), t.accent_soft);
             }
-            // Text ignores clip regions, so a row cut off by the bottom edge
+            // Text ignores clip regions, so a row cut off by an edge
             // shows only its background; scrolling reveals its values.
             if !self.text_fits(y) {
                 continue;
@@ -528,9 +575,36 @@ impl<Message> Painter<'_, '_, Message> {
             }
         }
         self.separators(frame, (cols, x0), gutter, header);
+        self.current_cell(frame, gutter);
     }
 
-    /// Whether a row starting at `y` is tall enough on screen for its text.
+    /// The current cell: a deeper tint and an accent outline, over the
+    /// separators.
+    fn current_cell(&self, frame: &mut Frame, gutter: f32) {
+        let Some((row, col)) = self.grid.cell else {
+            return;
+        };
+        let (Some(x), Some(&w)) = (self.column_x(col, gutter), self.grid.layout_widths.get(col))
+        else {
+            return;
+        };
+        let t = *self.t();
+        #[allow(clippy::cast_possible_truncation, reason = "row height is small")]
+        let rh = self.layout.metrics.row_height as f32;
+        let y = self.layout.row_y(row, self.grid.view);
+        let area = Rectangle::new(Point::new(x, y), Size::new(w - 1.0, rh));
+        frame.fill_rectangle(area.position(), area.size(), with_alpha(t.accent, 0.18));
+        frame.stroke(
+            &Path::rectangle(
+                Point::new(area.x + 0.5, area.y + 0.5),
+                Size::new(area.width - 1.0, area.height - 1.0),
+            ),
+            canvas::Stroke::default()
+                .with_color(t.accent)
+                .with_width(1.0),
+        );
+    }
+
     /// Column separators down to the last row, and a note when there are no
     /// rows at all.
     fn separators(
@@ -574,9 +648,14 @@ impl<Message> Painter<'_, '_, Message> {
         }
     }
 
+    /// Whether the text of a row starting at `y` lies wholly between the
+    /// header and the bottom edge. Text draws above every fill, so the
+    /// header's background cannot hide a row scrolled partly under it.
     fn text_fits(&self, y: f32) -> bool {
         let m = self.layout.metrics;
-        y + row_center(m) + m.cell_text / 2.0 <= self.size.height
+        let middle = y + row_center(m);
+        middle - m.cell_text / 2.0 >= m.header_height
+            && middle + m.cell_text / 2.0 <= self.size.height
     }
 
     fn column_x(&self, index: usize, gutter: f32) -> Option<f32> {

@@ -3,6 +3,7 @@
 
 mod background;
 mod balloon;
+mod cells;
 mod chart;
 mod clean;
 mod document;
@@ -129,6 +130,10 @@ pub(crate) struct Table {
     pub page: Page,
     pub view: View,
     pub selected: Option<usize>,
+    /// The current cell `(row, column)`, which the keyboard moves.
+    pub cell: Option<(u64, usize)>,
+    /// Whether the grid should scroll the current cell into view.
+    pub reveal: bool,
     pub profile: Option<ColumnProfile>,
     /// Smooth wheel scrolling: the vertical offset, eased.
     pub scroll: Tween,
@@ -160,6 +165,8 @@ impl Table {
             page,
             view: View::default(),
             selected: None,
+            cell: None,
+            reveal: false,
             profile: None,
             scroll: Tween::settled(0.0, now),
             grow: Tween::settled(1.0, now),
@@ -289,6 +296,8 @@ pub(crate) enum Message {
     Resized(Size),
     PageLoaded(TabId, Result<Page, String>),
     SelectColumn(TabId, usize),
+    /// A click on a grid cell: tab, row, column.
+    SelectCell(TabId, u64, usize),
     SelectResult(TabId),
     CloseResult(TabId),
     Sql(SqlEvent),
@@ -1115,6 +1124,7 @@ impl App {
             Message::Resized(size) => self.resized(size),
             Message::PageLoaded(id, result) => self.page_loaded(id, result),
             Message::SelectColumn(id, col) => self.select_column(id, col),
+            Message::SelectCell(id, row, col) => self.select_cell(id, row, col),
             Message::SelectResult(id) => self.select_result(id),
             Message::CloseResult(id) => {
                 self.close_result(id);
@@ -1685,6 +1695,7 @@ impl App {
         if let Some(t) = self.table_mut(id) {
             t.view = view;
             t.scroll.jump(view.y);
+            t.reveal = false;
         }
         self.ensure_page(id)
     }

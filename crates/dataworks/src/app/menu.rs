@@ -542,6 +542,7 @@ impl App {
                 MenuEvent::CopyText(value.as_deref().unwrap_or("").to_owned()),
             )
             .icon(Icon::Copy)
+            .shortcut(Some(self.platform_key("C")))
             .enabled(loaded)
             .into(),
             Self::menu_item("Copy Row as CSV", MenuEvent::CopyRow(id, row))
@@ -626,7 +627,10 @@ impl App {
             Target::Header(id, col) | Target::Cell(id, _, col) => {
                 let (id, col) = (*id, *col);
                 self.menus.open = None;
-                let task = self.update(Message::SelectColumn(id, col));
+                let task = self.update(match target {
+                    Target::Cell(_, row, _) => Message::SelectCell(id, row, col),
+                    _ => Message::SelectColumn(id, col),
+                });
                 self.menus.open = Some(Menu {
                     target,
                     at: self.menus.pointer,

@@ -195,13 +195,16 @@ impl App {
     }
 
     /// Escape, Shift+Escape and the tree's keys while a tool window has the
-    /// focus. `None` lets the keymap have the key.
+    /// focus, and otherwise a grid's current cell keys. `None` lets the
+    /// keymap have the key.
     pub(super) fn focus_key(
         &mut self,
         press: &KeyPress,
         chord: Option<Chord>,
     ) -> Option<Task<Message>> {
-        let tool = self.keys.focus?;
+        let Some(tool) = self.keys.focus else {
+            return chord.and_then(|c| self.grid_key(c));
+        };
         if self.tree_focused()
             && let Some(task) = self.tree_key(press, chord)
         {

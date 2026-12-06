@@ -268,6 +268,7 @@ impl App {
         t.view = View::default();
         t.scroll = Tween::settled(0.0, now);
         t.profile = None;
+        t.cell = None;
         match t.selected {
             Some(col) => self.select_column(id, col),
             None => self.maybe_capture(),
