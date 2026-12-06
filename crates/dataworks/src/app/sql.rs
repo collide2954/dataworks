@@ -448,6 +448,12 @@ pub(crate) fn state_dir(root: Option<&Path>) -> PathBuf {
 }
 
 impl App {
+    /// The key that folds or unfolds the workspace's own data source in
+    /// the Database tool window, in `expanded_tables` with the tables.
+    pub(crate) fn workspace_source(&self) -> &Path {
+        &self.state_dir
+    }
+
     /// Starts the engine in the background.
     pub(super) fn start_sql(&self, state: PathBuf) -> Task<Message> {
         let files = self.sql_files();
@@ -875,6 +881,15 @@ mod tests {
         assert!(ui.find("orders").is_ok(), "its tables");
         assert!(ui.find("integer").is_ok(), "and their columns");
         drop(ui);
+        let source = a.workspace_source().to_path_buf();
+        assert!(
+            a.expanded_tables.contains(&source),
+            "the workspace starts open"
+        );
+        let _task = a.update(Message::ToggleTable(source.clone()));
+        assert!(!a.expanded_tables.contains(&source), "folds");
+        assert!(a.tools.is_open(Tool::Database), "and the window stays");
+        drop(tree(&a));
 
         let results = a.results.len();
         let _task = a.update(Message::Open(db));

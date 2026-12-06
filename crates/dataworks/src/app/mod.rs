@@ -546,7 +546,8 @@ impl App {
             previews: Previews::default(),
             log: Vec::new(),
             notifications: Vec::new(),
-            expanded_tables: HashSet::new(),
+            // The workspace's own source starts open.
+            expanded_tables: HashSet::from([state_dir(root.as_deref())]),
             notice: None,
             motion: false,
             now,

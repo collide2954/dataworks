@@ -483,20 +483,32 @@ fn database(app: &App) -> El<'_> {
     if app.columns.is_empty() && !app.sql.views.iter().any(|v| v.database) {
         return empty_state(t, "No data sources");
     }
+    let source = app.workspace_source();
+    let open = app.expanded_tables.contains(source);
     let mut rows = column![tree_button(
         t,
         0,
         row![
-            Icon::ChevronDown.view(12.0).color(t.text_faint),
+            (if open {
+                Icon::ChevronDown
+            } else {
+                Icon::ChevronRight
+            })
+            .view(12.0)
+            .color(t.text_faint),
             Icon::Database.view(14.0).color(t.accent),
             label("workspace", TextSize::Body, t.text),
             label("DuckDB", TextSize::Body, t.text_faint),
         ],
         Lit::No,
-        Message::Command(Command::Tool(Tool::Database)),
+        Message::ToggleTable(source.to_path_buf()),
     )]
     .spacing(1);
-    let mut groups = by_file(&app.columns);
+    let mut groups = if open {
+        by_file(&app.columns)
+    } else {
+        Vec::new()
+    };
     groups.sort_by_cached_key(|g| g.first().map(|c| table_name(app, c).to_lowercase()));
     for group in groups {
         rows = table_rows(app, group, rows);
