@@ -115,6 +115,8 @@ pub(crate) struct ProjectState {
     pub tabs: Vec<PathBuf>,
     /// Which of `tabs` is active.
     pub active: Option<usize>,
+    /// Which of `tabs` are pinned.
+    pub pinned: Vec<usize>,
     /// Recent Files, the latest first, relative to the project folder
     /// where possible.
     pub recent: Vec<PathBuf>,
@@ -191,6 +193,15 @@ impl ProjectState {
                 .and_then(toml::Value::as_integer)
                 .and_then(|i| usize::try_from(i).ok())
                 .filter(|i| *i < out.tabs.len());
+            out.pinned = tabs
+                .get("pinned")
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(toml::Value::as_integer)
+                .filter_map(|i| usize::try_from(i).ok())
+                .filter(|i| *i < out.tabs.len())
+                .collect();
         }
         out.cleaning = table
             .get("cleaning")
@@ -221,9 +232,13 @@ impl ProjectState {
             tabs.push_str(&quoted(&p.to_string_lossy().replace('\\', "/")));
             tabs.push_str(",\n");
         }
-        let active = self
+        let mut active = self
             .active
             .map_or_else(String::new, |i| format!("active = {i}\n"));
+        if !self.pinned.is_empty() {
+            let pinned: Vec<String> = self.pinned.iter().map(ToString::to_string).collect();
+            let _ok = writeln!(active, "pinned = [{}]", pinned.join(", "));
+        }
         let mut recent = String::new();
         if !self.recent.is_empty() {
             recent.push_str("recent = [\n");
@@ -504,6 +519,7 @@ mod tests {
             ".dataworks/consoles/console.sql".into(),
         ];
         state.active = Some(1);
+        state.pinned = vec![0];
         state.recent = vec!["analysis/fares.py".into(), "data/a \"b\".csv".into()];
         state.cleaning = sample_cleaning();
         state.save(&dir).unwrap();

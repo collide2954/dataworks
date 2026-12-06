@@ -101,8 +101,15 @@ fn subscription(app: &App) -> Subscription<Message> {
     } else {
         Subscription::none()
     };
+    // A dragged tab lets go wherever the button goes up.
+    let drop = if app.dragging_tab() {
+        iced::event::listen_with(tab_released)
+    } else {
+        Subscription::none()
+    };
     Subscription::batch([
         clock,
+        drop,
         window::resize_events().map(|(_, size)| Message::Resized(size)),
         iced::event::listen_with(key_event),
         frames,
@@ -113,6 +120,17 @@ fn subscription(app: &App) -> Subscription<Message> {
 
 /// Forwards key presses, noting whether a widget already handled them, and
 /// the mouse's Back and Forward buttons.
+/// The left button going up, ending a tab drag.
+fn tab_released(event: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Message> {
+    matches!(
+        event,
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left
+        ))
+    )
+    .then_some(Message::Tab(app::TabEvent::Release))
+}
+
 fn key_event(event: iced::Event, status: iced::event::Status, _: window::Id) -> Option<Message> {
     // A mouse's side buttons go Back and Forward, as in JetBrains IDEs.
     if let iced::Event::Mouse(iced::mouse::Event::ButtonPressed(button)) = event {

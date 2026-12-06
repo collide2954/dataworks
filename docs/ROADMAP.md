@@ -121,7 +121,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] New notifications show as a balloon that slides in, stays a few seconds and slides away
 - [x] Folds and tree nodes open at once, as in JetBrains IDEs: motion is kept for things that arrive, not for structure
 - [x] Recent Files (Ctrl+E), Back and Forward (Ctrl+Alt+Left/Right and the mouse side buttons), Find in Files (Ctrl+Shift+F) with a preview, File Structure (Ctrl+F12) for Python, SQL and Markdown
-- [ ] Tabs: drag to reorder, preview tabs (italic until edited), pinned tabs, double-click to maximize the editor
+- [x] Tabs: drag to reorder, preview tabs (italic until edited or double-clicked), pinned tabs, double-click to maximize the editor
 - [ ] Split the editor right or down, or by dragging a tab to an edge
 - [x] Ctrl+wheel zoom (and Alt+Shift+. or ,) with a font size hint; a tooltip with name and shortcut on every toolbar and stripe button
 

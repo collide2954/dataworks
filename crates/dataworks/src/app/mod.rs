@@ -20,6 +20,7 @@ mod python;
 mod run;
 mod settings;
 mod sql;
+mod tabs;
 mod transitions;
 mod watch;
 mod welcome;
@@ -84,6 +85,7 @@ pub(crate) use sql::{
 };
 #[cfg(test)]
 pub(crate) use sql::{execute, start};
+pub(crate) use tabs::TabEvent;
 pub(crate) use watch::{POLL, WatchEvent};
 pub(crate) use welcome::{Form, FormField, WELCOME_INPUT, Welcome, WelcomeEvent, home};
 pub(crate) use zoom::DEFAULT as ZOOM_DEFAULT;
@@ -173,6 +175,12 @@ pub(crate) struct Tab {
     pub path: PathBuf,
     pub title: String,
     pub content: TabContent,
+    /// Kept at the front and left open by Close Other Tabs.
+    pub pinned: bool,
+    /// The preview tab: opened by a single click in the Project tree, its
+    /// title in italics, and replaced by the next file opened that way
+    /// until it is edited or double-clicked.
+    pub preview: bool,
 }
 
 /// Result of opening a file off the UI thread.
@@ -251,7 +259,6 @@ pub(crate) enum Message {
     ToggleTable(PathBuf),
     Open(PathBuf),
     Opened(TabId, Result<Opened, String>),
-    SelectTab(TabId),
     CloseTab(TabId),
     Preview(PreviewEvent),
     /// Show a linter finding: tab, and the characters it is about.
@@ -315,6 +322,8 @@ pub(crate) enum Message {
     Prompt(PromptEvent),
     /// Ctrl+wheel over an editor: wheel notches, positive to enlarge.
     Zoom(f32),
+    /// Dragging, pinning and previewing tabs.
+    Tab(TabEvent),
 }
 
 /// What to run once the first file opens.
@@ -386,6 +395,8 @@ pub(crate) struct App {
     pub nav: navigate::Navigation,
     /// The editors' font size.
     pub zoom: zoom::Zoom,
+    /// Tab drags and tree double clicks in progress.
+    pub gestures: tabs::Gestures,
     /// The Welcome screen, shown when no project is open.
     pub welcome: Option<Welcome>,
     /// Recently opened projects.
@@ -442,7 +453,6 @@ impl App {
         let chrome = Chrome::detect_for(platform);
         let root = args.workspace_root();
         let explorer = root.as_deref().map_or_default(Explorer::scan);
-        let files = watch::indexed_files(&explorer);
         let now = Instant::now();
         let mut app = Self {
             tokens: Tokens::DARK,
@@ -457,8 +467,8 @@ impl App {
             menus: menu::Menus::asked(args.menu),
             branch: root.as_deref().and_then(workspace::git_branch),
             watcher: watch::Watcher::new(explorer.stamps()),
+            files: watch::indexed_files(&explorer),
             explorer,
-            files,
             columns: Vec::new(),
             tabs: Vec::new(),
             active: None,
@@ -475,6 +485,7 @@ impl App {
             nav: navigate::Navigation::default(),
             popup: args.search.map(SearchPopup::asked),
             zoom: zoom::Zoom::default(),
+            gestures: tabs::Gestures::default(),
             welcome: root.is_none().then(Welcome::default),
             recent: Recent::default(),
             dialog: None,
@@ -772,6 +783,8 @@ impl App {
             path: path.clone(),
             title,
             content: TabContent::Loading,
+            pinned: false,
+            preview: false,
         });
         self.active = Some(id);
         Task::perform(blocking(move || load(&path)), move |r| {
@@ -805,6 +818,7 @@ impl App {
         self.announce(notified);
         self.track_place();
         self.relint();
+        self.keep_edited_previews();
         for tab in &mut self.tabs {
             if let TabContent::Document(doc) = &mut tab.content {
                 doc.refresh_cells();
@@ -904,12 +918,19 @@ impl App {
         if let Some(Some(id)) = state.active.and_then(|i| ids.get(i)) {
             self.active = Some(*id);
         }
+        for i in &state.pinned {
+            if let Some(Some(id)) = ids.get(*i)
+                && let Some(tab) = self.tabs.iter_mut().find(|t| t.id == *id)
+            {
+                tab.pinned = true;
+            }
+        }
         tasks
     }
 
-    /// Open editor tabs, relative to the project folder where possible, and
-    /// which is active.
-    fn tab_state(&self) -> (Vec<PathBuf>, Option<usize>) {
+    /// Open editor tabs, relative to the project folder where possible,
+    /// which is active and which are pinned.
+    fn tab_state(&self) -> (Vec<PathBuf>, Option<usize>, Vec<usize>) {
         let root = self.state_dir.parent();
         let tabs = self
             .tabs
@@ -920,7 +941,10 @@ impl App {
             })
             .collect();
         let active = self.tabs.iter().position(|t| Some(t.id) == self.active);
-        (tabs, active)
+        let pinned = (0..self.tabs.len())
+            .filter(|i| self.tabs[*i].pinned)
+            .collect();
+        (tabs, active, pinned)
     }
 
     /// Consoles whose text changed since they were saved, marked saved.
@@ -947,7 +971,7 @@ impl App {
         if self.screenshot.is_some() || self.drag.is_some() || self.welcome.is_some() {
             return None;
         }
-        let (tabs, active) = self.tab_state();
+        let (tabs, active, pinned) = self.tab_state();
         let root = self.state_dir.parent();
         let recent = self
             .nav
@@ -963,6 +987,7 @@ impl App {
             tools: self.tools,
             tabs,
             active,
+            pinned,
             recent,
             cleaning: self.cleaning_state(),
         };
@@ -1042,10 +1067,6 @@ impl App {
             }
             Message::Open(path) => self.open(path),
             Message::Opened(id, result) => self.opened(id, result),
-            Message::SelectTab(id) => {
-                self.active = Some(id);
-                Task::none()
-            }
             Message::CloseTab(id) => {
                 self.close_tab(id);
                 Task::none()
@@ -1083,6 +1104,7 @@ impl App {
             Message::Menu(event) => self.menu_event(event),
             Message::Balloon(event) => self.balloon_event(event),
             Message::Zoom(notches) => self.zoom_by(notches),
+            Message::Tab(event) => self.tab_event(event),
             Message::Nav(event) => self.nav_event(event),
             Message::Prompt(event) => self.prompt_event(event),
             Message::Key(press) => self.key(&press),
@@ -1919,7 +1941,7 @@ packages:
             matches!(a.active_tab().unwrap().content, TabContent::Document(_)),
             "text editor"
         );
-        let _task = a.update(Message::SelectTab(id));
+        let _task = a.update(Message::Tab(TabEvent::Press(id)));
         assert_eq!(a.active, Some(id), "tab selected");
         let _task = a.update(Message::Opened(999, Err("ignored".into())));
         assert_eq!(a.tabs.len(), 2, "unknown tab ignored");
@@ -2093,7 +2115,7 @@ packages:
         }
         let _task = a.update(Message::Command(Command::NewConsole));
         open_now(&mut a, d.path().join("notes.md"));
-        let _task = a.update(Message::SelectTab(console));
+        let _task = a.update(Message::Tab(TabEvent::Press(console)));
         assert_eq!(a.saved.tabs.len(), 4, "tabs saved: {:?}", a.saved.tabs);
         assert_eq!(a.saved.active, Some(1), "active tab saved");
         assert!(a.unsaved_consoles().is_empty(), "consoles marked saved");

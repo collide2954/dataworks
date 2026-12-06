@@ -612,6 +612,8 @@ impl App {
                 path: path.clone(),
                 title: name,
                 content: TabContent::Loading,
+                pinned: false,
+                preview: false,
             });
             id
         };

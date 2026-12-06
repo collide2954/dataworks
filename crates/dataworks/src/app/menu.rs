@@ -245,17 +245,32 @@ impl App {
         let tab = &self.tabs[i];
         let close = Item::new("Close", Message::CloseTab(id))
             .shortcut(self.keymap.shortcut(Command::CloseTab));
+        let unpinned = |t: &&super::Tab| !t.pinned && t.id != id;
         let mut e: Vec<Entry<Message>> = vec![
             close.into(),
             Self::menu_item("Close Other Tabs", MenuEvent::CloseOthers(id))
-                .enabled(self.tabs.len() > 1)
+                .enabled(self.tabs.iter().any(|t| unpinned(&t)))
                 .into(),
             Self::menu_item("Close Tabs to the Right", MenuEvent::CloseRight(id))
-                .enabled(i + 1 < self.tabs.len())
+                .enabled(self.tabs.iter().skip(i + 1).any(|t| unpinned(&t)))
                 .into(),
             Self::menu_item("Close All Tabs", MenuEvent::CloseAll).into(),
-            Entry::Separator,
         ];
+        if self.tabs.iter().any(|t| t.pinned) {
+            e.push(
+                Item::new(
+                    "Close All but Pinned",
+                    Message::Tab(super::TabEvent::CloseUnpinned),
+                )
+                .into(),
+            );
+        }
+        let pin = if tab.pinned {
+            Item::new("Unpin Tab", Message::Tab(super::TabEvent::Unpin(id))).icon(Icon::PinOff)
+        } else {
+            Item::new("Pin Tab", Message::Tab(super::TabEvent::Pin(id))).icon(Icon::Pin)
+        };
+        e.extend([Entry::Separator, pin.into(), Entry::Separator]);
         let on_disk = tab.path.is_file();
         e.extend([
             Self::menu_item("Copy Path", MenuEvent::CopyPath(tab.path.clone()))
@@ -570,7 +585,7 @@ impl App {
                 Task::none()
             }
             MenuEvent::SelectInProject(path) => self.select_in_project(path),
-            MenuEvent::CloseOthers(id) => self.close_where(|_, t| t != id),
+            MenuEvent::CloseOthers(id) => self.close_where(|_, t| t.id != id && !t.pinned),
             MenuEvent::CloseAll => self.close_where(|_, _| true),
             MenuEvent::CloseRight(id) => {
                 let at = self
@@ -578,7 +593,7 @@ impl App {
                     .iter()
                     .position(|t| t.id == id)
                     .unwrap_or(usize::MAX);
-                self.close_where(|i, _| i > at)
+                self.close_where(|i, t| i > at && !t.pinned)
             }
             MenuEvent::Cut(id) => {
                 let text = self.selected_text(id);
@@ -607,13 +622,13 @@ impl App {
         }
     }
 
-    /// Closes the tabs `keep` picks out, by index and id.
-    fn close_where(&mut self, close: impl Fn(usize, TabId) -> bool) -> Task<Message> {
+    /// Closes the tabs `close` picks out, by index and tab.
+    fn close_where(&mut self, close: impl Fn(usize, &super::Tab) -> bool) -> Task<Message> {
         let ids: Vec<TabId> = self
             .tabs
             .iter()
             .enumerate()
-            .filter(|(i, t)| close(*i, t.id))
+            .filter(|(i, t)| close(*i, t))
             .map(|(_, t)| t.id)
             .collect();
         for id in ids {

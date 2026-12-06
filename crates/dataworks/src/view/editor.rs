@@ -16,7 +16,7 @@ use super::{El, INSET, TextSize, count, empty_state, hline, label, thousands, ti
 use crate::app::{
     App, Completing, Console, Document, FIND_INPUT, FilterEvent, FilterField, Find, FindEvent,
     Language, MenuEvent, MenuTarget, Message, PreviewEvent, PythonEvent, REPLACE_INPUT, SqlEvent,
-    Suggestions, Tab, TabContent, TabId, Table, console_editor_id,
+    Suggestions, Tab, TabContent, TabEvent, TabId, Table, console_editor_id,
 };
 use crate::keymap::{Chord, Command, Keymap};
 use crate::tools::Tool;
@@ -99,19 +99,10 @@ fn zoom_hint(app: &App) -> El<'_> {
 
 fn tab_strip(app: &App) -> El<'_> {
     let tabs = app.tabs.iter().map(|tab| {
-        let button = tab_button(
-            app.tokens,
-            tab,
-            app.active == Some(tab.id),
-            Message::SelectTab(tab.id),
-            Message::CloseTab(tab.id),
-        );
-        let button = iced::widget::mouse_area(button)
-            .on_right_press(Message::Menu(MenuEvent::Open(MenuTarget::Tab(tab.id))))
-            .on_middle_press(Message::CloseTab(tab.id));
+        let tab_el = editor_tab(app, tab);
         super::preview::hover(
             app,
-            button,
+            tab_el,
             || super::preview::tab_card(app, tab),
             Position::Bottom,
         )
@@ -119,6 +110,50 @@ fn tab_strip(app: &App) -> El<'_> {
     container(row(tabs).spacing(4).height(34).align_y(Alignment::Center))
         .width(Length::Fill)
         .padding([2.0, INSET - TAB_PAD])
+        .into()
+}
+
+/// An editor tab: pressed to select and drag, double-clicked to keep a
+/// preview or maximize the editor. A pinned tab shows a pin, which unpins
+/// it, where others show a close button; a preview tab's title is italic.
+fn editor_tab<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
+    let t = app.tokens;
+    let active = app.active == Some(tab.id);
+    let id = tab.id;
+    let console = matches!(tab.content, TabContent::Console(_));
+    let icon = super::file_glyph(t, &tab.path, console, 14.0);
+    let (glyph, act) = if tab.pinned {
+        (Icon::Pin, Message::Tab(TabEvent::Unpin(id)))
+    } else {
+        (Icon::Close, Message::CloseTab(id))
+    };
+    let corner = hover::ghost(button(glyph.view(12.0)).padding(3), t, false, Some(act));
+    let title = label(&tab.title, TextSize::Body, t.text);
+    let title = if tab.preview {
+        title.font(fonts::UI_ITALIC)
+    } else {
+        title
+    };
+    let inner = row![icon, title, corner]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .padding([0.0, TAB_PAD]);
+    // No press of its own: the mouse area around it selects and drags.
+    let face = button(container(inner).center_y(Length::Fill))
+        .height(28)
+        .padding(0)
+        .style(style::quiet_tab(t, active));
+    let lit = if active {
+        Color::TRANSPARENT
+    } else {
+        t.bg_hover
+    };
+    iced::widget::mouse_area(hover::fade(face, lit, style::RADIUS_SM))
+        .on_press(Message::Tab(TabEvent::Press(id)))
+        .on_double_click(Message::Tab(TabEvent::DoubleClick(id)))
+        .on_enter(Message::Tab(TabEvent::Enter(id)))
+        .on_right_press(Message::Menu(MenuEvent::Open(MenuTarget::Tab(id))))
+        .on_middle_press(Message::CloseTab(id))
         .into()
 }
 

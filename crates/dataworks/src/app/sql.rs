@@ -585,6 +585,8 @@ impl App {
             path,
             title,
             content: TabContent::Console(Box::new(console)),
+            pinned: false,
+            preview: false,
         });
         self.active = Some(id);
         id
@@ -649,6 +651,8 @@ impl App {
             path: PathBuf::new(),
             title: format!("Result {}", self.sql.queries),
             content: TabContent::Loading,
+            pinned: false,
+            preview: false,
         });
         self.active_result = Some(result);
         self.tools.show(Tool::Results);

@@ -10,10 +10,11 @@ use iced::Font;
 use iced::font::{Family, Weight};
 
 /// Every font file to register with the application at startup.
-pub const ALL: [&[u8]; 5] = [
+pub const ALL: [&[u8]; 6] = [
     include_bytes!("../../../assets/fonts/Inter-Regular.ttf"),
     include_bytes!("../../../assets/fonts/Inter-Medium.ttf"),
     include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../../../assets/fonts/Inter-Italic.ttf"),
     include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../../../assets/fonts/lucide.ttf"),
 ];
@@ -30,6 +31,12 @@ pub const UI_MEDIUM: Font = Font {
 /// Strong interface text (titles).
 pub const UI_SEMIBOLD: Font = Font {
     weight: Weight::Semibold,
+    ..UI
+};
+
+/// Italic interface text: the title of a preview tab.
+pub const UI_ITALIC: Font = Font {
+    style: iced::font::Style::Italic,
     ..UI
 };
 
@@ -62,6 +69,7 @@ mod tests {
         }
         assert_ne!(UI_MEDIUM, UI_SEMIBOLD, "weights differ");
         assert_ne!(UI, MONO, "families differ");
+        assert_ne!(UI, UI_ITALIC, "an italic face");
         assert_ne!(ICONS, UI, "icon font");
     }
 }

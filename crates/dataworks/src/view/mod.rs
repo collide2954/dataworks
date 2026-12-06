@@ -1065,6 +1065,36 @@ mod tests {
         assert!(ui.find("Reset to 13 pt").is_err(), "nothing to reset");
     }
 
+    /// A pinned tab shows a pin where others close; the preview tab is
+    /// in italics; and its menu offers to pin or unpin.
+    #[test]
+    fn renders_pinned_and_preview_tabs() {
+        use crate::app::TabEvent;
+        let d = workspace();
+        for n in ["fares.py", "trips.sql", "notes.md"] {
+            std::fs::write(d.path().join(n), "x\n").unwrap();
+        }
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        a.motion = false;
+        let fares = open_now(&mut a, d.path().join("fares.py"));
+        let _sql = open_now(&mut a, d.path().join("trips.sql"));
+        let _task = a.update(Message::Tab(TabEvent::Pin(fares)));
+        let _task = a.update(Message::Tab(TabEvent::TreeClick(d.path().join("notes.md"))));
+        assert!(a.tabs[2].preview && a.tabs[0].pinned);
+        let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::Tab(fares))));
+        render_as(&a, "tabs");
+        let settings = iced::Settings {
+            default_font: fonts::UI,
+            fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
+            ..iced::Settings::default()
+        };
+        let mut ui = Simulator::with_size(settings, iced::Size::new(1280.0, 800.0), view(&a));
+        assert!(ui.find("Unpin Tab").is_ok() && ui.find("Close All but Pinned").is_ok());
+    }
+
     /// Pins a notification balloon's pixels and its place in the corner.
     #[test]
     fn balloon_matches_golden() {

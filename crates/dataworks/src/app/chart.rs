@@ -119,6 +119,8 @@ mod tests {
                 path: "r.parquet".into(),
                 title: "Result".into(),
                 content: TabContent::Table(Box::new(table(df))),
+                pinned: false,
+                preview: false,
             });
         }
         let chart = |a: &App, id| match &a.results.iter().find(|r| r.id == id).unwrap().content {

@@ -311,10 +311,11 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
         || Space::new().width(CHEVRON).into(),
         |c| c.view(12.0).color(t.text_faint).width(CHEVRON).into(),
     );
+    // Files open in the preview tab; a double click keeps them.
     let msg = if n.is_dir {
         Message::ToggleFolder(n.path.clone())
     } else {
-        Message::Open(n.path.clone())
+        Message::Tab(crate::app::TabEvent::TreeClick(n.path.clone()))
     };
     // One level below the root row.
     let row = tree_button(
