@@ -496,7 +496,9 @@ fn database(app: &App) -> El<'_> {
         Message::Command(Command::Tool(Tool::Database)),
     )]
     .spacing(1);
-    for group in by_file(&app.columns) {
+    let mut groups = by_file(&app.columns);
+    groups.sort_by_cached_key(|g| g.first().map(|c| table_name(app, c).to_lowercase()));
+    for group in groups {
         rows = table_rows(app, group, rows);
     }
     for db in app.sql.views.iter().filter(|v| v.database) {
@@ -516,9 +518,6 @@ fn table_rows<'a>(
         return rows;
     };
     let open = app.expanded_tables.contains(&first.path);
-    let stem = Path::new(&first.file)
-        .file_stem()
-        .map_or_else(|| first.file.clone(), |s| s.to_string_lossy().into_owned());
     rows = rows.push(tree_button(
         t,
         1,
@@ -531,11 +530,7 @@ fn table_rows<'a>(
             .view(12.0)
             .color(t.text_faint),
             Icon::Table.view(14.0).color(t.accent),
-            label(
-                app.sql.view_for(&first.path).map_or(stem, str::to_owned),
-                TextSize::Body,
-                t.text
-            ),
+            label(table_name(app, first), TextSize::Body, t.text),
         ],
         Lit::No,
         Message::ToggleTable(first.path.clone()),
@@ -546,6 +541,18 @@ fn table_rows<'a>(
         }
     }
     rows
+}
+
+/// The name SQL knows the file of `column` by: its view, else its stem.
+fn table_name(app: &App, column: &IndexedColumn) -> String {
+    app.sql.view_for(&column.path).map_or_else(
+        || {
+            Path::new(&column.file)
+                .file_stem()
+                .map_or_else(|| column.file.clone(), |s| s.to_string_lossy().into_owned())
+        },
+        str::to_owned,
+    )
 }
 
 /// A column in the Database tool window: its kind, name and type.
