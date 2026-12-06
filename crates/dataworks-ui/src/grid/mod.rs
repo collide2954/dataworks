@@ -954,12 +954,38 @@ fn row_center(m: Metrics) -> f32 {
     reason = "clamped non-negative; widths are at most a few thousand pixels"
 )]
 fn max_chars(width: f32, font_size: f32) -> usize {
-    (width / (font_size * fonts::MONO_ADVANCE)).max(0.0) as usize
+    // A little slack: a column sized for n characters must fit n, though
+    // its drawn width, (x + w) - x, can come out a hair under w.
+    (width / (font_size * fonts::MONO_ADVANCE) + 1e-3).max(0.0) as usize
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_column_fits_the_value_it_was_sized_for() {
+        let m = Metrics::default();
+        let columns = [Column {
+            name: "borough".into(),
+            dtype: "str".into(),
+            kind: dataworks_data::ColumnKind::Text,
+        }];
+        for value in ["Staten Island", "Manhattan", "x"] {
+            let page = Page {
+                offset: 0,
+                rows: vec![vec![Some(value.into())]],
+            };
+            let w = auto_widths(&columns, &page, m)[0];
+            // Wherever the column sits: its drawn width is (x + w) - x.
+            for i in 0..200_u8 {
+                let x = 40.0 + f32::from(i) * 13.37;
+                let (_, vw) = visible_span(x, w, 0.0, 10_000.0).unwrap();
+                let fits = max_chars(vw - 2.0 * m.cell_padding, m.cell_text);
+                assert!(fits >= value.chars().count(), "{value} at {x}: {fits}");
+            }
+        }
+    }
 
     #[test]
     fn spans_clamp_to_viewport() {
