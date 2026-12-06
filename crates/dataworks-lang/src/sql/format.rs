@@ -323,12 +323,10 @@ impl Formatter<'_, '_> {
             return false;
         };
         if p.kind == TokenKind::Symbol && t.kind == TokenKind::Symbol {
-            // Kept apart, or they would read as one operator.
+            // Kept apart, or they would read as other operators: `:` then
+            // `::` written together reads as `::` then `:`.
             let joined = format!("{}{}", p.text, t.text);
-            if OPERATORS
-                .iter()
-                .any(|op| joined.ends_with(op) && op.len() > t.text.len())
-            {
+            if merged_symbols(&joined) != [p.text, t.text] {
                 return true;
             }
         }
@@ -502,6 +500,26 @@ impl Formatter<'_, '_> {
         }
         items
     }
+}
+
+/// Symbol characters written together, merged into operators the way
+/// [`significant`] merges them: each character joins the one before when
+/// the two make an operator.
+fn merged_symbols(symbols: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    let mut start = 0;
+    for (i, c) in symbols.char_indices() {
+        let end = i + c.len_utf8();
+        if let Some(last) = out.last_mut()
+            && OPERATORS.contains(&&symbols[start..end])
+        {
+            *last = &symbols[start..end];
+            continue;
+        }
+        out.push(&symbols[i..end]);
+        start = i;
+    }
+    out
 }
 
 /// Whether `a` and `b` written with nothing between still read as the

@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc 1e81d6cb8c47fc017db1c775cc49449ed926dc057dfbf6d526b8a67e78d4cdab # shrinks to text = ").\n0"
 cc 04942a68c0a7ee9cb05ae5f34cb11178288cfb29ddbc3bd962c7b4b0244ed648 # shrinks to text = "0\n.["
+cc 1be5709c43e9b5cb7152e1189bedb97994c5e0ef9c24f9c59817b6069f2dee6c # shrinks to text = ": ::"
