@@ -4,7 +4,7 @@
 
 use dataworks_platform::Platform;
 use dataworks_ui::titlebar::TitleBar;
-use dataworks_ui::{Icon, Tokens, fonts, style};
+use dataworks_ui::{Icon, Tokens, fonts, hover};
 use iced::widget::{Space, button, container, row, text, tooltip::Position};
 use iced::{Alignment, Border, Color, Length, Theme};
 
@@ -106,11 +106,12 @@ fn widget_button(
     content: iced::widget::Row<'_, Message>,
     on_press: Option<Message>,
 ) -> El<'_> {
-    button(content.spacing(7).align_y(Alignment::Center))
-        .padding([5, 8])
-        .style(style::ghost(t, false))
-        .on_press_maybe(on_press)
-        .into()
+    hover::ghost(
+        button(content.spacing(7).align_y(Alignment::Center)).padding([5, 8]),
+        t,
+        false,
+        on_press,
+    )
 }
 
 fn project_widget(app: &App) -> El<'_> {
@@ -172,17 +173,20 @@ fn run_widget(app: &App) -> El<'_> {
     );
     let run = tip(
         t,
-        button(
-            container(
-                Icon::Play
-                    .view(15.0)
-                    .color(if runnable { t.success } else { t.text_faint }),
+        hover::ghost(
+            button(
+                container(Icon::Play.view(15.0).color(if runnable {
+                    t.success
+                } else {
+                    t.text_faint
+                }))
+                .center(22),
             )
-            .center(22),
-        )
-        .padding(4)
-        .style(style::ghost(t, false))
-        .on_press_maybe(runnable.then_some(Message::Run(RunEvent::Start))),
+            .padding(4),
+            t,
+            false,
+            runnable.then_some(Message::Run(RunEvent::Start)),
+        ),
         "Run Current File",
         app.keymap.shortcut(Command::Run),
         Position::Bottom,

@@ -14,6 +14,7 @@
 //! * [`splitter`]: draggable gaps that resize islands.
 //! * [`menu`]: right-click menus.
 //! * [`appear`]: overlays scaling and settling into place.
+//! * [`hover`]: hover highlights that fade.
 #![forbid(unsafe_code)]
 
 pub mod appear;
@@ -23,6 +24,7 @@ pub mod code;
 pub mod filetype;
 pub mod fonts;
 pub mod grid;
+pub mod hover;
 pub mod icon;
 pub mod menu;
 pub mod motion;

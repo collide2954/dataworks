@@ -146,6 +146,24 @@ pub fn tab(t: Tokens, active: bool) -> impl Fn(&Theme, button::Status) -> button
     }
 }
 
+/// [`ghost`] without its hover background, for buttons wrapped in
+/// [`hover::fade`](crate::hover::fade), which draws it fading instead.
+pub fn quiet(t: Tokens, active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| ghost(t, active)(theme, unhovered(status))
+}
+
+/// [`tab`] without its hover background, as [`quiet`].
+pub fn quiet_tab(t: Tokens, active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| tab(t, active)(theme, unhovered(status))
+}
+
+const fn unhovered(status: button::Status) -> button::Status {
+    match status {
+        button::Status::Hovered => button::Status::Active,
+        other => other,
+    }
+}
+
 /// A dialog's default button: filled with the accent.
 pub fn primary(t: Tokens) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {

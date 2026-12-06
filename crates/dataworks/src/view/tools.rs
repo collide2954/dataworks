@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use dataworks_ui::{Icon, Tokens, fonts, style};
+use dataworks_ui::{Icon, Tokens, fonts, hover, style};
 use iced::widget::{
     Space, button, column, container, mouse_area, rich_text, row, scrollable, span, stack, text,
     tooltip::Position,
@@ -80,6 +80,7 @@ fn stripe_button(app: &App, tool: Tool) -> El<'_> {
         .padding(0)
         .style(move |_: &Theme, status| stripe_style(t, open, status))
         .on_press(Message::Command(Command::Tool(tool)));
+    let b = hover::fade(b, if open { Color::TRANSPARENT } else { t.bg_hover }, 7.0);
     let badge = match tool {
         Tool::Problems if app.problem_count() > 0 => Some(t.danger),
         Tool::Notifications if !app.notifications.is_empty() => Some(t.accent),
@@ -87,7 +88,7 @@ fn stripe_button(app: &App, tool: Tool) -> El<'_> {
     };
     let content: El<'_> = match badge {
         Some(color) => stack![b, container(dot(color)).align_right(30).padding([3, 3])].into(),
-        None => b.into(),
+        None => b,
     };
     let side = if tool.side() == crate::tools::Side::Right {
         Position::Left
@@ -106,7 +107,8 @@ fn stripe_button(app: &App, tool: Tool) -> El<'_> {
 fn stripe_style(t: Tokens, open: bool, status: button::Status) -> button::Style {
     let bg = match (open, status) {
         (true, _) => Some(t.bg_raised),
-        (false, button::Status::Hovered | button::Status::Pressed) => Some(t.bg_hover),
+        // The hover highlight fades in beneath (see `hover::fade`).
+        (false, button::Status::Pressed) => Some(t.bg_hover),
         (false, _) => None,
     };
     button::Style {
@@ -211,7 +213,7 @@ fn tree_button(
     active: bool,
     msg: Message,
 ) -> El<'_> {
-    button(
+    let row = button(
         row![
             indent(depth),
             content.spacing(GAP).align_y(Alignment::Center)
@@ -223,10 +225,8 @@ fn tree_button(
     )
     .width(Length::Fill)
     .height(26)
-    .padding([0.0, INSET - LIST_PAD])
-    .style(style::ghost(t, active))
-    .on_press(msg)
-    .into()
+    .padding([0.0, INSET - LIST_PAD]);
+    hover::ghost(row, t, active, Some(msg))
 }
 
 // ---------------------------------------------------------------- project
@@ -699,10 +699,12 @@ fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
 fn tasks_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
     let t = app.tokens;
     let rows = m.tasks.iter().map(|task| {
-        let play = button(container(Icon::Play.view(12.0).color(t.success)).center(18))
-            .padding(2)
-            .style(style::ghost(t, false))
-            .on_press(Message::Run(RunEvent::Task(task.name.clone())));
+        let play = hover::ghost(
+            button(container(Icon::Play.view(12.0).color(t.success)).center(18)).padding(2),
+            t,
+            false,
+            Some(Message::Run(RunEvent::Task(task.name.clone()))),
+        );
         let what = task
             .cmd
             .clone()
@@ -745,10 +747,12 @@ fn result_actions(t: Tokens, id: crate::app::TabId, table: &crate::app::Table) -
     let action = |icon: Icon, color, active, message, title: &'static str| {
         tip(
             t,
-            button(icon.view(14.0).color(color))
-                .padding(4)
-                .style(style::ghost(t, active))
-                .on_press(message),
+            hover::ghost(
+                button(icon.view(14.0).color(color)).padding(4),
+                t,
+                active,
+                Some(message),
+            ),
             title,
             None,
             Position::Left,
@@ -1183,10 +1187,16 @@ mod tests {
             Some(t.bg_raised.into()),
             "open"
         );
+        assert!(
+            stripe_style(t, false, button::Status::Hovered)
+                .background
+                .is_none(),
+            "hover fades in beneath"
+        );
         assert_eq!(
-            stripe_style(t, false, button::Status::Hovered).background,
+            stripe_style(t, false, button::Status::Pressed).background,
             Some(t.bg_hover.into()),
-            "hover"
+            "press"
         );
         assert!(
             stripe_style(t, false, button::Status::Active)

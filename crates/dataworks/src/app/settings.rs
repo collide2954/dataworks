@@ -188,6 +188,7 @@ impl App {
             self.tokens = theme.tokens;
         }
         self.motion = self.screenshot.is_none() && !settings.motion.is_reduced(self.system_motion);
+        dataworks_ui::hover::set_motion(self.motion);
     }
 
     fn edit_draft(&mut self, change: impl FnOnce(&mut Settings)) -> Task<Message> {

@@ -432,3 +432,71 @@ fn cards_arriving_draw_part_way_then_exactly_in_place() {
     }
     assert!(!mid.matches_image(&plain).unwrap(), "part way it differs");
 }
+
+#[test]
+fn fading_highlights_land_on_the_instant_ones() {
+    use dataworks_ui::{hover, style};
+    use iced::widget::{button, container, text};
+
+    let t = Tokens::DARK;
+    let label = || text("Run").size(13);
+    let wrap =
+        |b: Element<'static, Msg>| -> Element<'static, Msg> { container(b).padding(10).into() };
+    let instant = || {
+        wrap(
+            button(label())
+                .padding([4, 10])
+                .style(style::ghost(t, false))
+                .on_press(Msg::Selected(0))
+                .into(),
+        )
+    };
+    let faded = || {
+        wrap(hover::ghost(
+            button(label()).padding([4, 10]),
+            t,
+            false,
+            Some(Msg::Selected(0)),
+        ))
+    };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hover");
+    let _ignored = std::fs::remove_dir_all(&dir);
+    let shot = |el: Element<'static, Msg>, hovered: bool| {
+        let mut ui = sim(Size::new(120.0, 50.0), el);
+        if hovered {
+            ui.point_at(Point::new(30.0, 22.0));
+            // A move event, as the pointer arriving, then the frame it asks for.
+            ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
+                position: Point::new(30.0, 22.0),
+            })]);
+        }
+        ui.snapshot(&t.iced_theme()).unwrap()
+    };
+    assert!(
+        shot(instant(), true)
+            .matches_image(dir.join("lit"))
+            .unwrap()
+    );
+    assert!(
+        shot(instant(), false)
+            .matches_image(dir.join("unlit"))
+            .unwrap()
+    );
+    assert!(
+        !shot(instant(), true)
+            .matches_image(dir.join("unlit"))
+            .unwrap(),
+        "hover shows"
+    );
+    // Motion is off in tests, so the fade lands at once.
+    assert!(
+        shot(faded(), true).matches_image(dir.join("lit")).unwrap(),
+        "lit the same"
+    );
+    assert!(
+        shot(faded(), false)
+            .matches_image(dir.join("unlit"))
+            .unwrap(),
+        "unlit the same"
+    );
+}

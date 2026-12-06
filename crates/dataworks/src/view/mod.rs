@@ -19,7 +19,7 @@ mod tools;
 pub(crate) mod welcome;
 
 use dataworks_ui::splitter::{Axis, Splitter};
-use dataworks_ui::{Icon, Tokens, fonts, style};
+use dataworks_ui::{Icon, Tokens, fonts, hover, style};
 use iced::widget::{Space, button, column, container, mouse_area, row, stack, text, tooltip};
 use iced::window::Direction;
 use iced::{Alignment, Color, Element, Length, mouse};
@@ -226,12 +226,8 @@ fn icon_button<'a>(t: Tokens, icon: Icon, size: f32, msg: Option<Message>) -> El
     let b = button(container(icon.view(14.0)).center(Length::Fill))
         .width(size)
         .height(size)
-        .padding(0)
-        .style(style::ghost(t, false));
-    match msg {
-        Some(m) => b.on_press(m).into(),
-        None => b.into(),
-    }
+        .padding(0);
+    hover::ghost(b, t, false, msg)
 }
 
 /// Wraps `content` in a JetBrains-style tooltip: a title and an optional

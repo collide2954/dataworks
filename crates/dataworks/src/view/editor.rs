@@ -7,7 +7,7 @@ use dataworks_sql::complete::ItemKind;
 use dataworks_ui::code::{Binding, CodeEditor, Metrics, Palette, Press, cell_origin};
 use dataworks_ui::grid::{DataGrid, Hit};
 use dataworks_ui::rest::Rest;
-use dataworks_ui::{Icon, Tokens, fonts, style};
+use dataworks_ui::{Icon, Tokens, fonts, hover, style};
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{Space, button, column, container, row, text, text_input, tooltip::Position};
 use iced::{Alignment, Color, Length, Padding, Theme};
@@ -97,20 +97,24 @@ pub(super) fn tab_button(
 ) -> El<'_> {
     let console = matches!(tab.content, TabContent::Console(_));
     let icon = super::file_glyph(t, &tab.path, console, 14.0);
-    let close = button(Icon::Close.view(12.0))
-        .padding(3)
-        .style(style::ghost(t, false))
-        .on_press(close);
+    let close = hover::ghost(
+        button(Icon::Close.view(12.0)).padding(3),
+        t,
+        false,
+        Some(close),
+    );
     let inner = row![icon, label(&tab.title, TextSize::Body, t.text), close,]
         .spacing(8)
         .align_y(Alignment::Center)
         .padding([0.0, TAB_PAD]);
-    button(container(inner).center_y(Length::Fill))
-        .height(28)
-        .padding(0)
-        .style(style::tab(t, active))
-        .on_press(select)
-        .into()
+    hover::tab(
+        button(container(inner).center_y(Length::Fill))
+            .height(28)
+            .padding(0),
+        t,
+        active,
+        select,
+    )
 }
 
 /// The data grid for `table`, shown by tab `id`.
