@@ -81,7 +81,9 @@ click selects the code.
 Rest the pointer on a data file in the Project tree and a card shows its size,
 rows, columns and types and its first rows; rest it on a tab and the card says
 where the file is and what the tab shows, cleaning steps and filter included.
-Settings, Appearance, Hover previews turns the cards off.
+In a grid, a column header's card summarizes the column, and a cell whose
+value is cut off shows it whole, with JSON laid out on lines. Settings,
+Appearance, Hover previews turns the cards off.
 
 ### Editor
 
@@ -127,6 +129,8 @@ columns and actions. Settings (Ctrl+Alt+S, or ⌘, on macOS) are written to a
 ![Problems lists what the SQL linter found in an open file](docs/screenshots/sql-problems.png)
 
 ![A hover card on a data file: size, rows, columns with their types, and the first rows](docs/screenshots/hover-preview.png)
+
+![A cut-off JSON cell shown whole in a hover card](docs/screenshots/hover-cell.png)
 
 ![The Clean window: actions on the selected column and the steps that make one SQL query](docs/screenshots/clean.png)
 

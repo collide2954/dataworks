@@ -21,6 +21,7 @@ pub mod fonts;
 pub mod grid;
 pub mod icon;
 pub mod motion;
+pub mod rest;
 pub mod splitter;
 pub mod style;
 pub mod theme;

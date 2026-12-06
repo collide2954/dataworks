@@ -20,6 +20,7 @@ dataworks-ui.workspace = true
 dataworks-editor.workspace = true
 iced.workspace = true
 png.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 tokio.workspace = true
 tracing.workspace = true

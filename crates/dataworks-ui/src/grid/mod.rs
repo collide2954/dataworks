@@ -38,6 +38,18 @@ pub enum SortOrder {
     Descending,
 }
 
+/// What the pointer rests on, for a hover card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Hover {
+    /// A column header.
+    Header(usize),
+    /// A body cell `(row, column)` whose value does not fit its column.
+    Cell(u64, usize),
+}
+
+/// Makes a message from what the pointer rests on.
+type OnHover<'a, Message> = Box<dyn Fn(Option<Hover>) -> Message + 'a>;
+
 /// Everything the grid needs to draw one frame.
 pub struct DataGrid<'a, Message> {
     columns: &'a [Column],
@@ -57,6 +69,7 @@ pub struct DataGrid<'a, Message> {
     on_select: Option<Box<dyn Fn(usize) -> Message + 'a>>,
     sort: Option<(usize, SortOrder)>,
     on_sort: Option<Box<dyn Fn(usize) -> Message + 'a>>,
+    on_hover: Option<OnHover<'a, Message>>,
 }
 
 impl<'a, Message: 'a> DataGrid<'a, Message> {
@@ -86,6 +99,7 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
             on_select: None,
             sort: None,
             on_sort: None,
+            on_hover: None,
         }
     }
 
@@ -156,6 +170,28 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
     pub fn on_sort(mut self, f: impl Fn(usize) -> Message + 'a) -> Self {
         self.on_sort = Some(Box::new(f));
         self
+    }
+
+    /// Message produced when the pointer moves onto a header, onto a cell
+    /// whose value is cut off, or off both.
+    #[must_use]
+    pub fn on_hover(mut self, f: impl Fn(Option<Hover>) -> Message + 'a) -> Self {
+        self.on_hover = Some(Box::new(f));
+        self
+    }
+
+    /// What a hover card would show for `hit`.
+    fn hover_target(&self, hit: Option<Hit>) -> Option<Hover> {
+        match hit? {
+            Hit::Header(c) => Some(Hover::Header(c)),
+            Hit::Cell(row, c) => {
+                let value = self.page.row(row)?.get(c)?.as_deref()?;
+                let width = self.layout_widths.get(c)? - 2.0 * self.metrics.cell_padding;
+                (value.chars().count() > max_chars(width, self.metrics.cell_text))
+                    .then_some(Hover::Cell(row, c))
+            }
+            _ => None,
+        }
     }
 
     /// Whether viewport point `(px, py)` is on the sort button of `column`.
@@ -275,11 +311,17 @@ impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
                     (Some(Hit::Header(c)), Some(p)) => self.on_sort_button(&layout, c, p.x),
                     _ => false,
                 };
-                (hover != state.hover || on_sort != state.on_sort).then(|| {
-                    state.hover = hover;
-                    state.on_sort = on_sort;
-                    Action::request_redraw()
-                })
+                if hover == state.hover && on_sort == state.on_sort {
+                    return None;
+                }
+                let target = self.hover_target(hover);
+                let moved = target != self.hover_target(state.hover);
+                state.hover = hover;
+                state.on_sort = on_sort;
+                match self.on_hover.as_ref() {
+                    Some(f) if moved => Some(Action::publish(f(target))),
+                    _ => Some(Action::request_redraw()),
+                }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let p = local?;
@@ -308,7 +350,12 @@ impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
             }
             Event::Mouse(mouse::Event::CursorLeft) => {
                 state.on_sort = false;
-                state.hover.take().map(|_| Action::request_redraw())
+                let hit = state.hover.take()?;
+                let target = self.hover_target(Some(hit));
+                match self.on_hover.as_ref() {
+                    Some(f) if target.is_some() => Some(Action::publish(f(None))),
+                    _ => Some(Action::request_redraw()),
+                }
             }
             _ => None,
         }

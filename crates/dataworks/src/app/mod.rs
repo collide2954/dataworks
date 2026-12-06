@@ -59,9 +59,9 @@ pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
 pub(crate) use help::{Help, HelpEvent, HelpPage, REPOSITORY};
 use lines::LineEdit;
 pub(crate) use lint::Lints;
-#[cfg(test)]
-pub(crate) use preview::read as read_preview;
 pub(crate) use preview::{DELAY as PREVIEW_DELAY, FilePreview, PreviewEvent, Previews};
+#[cfg(test)]
+pub(crate) use preview::{read as read_preview, summarize_now};
 pub(crate) use run::{Run, RunEvent, RunStatus};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
@@ -109,6 +109,10 @@ pub(crate) struct Table {
     pub filter: filter::Filter,
     /// Shown as a bar chart instead of a grid (small results only).
     pub chart: bool,
+    /// The header or cut-off cell the pointer rests on.
+    pub hover: Option<grid::Hover>,
+    /// Column summaries for header hover cards.
+    pub summaries: preview::Summaries,
     pending_page: Option<u64>,
     viewport: Size,
 }
@@ -128,6 +132,8 @@ impl Table {
             profile: None,
             scroll: Tween::settled(0.0, now),
             grow: Tween::settled(1.0, now),
+            hover: None,
+            summaries: preview::Summaries::default(),
             pending_page: None,
             viewport: Size::new(1200.0, 800.0),
         }

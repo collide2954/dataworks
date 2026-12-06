@@ -255,6 +255,8 @@ impl App {
             t.filter.sort = None;
         }
         t.dataset = Arc::clone(&dataset);
+        t.summaries = super::preview::Summaries::default();
+        t.hover = None;
         t.page = page;
         t.view = View::default();
         t.scroll = Tween::settled(0.0, now);

@@ -593,6 +593,45 @@ mod tests {
         render_hovering(&a, iced::Point::new(380.0, 56.0), "");
     }
 
+    /// Renders the hover cards of a column header and of a cut-off cell.
+    #[test]
+    fn renders_grid_hover_cards() {
+        use std::fmt::Write as _;
+
+        use dataworks_ui::grid::Hover;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("taxi-insights");
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("events.csv");
+        let mut csv = String::from("id,borough,payload\n");
+        for (i, b) in ["Manhattan", "Brooklyn", "Manhattan", "Queens", "Manhattan"]
+            .iter()
+            .enumerate()
+        {
+            let _ok = writeln!(
+                csv,
+                "{i},{b},\"{{\"\"event\"\": \"\"pickup\"\", \"\"zone\"\": {{\"\"id\"\": {i}, \"\"name\"\": \"\"{b} Midtown\"\"}}, \"\"tags\"\": [\"\"airport\"\", \"\"night\"\"]}}\""
+            );
+        }
+        std::fs::write(&path, csv).unwrap();
+        let mut a = app(Args {
+            workspace: Some(root),
+            ..Args::default()
+        });
+        let id = open_now(&mut a, path);
+        crate::app::summarize_now(&mut a, id, 1);
+        let _task = a.update(Message::Preview(crate::app::PreviewEvent::Grid(
+            id,
+            Some(Hover::Header(1)),
+        )));
+        render_hovering(&a, iced::Point::new(520.0, 124.0), "hover-header");
+        let _task = a.update(Message::Preview(crate::app::PreviewEvent::Grid(
+            id,
+            Some(Hover::Cell(0, 2)),
+        )));
+        render_hovering(&a, iced::Point::new(700.0, 168.0), "hover-cell");
+    }
+
     /// Renders the Clean tool window in every state.
     #[test]
     fn renders_the_clean_window() {

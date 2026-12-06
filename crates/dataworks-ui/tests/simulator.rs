@@ -30,6 +30,7 @@ enum Msg {
     Wheel(View),
     Selected(usize),
     Sorted(usize),
+    Hovered(Option<grid::Hover>),
     Bar(Action),
 }
 
@@ -206,6 +207,69 @@ fn grid_ignores_noop_scrolls() {
         ui.into_messages().count(),
         0,
         "nothing to scroll, gutter is inert"
+    );
+}
+
+/// The first point at height `y` in `layout` that hits `want`.
+fn point_hitting(layout: &Layout, y: f32, want: grid::Hit) -> Point {
+    (0..640_u16)
+        .map(|x| Point::new(f32::from(x), y))
+        .find(|p| layout.hit(p.x, p.y, View::default()) == want)
+        .unwrap()
+}
+
+#[test]
+fn grid_reports_what_the_pointer_rests_on() {
+    use std::time::Duration;
+
+    use dataworks_ui::rest::Rest;
+
+    let fx = GridFixture::new(1_000, 20);
+    // Narrow columns, so values are cut off.
+    let widths = vec![40.0; fx.ds.columns().len()];
+    let size = Size::new(640.0, 200.0);
+    let layout = Layout {
+        metrics: Metrics::default(),
+        widths: widths.clone(),
+        rows: fx.ds.row_count(),
+        width: size.width,
+        height: size.height,
+    };
+    let m = &layout.metrics;
+    let header = point_hitting(&layout, m.header_height / 2.0, grid::Hit::Header(1));
+    // Row 1: row 0's name is null.
+    let row_y = m.header_height + 1.5 * 26.0;
+    let cell = point_hitting(&layout, row_y, grid::Hit::Cell(1, 1));
+    let gutter = point_hitting(&layout, row_y, grid::Hit::Gutter(1));
+    let grid = DataGrid::new(
+        fx.ds.columns(),
+        &widths,
+        fx.ds.row_count(),
+        &fx.page,
+        Tokens::DARK,
+    )
+    .on_hover(Msg::Hovered)
+    .into_element();
+    let card = iced::widget::text("a card").into();
+    let rested = Rest::new(grid, Some(card), 7, Duration::ZERO);
+    let mut ui = sim(size, rested.into());
+    for p in [header, cell, cell, gutter, header] {
+        ui.point_at(p);
+        ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+    }
+    let _snap = ui.snapshot(&Tokens::DARK.iced_theme()).unwrap();
+    ui.simulate([Event::Mouse(mouse::Event::CursorLeft)]);
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert_eq!(
+        msgs,
+        [
+            Msg::Hovered(Some(grid::Hover::Header(1))),
+            Msg::Hovered(Some(grid::Hover::Cell(1, 1))),
+            Msg::Hovered(None),
+            Msg::Hovered(Some(grid::Hover::Header(1))),
+            Msg::Hovered(None),
+        ],
+        "headers and cut-off cells, once each"
     );
 }
 

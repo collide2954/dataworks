@@ -6,6 +6,7 @@ use dataworks_platform::Platform;
 use dataworks_sql::complete::ItemKind;
 use dataworks_ui::code::{Binding, CodeEditor, Metrics, Palette, Press, cell_origin};
 use dataworks_ui::grid::DataGrid;
+use dataworks_ui::rest::Rest;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{Space, button, column, container, row, text, text_input, tooltip::Position};
@@ -14,8 +15,8 @@ use iced::{Alignment, Color, Length, Padding, Theme};
 use super::{El, INSET, TextSize, count, empty_state, hline, label, thousands, tip};
 use crate::app::{
     App, Completing, Console, Document, FIND_INPUT, FilterEvent, FilterField, Find, FindEvent,
-    Language, Message, REPLACE_INPUT, SqlEvent, Suggestions, Tab, TabContent, TabId, Table,
-    console_editor_id,
+    Language, Message, PreviewEvent, REPLACE_INPUT, SqlEvent, Suggestions, Tab, TabContent, TabId,
+    Table, console_editor_id,
 };
 use crate::keymap::{Chord, Command, Keymap};
 use crate::tools::Tool;
@@ -133,12 +134,30 @@ pub(super) fn grid<'a>(app: &'a App, id: TabId, table: &'a Table) -> El<'a> {
     .scroll_target(Some(table.scroll.target()))
     .on_select(move |c| Message::SelectColumn(id, c))
     .rounded_bottom(style::RADIUS_ISLAND, t.bg_canvas);
-    if table.filter.is_available() {
+    let grid = if table.filter.is_available() {
         grid.on_sort(move |c| Message::Filter(FilterEvent::Sort(id, c)))
-            .into_element()
     } else {
-        grid.into_element()
+        grid
+    };
+    if !app.shown_settings().previews {
+        return grid.into_element();
     }
+    let grid = grid
+        .on_hover(move |h| Message::Preview(PreviewEvent::Grid(id, h)))
+        .into_element();
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        (id, table.hover).hash(&mut h);
+        h.finish()
+    };
+    Rest::new(
+        grid,
+        super::preview::grid_card(app, table),
+        key,
+        crate::app::PREVIEW_DELAY,
+    )
+    .into()
 }
 
 /// A SQL console: a run button over the editor.
