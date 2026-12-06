@@ -375,7 +375,7 @@ fn status_bar(app: &App) -> El<'_> {
                 Icon::CircleAlert.view(12.0).color(t.danger),
                 // One line: the full message is in the console.
                 label(
-                    n.lines().next().unwrap_or_default(),
+                    editor::sentence(n.lines().next().unwrap_or_default()),
                     TextSize::Small,
                     t.danger
                 )

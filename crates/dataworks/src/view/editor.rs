@@ -82,12 +82,20 @@ pub(super) fn loading_shows(app: &App) -> bool {
 
 /// What tab `tab` shows. The find bar sits over the document with the
 /// focus.
+/// `s` with a capital first letter, as a message on its own reads.
+pub(super) fn sentence(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 fn content<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
     let t = app.tokens;
     match &tab.content {
         TabContent::Loading if loading_shows(app) => empty_state(t, "Loading…"),
         TabContent::Loading => Space::new().width(Length::Fill).height(Length::Fill).into(),
-        TabContent::Failed(e) => empty_state(t, format!("Cannot open file: {e}")),
+        TabContent::Failed(e) => empty_state(t, sentence(e)),
         TabContent::Done(msg) => empty_state(t, msg.as_str()),
         TabContent::Document(doc) => {
             let view =
@@ -844,6 +852,13 @@ mod tests {
     use super::*;
     use crate::app::tests::app;
     use crate::args::Args;
+
+    #[test]
+    fn messages_start_with_a_capital() {
+        assert_eq!(sentence("cannot read t.csv"), "Cannot read t.csv");
+        assert_eq!(sentence("élan"), "Élan");
+        assert_eq!(sentence(""), "");
+    }
 
     #[test]
     fn quick_loads_do_not_flash_loading() {

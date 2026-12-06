@@ -1124,7 +1124,11 @@ fn console(app: &App) -> El<'_> {
 fn run_view(app: &App) -> El<'_> {
     let t = app.tokens;
     let Some(run) = &app.run else {
-        return empty_state(t, "Run a Python file with Shift+F10 (⌃R on macOS)");
+        let hint = match app.keymap.shortcut(Command::Run) {
+            Some(key) => format!("Run a Python file with {key}"),
+            None => "Run a Python file".to_owned(),
+        };
+        return empty_state(t, hint);
     };
     let name = run.target.title();
     let (status, color) = match &run.status {
