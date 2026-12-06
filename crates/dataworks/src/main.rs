@@ -253,7 +253,20 @@ mod tests {
         assert_eq!(k.modifiers, Modifiers::CTRL, "modifiers kept");
         let released = iced::Event::Keyboard(Event::ModifiersChanged(Modifiers::empty()));
         assert!(
-            key_event(released, iced::event::Status::Ignored, id).is_none(),
+            matches!(
+                key_event(released, iced::event::Status::Ignored, id),
+                Some(Message::Switcher(app::SwitcherEvent::Release))
+            ),
+            "Ctrl going up"
+        );
+        let held = iced::Event::Keyboard(Event::ModifiersChanged(Modifiers::CTRL));
+        assert!(
+            key_event(held, iced::event::Status::Ignored, id).is_none(),
+            "Ctrl going down"
+        );
+        let moved = iced::Event::Mouse(iced::mouse::Event::CursorLeft);
+        assert!(
+            key_event(moved, iced::event::Status::Ignored, id).is_none(),
             "other events dropped"
         );
     }
