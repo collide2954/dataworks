@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A tool window's Options menu (the ⋮ in its header), as in JetBrains
-//! IDEs: what the window can do, then Hide.
+//! IDEs: what the window can do, then Hide; and the More Actions menu of
+//! the main toolbar's run widget.
 
 use dataworks_ui::Icon;
 use dataworks_ui::menu::{Entry, Item};
 use iced::Task;
 
 use super::menu::MenuEvent;
-use super::{App, Message, PythonEvent, RunStatus, TabContent};
+use super::{App, EnvEvent, Language, Message, PythonEvent, RunEvent, RunStatus, TabContent};
 use crate::keymap::Command;
 use crate::tools::Tool;
 
@@ -89,6 +90,48 @@ impl App {
         e
     }
 
+    /// The run widget's More Actions: run or stop the file, lock or
+    /// install the environment, the Python Console.
+    pub(super) fn run_widget_entries(&self) -> Vec<Entry<Message>> {
+        let running = self
+            .run
+            .as_ref()
+            .is_some_and(|r| r.status == RunStatus::Running);
+        let file = self.active_tab().filter(
+            |t| matches!(&t.content, TabContent::Document(d) if d.language != Language::Plain),
+        );
+        let idle = self.env_job.is_none() && matches!(self.pixi, Some(Ok(_)));
+        vec![
+            Item::new(
+                file.map_or_else(|| "Run".to_owned(), |t| format!("Run '{}'", t.title)),
+                Message::Run(RunEvent::Start),
+            )
+            .icon(Icon::Play)
+            .shortcut(self.keymap.shortcut(Command::Run))
+            .enabled(file.is_some() && !running)
+            .into(),
+            Item::new("Stop", Message::Command(Command::Stop))
+                .shortcut(self.keymap.shortcut(Command::Stop))
+                .enabled(running)
+                .into(),
+            Entry::Separator,
+            Item::new("Update Lock File", Message::Env(EnvEvent::Lock))
+                .enabled(idle)
+                .into(),
+            Item::new("Install Environment", Message::Env(EnvEvent::Install))
+                .icon(Icon::Download)
+                .enabled(idle)
+                .into(),
+            Entry::Separator,
+            Item::new(
+                "Python Console",
+                Message::Command(Command::Tool(Tool::Python)),
+            )
+            .shortcut(self.keymap.shortcut(Command::Tool(Tool::Python)))
+            .into(),
+        ]
+    }
+
     pub(super) fn tool_action(&mut self, action: ToolAction) -> Task<Message> {
         match action {
             ToolAction::CollapseAll => self.explorer.collapse_all(),
@@ -152,5 +195,16 @@ mod tests {
         let _task = a.update(Message::Menu(MenuEvent::Tool(ToolAction::CollapseAll)));
         assert!(!a.explorer.is_expanded(&sub), "collapsed");
         assert!(a.explorer.is_expanded(&root), "the root stays open");
+        let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::RunWidget)));
+        assert_eq!(
+            labels(&a),
+            [
+                "Run",
+                "Stop",
+                "Update Lock File",
+                "Install Environment",
+                "Python Console"
+            ]
+        );
     }
 }

@@ -9,7 +9,7 @@ use iced::widget::{Space, button, container, row, text, tooltip::Position};
 use iced::{Alignment, Border, Color, Length, Theme};
 
 use super::{El, TextSize, icon_button, interpreter, label, tip};
-use crate::app::{App, Language, Message, RunEvent, RunStatus, TabContent};
+use crate::app::{App, Language, MenuEvent, MenuTarget, Message, RunEvent, RunStatus, TabContent};
 use crate::keymap::Command;
 use crate::tools::Tool;
 
@@ -189,14 +189,6 @@ fn run_widget(app: &App) -> El<'_> {
         Some(Message::Command(Command::Tool(Tool::Packages))),
     );
     let (run, stop) = run_buttons(app);
-    // Debug lights up once language agents land (milestone 3).
-    let debug = tip(
-        t,
-        container(Icon::Bug.view(14.0).color(t.text_faint)).center(30),
-        "Debug",
-        None,
-        Position::Bottom,
-    );
     let env = tip(
         t,
         env,
@@ -206,14 +198,21 @@ fn run_widget(app: &App) -> El<'_> {
     );
     let more = tip(
         t,
-        icon_button(t, Icon::More, 30.0, None),
+        dataworks_ui::menu::opens_below(
+            icon_button(
+                t,
+                Icon::More,
+                30.0,
+                Some(Message::Menu(MenuEvent::Open(MenuTarget::RunWidget))),
+            ),
+            |at| Message::Menu(MenuEvent::Pointer(at)),
+        ),
         "More Actions",
         None,
         Position::Bottom,
     );
     row![env, run]
         .push(stop)
-        .push(debug)
         .push(more)
         .spacing(2)
         .align_y(Alignment::Center)

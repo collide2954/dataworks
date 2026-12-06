@@ -63,6 +63,8 @@ pub(crate) enum Target {
     Plot(iced::advanced::image::Id),
     /// A tool window's Options button.
     ToolWindow(crate::tools::Tool),
+    /// The run widget's More Actions button.
+    RunWidget,
 }
 
 /// An open menu.
@@ -197,6 +199,7 @@ impl App {
             Target::Cell(id, row, col) => self.cell_entries(*id, *row, *col),
             Target::Plot(id) => self.plot_entries(*id),
             Target::ToolWindow(tool) => self.tool_entries(*tool),
+            Target::RunWidget => self.run_widget_entries(),
         };
         menu::tidy(entries)
     }
@@ -643,7 +646,7 @@ impl App {
                 });
                 return task;
             }
-            Target::Tree(_) | Target::Plot(_) | Target::ToolWindow(_) => {}
+            Target::Tree(_) | Target::Plot(_) | Target::ToolWindow(_) | Target::RunWidget => {}
         }
         self.menus.open = Some(Menu {
             target,
