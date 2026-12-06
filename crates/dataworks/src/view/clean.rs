@@ -3,12 +3,13 @@
 //! the table's steps, and the SQL they make.
 
 use dataworks_data::ColumnKind;
+use dataworks_platform::Platform;
 use dataworks_sql::recipe::Type;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{Space, button, column, container, row, scrollable, text_input};
 use iced::{Alignment, Color, Length, Padding};
 
-use super::{El, INSET, TextSize, count, empty_state, fitted, icon_button, label};
+use super::{El, INSET, TextSize, count, dialog_buttons, empty_state, fitted, icon_button, label};
 use crate::app::{Action, App, CleanEvent, CleanForm, Entry, Message, TabId, Table};
 
 /// Height of an action or step row.
@@ -30,7 +31,11 @@ pub(super) fn clean(app: &App) -> El<'_> {
     body = body.push(match column {
         Some(c) => column![
             heading(t, &c.name, &c.dtype),
-            section(t, "Column", actions(t, &Action::COLUMN, Some(c.kind), form)),
+            section(
+                t,
+                "Column",
+                actions(app, &Action::COLUMN, Some(c.kind), form)
+            ),
         ]
         .spacing(16)
         .into(),
@@ -43,7 +48,7 @@ pub(super) fn clean(app: &App) -> El<'_> {
     body = body.push(section(
         t,
         "Table",
-        actions(t, &[Action::RemoveDuplicates], None, form),
+        actions(app, &[Action::RemoveDuplicates], None, form),
     ));
     body = body.push(steps(t, id, table));
     container(dataworks_ui::smooth::wheel(scrollable(
@@ -93,18 +98,19 @@ const fn action_icon(a: Action) -> Icon {
 /// A list of action rows; the open form sits under its action. Text-only
 /// actions are off for other kinds of columns.
 fn actions<'a>(
-    t: Tokens,
+    app: &App,
     list: &[Action],
     kind: Option<ColumnKind>,
     form: Option<&'a CleanForm>,
 ) -> El<'a> {
+    let t = app.tokens;
     let mut col = column![].spacing(2);
     for &a in list {
         let enabled = !a.text_only() || kind == Some(ColumnKind::Text);
         let open = form.is_some_and(|f| f.action == a);
         col = col.push(action_row(t, a, enabled, open));
         if let Some(f) = form.filter(|_| open) {
-            col = col.push(form_view(t, f));
+            col = col.push(form_view(t, app.chrome.os, f));
         }
     }
     col.into()
@@ -133,7 +139,7 @@ fn action_row<'a>(t: Tokens, a: Action, enabled: bool, open: bool) -> El<'a> {
 }
 
 /// The values an action needs, with Add and Cancel.
-fn form_view(t: Tokens, f: &CleanForm) -> El<'_> {
+fn form_view(t: Tokens, os: Platform, f: &CleanForm) -> El<'_> {
     let mut col = column![].spacing(10);
     if f.action == Action::Convert {
         let types = Type::ALL.iter().map(|&ty| {
@@ -179,14 +185,11 @@ fn form_view(t: Tokens, f: &CleanForm) -> El<'_> {
         if let Some(e) = &f.error {
             col = col.push(label(e.as_str(), TextSize::Small, t.danger));
         }
-        col = col.push(
-            row![
-                Space::new().width(Length::Fill),
-                form_button(t, "Cancel", CleanEvent::Cancel, false),
-                form_button(t, "Add", CleanEvent::Submit, true),
-            ]
-            .spacing(8),
-        );
+        col = col.push(dialog_buttons(
+            os,
+            form_button(t, "Add", CleanEvent::Submit, true),
+            vec![form_button(t, "Cancel", CleanEvent::Cancel, false)],
+        ));
     }
     // Values line up with the action's name: past the row's padding, its
     // icon and the gap after it. Type buttons have their own padding.

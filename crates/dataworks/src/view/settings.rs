@@ -9,7 +9,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Border, Color, Length, Padding, Shadow, Theme, Vector};
 
-use super::{El, INSET, TextSize, hline, label};
+use super::{El, INSET, TextSize, dialog_buttons, hline, label};
 use crate::app::{
     App, Message, SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
 };
@@ -78,13 +78,14 @@ pub(super) fn dialog(app: &App) -> El<'_> {
         ),
     ]
     .height(Length::Fill);
-    let footer = row![
-        Space::new().width(Length::Fill),
-        footer_button(t, "Cancel", SettingsEvent::Cancel, false),
-        footer_button(t, "Apply", SettingsEvent::Apply, false),
+    let footer = container(dialog_buttons(
+        app.chrome.os,
         footer_button(t, "OK", SettingsEvent::Ok, true),
-    ]
-    .spacing(8)
+        vec![
+            footer_button(t, "Cancel", SettingsEvent::Cancel, false),
+            footer_button(t, "Apply", SettingsEvent::Apply, false),
+        ],
+    ))
     .padding([12.0, INSET]);
     modal(
         t,

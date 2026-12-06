@@ -22,6 +22,7 @@ mod toolbar;
 mod tools;
 pub(crate) mod welcome;
 
+use dataworks_platform::Platform;
 use dataworks_ui::splitter::{Axis, Splitter};
 use dataworks_ui::{Icon, Tokens, fonts, hover, style};
 use iced::widget::{Space, button, column, container, mouse_area, row, stack, text, tooltip};
@@ -272,6 +273,23 @@ fn tip<'a>(
     .gap(6)
     .delay(TIP_DELAY)
     .into()
+}
+
+/// A dialog's buttons at its right, in the platform's order: the default
+/// one first on Windows and Linux (OK, Cancel, Apply) and last on macOS,
+/// as JetBrains IDEs place them.
+pub(super) fn dialog_buttons<'a>(os: Platform, default: El<'a>, rest: Vec<El<'a>>) -> El<'a> {
+    let mut buttons = rest;
+    if os.default_button_last() {
+        buttons.push(default);
+    } else {
+        buttons.insert(0, default);
+    }
+    row![Space::new().width(Length::Fill)]
+        .extend(buttons)
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 /// The Stop glyph: a small filled square, as JetBrains IDEs draw it.

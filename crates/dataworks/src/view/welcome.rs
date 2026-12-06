@@ -4,13 +4,14 @@
 
 use std::path::Path;
 
+use dataworks_platform::Platform;
 use dataworks_ui::titlebar::TitleBar;
 use dataworks_ui::{Icon, Tokens, brand, fonts, style};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Border, Color, Length, Padding, Theme};
 
 use super::toolbar::{initials, tile_color};
-use super::{El, INSET, TextSize, icon_button, label};
+use super::{El, INSET, TextSize, dialog_buttons, icon_button, label};
 use crate::app::{App, Form, FormField, Message, WELCOME_INPUT, Welcome, WelcomeEvent, home};
 use crate::keymap::Command;
 
@@ -148,7 +149,13 @@ fn projects<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
     }
     let mut page = column![top.push(actions)].spacing(16);
     if let Some(form) = &w.form {
-        page = page.push(form_card(t, form, w.error.as_deref(), w.busy.as_deref()));
+        page = page.push(form_card(
+            t,
+            app.chrome.os,
+            form,
+            w.error.as_deref(),
+            w.busy.as_deref(),
+        ));
     }
     page = page.push(if app.recent.projects.is_empty() {
         first_run(t)
@@ -276,6 +283,7 @@ fn form_fields(t: Tokens, form: &Form) -> (&'static str, El<'_>, &'static str) {
 
 fn form_card<'a>(
     t: Tokens,
+    os: Platform,
     form: &'a Form,
     error: Option<&'a str>,
     busy: Option<&'a str>,
@@ -295,20 +303,21 @@ fn form_card<'a>(
     if let Some(b) = busy {
         body = body.push(label(b, TextSize::Small, t.text_dim));
     }
-    body = body.push(
-        row![
-            Space::new().width(Length::Fill),
+    body = body.push(dialog_buttons(
+        os,
+        button(label(submit, TextSize::Body, Color::WHITE))
+            .padding([6.0, 14.0])
+            .style(style::primary(t))
+            .on_press(Message::Welcome(WelcomeEvent::Submit))
+            .into(),
+        vec![
             button(label("Cancel", TextSize::Body, t.text))
                 .padding([6.0, 14.0])
                 .style(style::secondary(t))
-                .on_press(Message::Welcome(WelcomeEvent::Dismiss)),
-            button(label(submit, TextSize::Body, Color::WHITE))
-                .padding([6.0, 14.0])
-                .style(style::primary(t))
-                .on_press(Message::Welcome(WelcomeEvent::Submit)),
-        ]
-        .spacing(8),
-    );
+                .on_press(Message::Welcome(WelcomeEvent::Dismiss))
+                .into(),
+        ],
+    ));
     container(body).padding(16).style(style::card(t)).into()
 }
 

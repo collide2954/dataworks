@@ -136,6 +136,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Background work in the status bar: what runs, with a bar that fills or sweeps; Run turns into Rerun and Stop while a file runs
 - [x] Every grid says how long its rows took to get: opening the file, the query or the filter
 - [x] Quick loads and queries open without flashing "Loading…": the words wait 300 ms
+- [x] Dialog buttons in the platform's order: OK, Cancel, Apply on Windows and Linux; OK last on macOS
 - [x] Dialogs stay clean while they scroll in the software renderer (patched iced_tiny_skia, see vendor/README.md)
 
 ## M4: Language agents

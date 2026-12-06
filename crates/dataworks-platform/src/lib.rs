@@ -46,6 +46,13 @@ pub enum Platform {
 }
 
 impl Platform {
+    /// Whether a dialog's default button (OK) comes last in its row, as
+    /// on macOS. Windows and Linux put it first: OK, Cancel, Apply.
+    #[must_use]
+    pub const fn default_button_last(self) -> bool {
+        matches!(self, Self::MacOs)
+    }
+
     /// The platform this binary was compiled for.
     #[must_use]
     pub const fn current() -> Self {
@@ -191,6 +198,13 @@ fn width(count: usize, each: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ok_goes_last_only_on_macos() {
+        assert!(Platform::MacOs.default_button_last());
+        assert!(!Platform::Windows.default_button_last());
+        assert!(!Platform::Linux.default_button_last());
+    }
 
     #[test]
     fn parses_platform_names() {

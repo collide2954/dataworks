@@ -4,10 +4,10 @@
 
 use dataworks_ui::appear::{Anchor, appear};
 use dataworks_ui::{fonts, menu, style};
-use iced::widget::{Space, button, column, container, mouse_area, opaque, row, stack, text_input};
-use iced::{Alignment, Border, Color, Length, Padding, Shadow, Theme, Vector};
+use iced::widget::{Space, button, column, container, mouse_area, opaque, stack, text_input};
+use iced::{Border, Color, Length, Padding, Shadow, Theme, Vector};
 
-use super::{El, INSET, TextSize, label};
+use super::{El, INSET, TextSize, dialog_buttons, label};
 use crate::app::{App, MenuEvent, Message, PROMPT_INPUT, PromptEvent};
 
 /// Width of the prompt card.
@@ -83,15 +83,17 @@ pub(super) fn prompt(app: &App) -> El<'_> {
         body = body.push(label(e.as_str(), TextSize::Small, t.danger));
     }
     let (yes, danger) = a.prompt.yes();
-    body = body.push(
-        row![
-            Space::new().width(Length::Fill),
-            prompt_button(app, "Cancel", PromptEvent::Cancel, false, false),
-            prompt_button(app, yes, PromptEvent::Submit, true, danger),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-    );
+    body = body.push(dialog_buttons(
+        app.chrome.os,
+        prompt_button(app, yes, PromptEvent::Submit, true, danger),
+        vec![prompt_button(
+            app,
+            "Cancel",
+            PromptEvent::Cancel,
+            false,
+            false,
+        )],
+    ));
     let card = container(body)
         .padding([12.0, INSET])
         .width(PROMPT_WIDTH)
