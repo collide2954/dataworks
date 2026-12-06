@@ -549,7 +549,16 @@ fn table_rows<'a>(
         Lit::No,
         Message::ToggleTable(first.path.clone()),
     );
-    rows = rows.push(mouse_area(row).on_right_press(menu));
+    // The same card as the file's row in the Project tree.
+    let row = mouse_area(row)
+        .on_enter(Message::Preview(PreviewEvent::Hover(first.path.clone())))
+        .on_right_press(menu);
+    rows = rows.push(super::preview::hover(
+        app,
+        row,
+        || super::preview::file_card(app, &first.path, &first.file),
+        Position::Right,
+    ));
     if open {
         for c in group {
             rows = rows.push(column_row(t, 2, c.kind, &c.name, &c.dtype));
