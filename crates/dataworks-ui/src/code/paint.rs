@@ -314,7 +314,13 @@ impl Row<'_, '_> {
             },
             Point::new(x, self.y),
             color,
-            grid.bounds,
+            // The text's own extent: renderers clip to the layer only
+            // where this leaves it, so the editor's bounds would let a
+            // row below the editor draw outside it.
+            Rectangle::new(
+                Point::new(x, self.y),
+                Size::new(grid.bounds.width, grid.line),
+            ),
         );
     }
 
