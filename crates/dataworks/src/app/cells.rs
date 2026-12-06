@@ -113,12 +113,18 @@ mod tests {
         let t = a.table(id).unwrap();
         let last = t.dataset.columns().len() - 1;
         assert_eq!(t.cell, Some((0, last)));
+        // Ctrl+End, ⌘End on macOS: the last row.
+        let primary = if a.platform().default_button_last() {
+            Modifiers::LOGO
+        } else {
+            Modifiers::CTRL
+        };
         let _task = a.update(press(
             iced::keyboard::Key::Named(Named::End),
             iced::keyboard::key::Physical::Unidentified(
                 iced::keyboard::key::NativeCode::Unidentified,
             ),
-            Modifiers::CTRL,
+            primary,
         ));
         let rows = a.table(id).unwrap().dataset.row_count();
         assert_eq!(a.table(id).unwrap().cell, Some((rows - 1, last)));
