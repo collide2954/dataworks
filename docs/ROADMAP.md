@@ -58,7 +58,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Point-and-click cleaning: column actions (rename, convert, fill empty values, trim, replace, split, remove empty rows, remove a column, remove duplicate rows) recorded as steps you can turn off and delete, saved per file in `.dataworks/`; the steps compile to one readable DuckDB query (a CTE per step) that opens as a SQL console
 - [ ] Cleaning, next: reorder steps, a column's actions from its header's context menu, save the query as a pixi task
 - [x] Our own incremental lexers for Python and SQL replace tree-sitter for highlighting and folding, within the same editor budgets
-- [x] Our own SQL formatter and linter in Rust: Reformat Code (Ctrl+Alt+L) and checks for `= NULL`, `NOT IN` over a subquery, joins without a condition, `SELECT *` over a join and unused CTEs, with findings in Problems
+- [x] Our own SQL formatter and linter in Rust: Reformat Code (Ctrl+Alt+L) and checks for `= NULL`, `NOT IN` over a subquery, joins without a condition, `SELECT *` over a join and unused CTEs, with findings in Problems, grouped under their file with each line
 - [x] SQL checks in the editor: wavy underlines, and the inspection widget in the corner (a check, or the count with arrows; F2 / Shift+F2)
 - [x] JetBrains New UI details: file-type icons, the project root row, the status bar's order, indent guides
 - [ ] SQL checks, next: quick fixes, Reformat Code for Python (ruff in the project's environment)

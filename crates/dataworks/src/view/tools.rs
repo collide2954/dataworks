@@ -1220,30 +1220,44 @@ fn problems(app: &App) -> El<'_> {
     if app.problem_count() == 0 {
         return empty_state(t, "No problems");
     }
-    // What the linter found, a click away from its code.
-    let code = app.lints.problems.iter().map(|p| {
-        let file = app
-            .tabs
+    // What the linter found, under the file it is in, as in JetBrains
+    // IDEs: the file, its folder and how many, then each finding with its
+    // line, a click away from its code.
+    let mut code: Vec<El<'_>> = Vec::new();
+    for tab in &app.tabs {
+        let found: Vec<_> = app
+            .lints
+            .problems
             .iter()
-            .find(|tab| tab.id == p.tab)
-            .map_or("", |tab| tab.title.as_str());
-        let place = format!("{file} {}:{}", p.line, p.column);
-        button(
-            row![
-                level_icon(t, Level::Warning),
-                fitted(p.message.clone(), TextSize::Body, t.text),
-                label(place, TextSize::Small, t.text_dim),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .height(26),
-        )
-        .padding([0.0, LIST_PAD])
-        .width(Length::Fill)
-        .style(style::ghost(t, false))
-        .on_press(Message::ShowProblem(p.tab, p.range.clone()))
-        .into()
-    });
+            .filter(|p| p.tab == tab.id)
+            .collect();
+        if found.is_empty() {
+            continue;
+        }
+        code.push(problem_file(app, tab, found.len()));
+        for p in found {
+            code.push(
+                button(
+                    row![
+                        level_icon(t, Level::Warning),
+                        finding(t, &p.message, p.line),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center)
+                    .height(26),
+                )
+                .padding(Padding {
+                    left: LIST_PAD + CHEVRON + 6.0,
+                    right: LIST_PAD,
+                    ..Padding::ZERO
+                })
+                .width(Length::Fill)
+                .style(style::ghost(t, false))
+                .on_press(Message::ShowProblem(p.tab, p.range.clone()))
+                .into(),
+            );
+        }
+    }
     let logged = app.log.iter().filter(|l| l.level != Level::Info).map(|l| {
         row![
             level_icon(t, l.level),
@@ -1256,9 +1270,72 @@ fn problems(app: &App) -> El<'_> {
         .into()
     });
     dataworks_ui::smooth::wheel(
-        scrollable(column(code.chain(logged)).padding([0.0, INSET - LIST_PAD]))
+        scrollable(column(code.into_iter().chain(logged)).padding([0.0, INSET - LIST_PAD]))
             .height(Length::Fill),
     )
+}
+
+/// The row of a file with problems: its icon, name, folder and how many.
+fn problem_file<'a>(app: &'a App, tab: &'a crate::app::Tab, found: usize) -> El<'a> {
+    let t = app.tokens;
+    let console = matches!(tab.content, TabContent::Console(_));
+    // A console's file is DataWorks' own; its folder says nothing.
+    let folder = (!console)
+        .then(|| tab.path.parent())
+        .flatten()
+        .zip(app.explorer.root.as_deref())
+        .and_then(|(dir, root)| dir.strip_prefix(root).ok())
+        .map_or_else(String::new, |dir| dir.display().to_string());
+    row![
+        Icon::ChevronDown
+            .view(12.0)
+            .color(t.text_faint)
+            .width(CHEVRON),
+        super::file_glyph(t, &tab.path, console, 14.0),
+        label(tab.title.as_str(), TextSize::Body, t.text),
+        label(folder, TextSize::Body, t.text_faint),
+        label(
+            count(found, "problem", "problems"),
+            TextSize::Body,
+            t.text_faint
+        ),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .height(26)
+    .padding([0.0, LIST_PAD])
+    .into()
+}
+
+/// A finding's message, cut to fit, and its line just after it.
+fn finding<'a>(t: Tokens, message: &str, line: usize) -> El<'a> {
+    let message = message.to_owned();
+    let at = format!(":{line}");
+    let size = TextSize::Body;
+    container(iced::widget::responsive(move |area| {
+        // As in `fitted`: about 0.58 em a character, on the short side.
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a small, non-negative character count"
+        )]
+        let max = ((area.width / (size.px() * 0.58)).floor().max(0.0) as usize)
+            .saturating_sub(at.len() + 1);
+        row![
+            label(
+                dataworks_ui::grid::ellipsize(&message, max).into_owned(),
+                size,
+                t.text
+            )
+            .wrapping(text::Wrapping::None),
+            label(at.clone(), size, t.text_faint).wrapping(text::Wrapping::None),
+        ]
+        .spacing(6)
+        .into()
+    }))
+    .height(size.px() * super::LINE)
+    .into()
 }
 
 // ---------------------------------------------------------------- notifications

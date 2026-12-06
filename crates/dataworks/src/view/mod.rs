@@ -1506,10 +1506,14 @@ mod tests {
                 id,
                 dataworks_editor::Action::Insert("SELECT * FROM t WHERE x = NULL".into()),
             )));
+            std::fs::create_dir(d.path().join("sub")).unwrap();
+            let q = d.path().join("sub/q.sql");
+            std::fs::write(&q, "SELECT 1 WHERE 1 = NULL;\nSELECT 2 WHERE 2 <> NULL;\n").unwrap();
+            open_now(&mut a, q);
             let _task = a.update(Message::Command(Command::FindAction));
             let _task = a.update(Message::SearchClose);
             let _task = a.update(Message::Command(Command::Tool(Tool::Problems)));
-            assert_eq!(a.lints.problems.len(), 1);
+            assert_eq!(a.lints.problems.len(), 3);
             render_as(&a, "problems-lint");
             a.sql.failed = true;
             render_as(&a, "console-failed");
