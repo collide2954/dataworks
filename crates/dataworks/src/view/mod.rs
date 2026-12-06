@@ -5,6 +5,7 @@
 //! on the window canvas, tool-window stripes along both edges, and rounded
 //! islands for the tool windows and the editor.
 
+mod background;
 mod clean;
 mod editor;
 mod help;
@@ -308,6 +309,9 @@ fn status_bar(app: &App) -> El<'_> {
     // JetBrains order: caret, line ending, encoding, indent, then the
     // interpreter, or the SQL dialect for SQL.
     let mut right = row![].spacing(16).align_y(Alignment::Center);
+    if let Some(work) = background::background(app) {
+        right = right.push(work);
+    }
     let mut last = interpreter(app);
     match app.active_tab().map(|tab| &tab.content) {
         Some(TabContent::Table(table)) => {
@@ -1288,6 +1292,8 @@ mod tests {
         });
         // The temporary folder differs on every run.
         "~/demo".clone_into(&mut a.explorer.location);
+        // Still frames only: the status bar's bar sweeps by the clock.
+        a.motion = false;
         let started = start(&state_dir(Some(&root)), &[root.join("trips.csv")]);
         let _task = a.update(Message::Sql(SqlEvent::Started(started)));
         let _task = a.update(Message::Command(Command::Tool(Tool::Console)));
@@ -1339,6 +1345,8 @@ mod tests {
         });
         // The temporary folder differs on every run.
         "~/demo".clone_into(&mut a.explorer.location);
+        // Still frames only: the status bar's bar sweeps by the clock.
+        a.motion = false;
         // The console shows wall-clock timings; hide it.
         let _task = a.update(Message::Command(Command::Tool(Tool::Console)));
         let _task = a.update(Message::Command(Command::SearchEverywhere));
@@ -1351,6 +1359,10 @@ mod tests {
         };
         let mut ui = Simulator::with_size(settings, iced::Size::new(1100.0, 640.0), view(&a));
         let snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+        if let Some(dir) = std::env::var_os("DW_SNAPSHOT_DIR") {
+            snap.matches_image(std::path::PathBuf::from(dir).join("popup"))
+                .unwrap();
+        }
         if cfg!(target_os = "linux") {
             let golden =
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/popup");

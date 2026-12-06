@@ -131,6 +131,9 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Switcher (Ctrl+Tab): tool windows and open tabs, the most recent first, switching when Ctrl goes up
 - [x] Desktop cursors: the arrow over buttons, tabs and tree rows, the hand only over links
 - [x] A click on a folder selects it; a double click or its chevron opens it
+- [x] Wheel notches glide in every list and dialog, as the editor does; touchpads and Ctrl+wheel go straight through
+- [x] Background work in the status bar: what runs, with a bar that fills or sweeps; Run turns into Rerun and Stop while a file runs
+- [x] Dialogs stay clean while they scroll in the software renderer (patched iced_tiny_skia, see vendor/README.md)
 
 ## M4: Language agents
 

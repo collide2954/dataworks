@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Application state and update logic (the Elm architecture).
 
+mod background;
 mod balloon;
 mod chart;
 mod clean;
@@ -760,17 +761,6 @@ impl App {
     }
 
     /// Every table, in editor tabs and results.
-    fn tables(&self) -> impl Iterator<Item = &Table> {
-        self.tabs
-            .iter()
-            .chain(&self.results)
-            .filter_map(|t| match &t.content {
-                TabContent::Table(t) => Some(&**t),
-                _ => None,
-            })
-    }
-
-    /// Every table, in editor tabs and results.
     fn tables_mut(&mut self) -> impl Iterator<Item = &mut Table> {
         self.tabs
             .iter_mut()
@@ -848,6 +838,7 @@ impl App {
         self.announce(notified);
         self.track_place();
         self.note_active();
+        self.track_busy();
         self.relint();
         self.keep_edited_previews();
         for tab in &mut self.tabs {
@@ -1726,6 +1717,7 @@ impl App {
         self.motion
             && (self.motions.is_animating(self.now)
                 || self.balloon_moving()
+                || self.background().iter().any(|job| job.progress.is_none())
                 || self
                     .tabs
                     .iter()
@@ -1795,26 +1787,7 @@ impl App {
     fn maybe_capture(&self) -> Task<Message> {
         let busy = self.pending_select.is_some()
             || self.pending_filter.is_some()
-            || self.tables().any(|t| t.filter.running)
-            || self.indexing
-            || self.nav.is_reading()
-            || self
-                .run
-                .as_ref()
-                .is_some_and(|r| r.status == RunStatus::Running)
-            || self
-                .python
-                .as_ref()
-                .is_some_and(|s| s.status == SessionStatus::Starting || s.is_busy())
-            || self.sql.is_waiting()
-            || self
-                .results
-                .iter()
-                .any(|t| matches!(t.content, TabContent::Loading))
-            || self
-                .tabs
-                .iter()
-                .any(|t| matches!(t.content, TabContent::Loading))
+            || !self.background().is_empty()
             || matches!(self.active_tab().map(|t| &t.content), Some(TabContent::Table(t)) if t.selected.is_some() && t.profile.is_none());
         if self.screenshot.is_none() || busy {
             return Task::none();

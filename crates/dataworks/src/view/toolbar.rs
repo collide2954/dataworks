@@ -9,7 +9,7 @@ use iced::widget::{Space, button, container, row, text, tooltip::Position};
 use iced::{Alignment, Border, Color, Length, Theme};
 
 use super::{El, TextSize, icon_button, interpreter, label, tip};
-use crate::app::{App, Language, Message, RunEvent, TabContent};
+use crate::app::{App, Language, Message, RunEvent, RunStatus, TabContent};
 use crate::keymap::Command;
 use crate::tools::Tool;
 
@@ -188,29 +188,7 @@ fn run_widget(app: &App) -> El<'_> {
         ],
         Some(Message::Command(Command::Tool(Tool::Packages))),
     );
-    let runnable = app.active_tab().is_some_and(
-        |tab| matches!(&tab.content, TabContent::Document(d) if d.language != Language::Plain),
-    );
-    let run = tip(
-        t,
-        hover::ghost(
-            button(
-                container(Icon::Play.view(15.0).color(if runnable {
-                    t.success
-                } else {
-                    t.text_faint
-                }))
-                .center(22),
-            )
-            .padding(4),
-            t,
-            false,
-            runnable.then_some(Message::Run(RunEvent::Start)),
-        ),
-        "Run Current File",
-        app.keymap.shortcut(Command::Run),
-        Position::Bottom,
-    );
+    let (run, stop) = run_buttons(app);
     // Debug lights up once language agents land (milestone 3).
     let debug = tip(
         t,
@@ -233,10 +211,87 @@ fn run_widget(app: &App) -> El<'_> {
         None,
         Position::Bottom,
     );
-    row![env, run, debug, more]
+    row![env, run]
+        .push(stop)
+        .push(debug)
+        .push(more)
         .spacing(2)
         .align_y(Alignment::Center)
         .width(Length::Shrink)
+        .into()
+}
+
+/// Run, or Rerun and Stop while something runs, as in JetBrains IDEs.
+fn run_buttons(app: &App) -> (El<'_>, Option<El<'_>>) {
+    let t = app.tokens;
+    let runnable = app.active_tab().is_some_and(
+        |tab| matches!(&tab.content, TabContent::Document(d) if d.language != Language::Plain),
+    );
+    let running = app
+        .run
+        .as_ref()
+        .is_some_and(|r| r.status == RunStatus::Running);
+    let (icon, title, press) = if running {
+        (
+            Icon::RotateCcw,
+            "Rerun",
+            Some(Message::Run(RunEvent::Rerun)),
+        )
+    } else {
+        (
+            Icon::Play,
+            "Run Current File",
+            runnable.then_some(Message::Run(RunEvent::Start)),
+        )
+    };
+    let run = tip(
+        t,
+        hover::ghost(
+            button(
+                container(icon.view(15.0).color(if press.is_some() {
+                    t.success
+                } else {
+                    t.text_faint
+                }))
+                .center(22),
+            )
+            .padding(4),
+            t,
+            false,
+            press,
+        ),
+        title,
+        app.keymap.shortcut(Command::Run),
+        Position::Bottom,
+    );
+    let stop: Option<El<'_>> = running.then(|| {
+        tip(
+            t,
+            hover::ghost(
+                button(container(stop_square(t.danger)).center(22)).padding(4),
+                t,
+                false,
+                Some(Message::Run(RunEvent::Stop)),
+            ),
+            "Stop",
+            app.keymap.shortcut(Command::Stop),
+            Position::Bottom,
+        )
+    });
+    (run, stop)
+}
+
+/// The Stop glyph: a small filled square, as JetBrains IDEs draw it.
+fn stop_square<'a>(color: Color) -> El<'a> {
+    container(Space::new().width(11).height(11))
+        .style(move |_: &Theme| container::Style {
+            background: Some(color.into()),
+            border: Border {
+                radius: 2.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
         .into()
 }
 

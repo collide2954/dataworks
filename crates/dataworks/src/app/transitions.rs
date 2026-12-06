@@ -37,6 +37,9 @@ pub(crate) struct Motions {
     shown_tools: [Option<Tool>; 3],
     /// The notification balloon, if one is up.
     pub balloon: Option<super::balloon::Balloon>,
+    /// When the background work now going on began: the status bar's bar
+    /// sweeps from then.
+    pub busy_since: Option<Instant>,
 }
 
 const SIDES: [Side; 3] = [Side::Left, Side::Bottom, Side::Right];
@@ -62,6 +65,7 @@ impl Motions {
             ],
             shown_tools: [tools.left, tools.bottom, tools.right],
             balloon: None,
+            busy_since: None,
         }
     }
 
