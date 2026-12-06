@@ -42,7 +42,7 @@ fn main() -> ExitCode {
     let args = match Args::parse(std::env::args().skip(1)) {
         Ok(mut a) => {
             a.config = a.config.or_else(dataworks_platform::user_config_dir);
-            a
+            a.absolute()
         }
         Err(e) => {
             tracing::error!("{e}");

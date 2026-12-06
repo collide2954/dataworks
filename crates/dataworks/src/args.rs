@@ -174,6 +174,16 @@ impl Args {
         Ok(out)
     }
 
+    /// The same arguments with the project folder and files as absolute
+    /// paths, so that every path the app keeps has one form: saved state
+    /// is stored relative to the project and found by stripping its folder.
+    pub(crate) fn absolute(mut self) -> Self {
+        let full = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
+        self.workspace = self.workspace.map(full);
+        self.open = self.open.into_iter().map(full).collect();
+        self
+    }
+
     /// The project folder: `--workspace`, else the first FILE that is a
     /// folder, else the first FILE's folder. `None` shows the Welcome
     /// screen.
@@ -320,6 +330,18 @@ mod tests {
         assert!(
             parse(&["--frobnicate"]).unwrap_err().contains("unknown"),
             "unknown flag"
+        );
+    }
+
+    #[test]
+    fn paths_become_absolute() {
+        let a = parse(&["-w", "proj", "proj/a.csv"]).unwrap().absolute();
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(a.workspace, Some(here.join("proj")), "the project");
+        assert_eq!(a.open, [here.join("proj/a.csv")], "and the files");
+        assert!(
+            a.open[0].strip_prefix(a.workspace.unwrap()).is_ok(),
+            "inside it"
         );
     }
 
