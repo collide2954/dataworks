@@ -108,8 +108,8 @@ fn branch_widget(app: &App) -> El<'_> {
                 TextSize::Body,
                 t.text
             ),
-            Icon::ChevronDown.view(10.0).color(t.text_faint),
         ],
+        // No branch popup yet, so no chevron promising one.
         None,
     );
     let tip_title = if app.branch.is_some() {
