@@ -18,7 +18,7 @@ use dataworks_ui::menu::{self, Entry, Item};
 use iced::{Point, Task};
 
 use super::{App, FilterEvent, Level, Message, SqlEvent, TabContent, TabId};
-use crate::keymap::Command;
+use crate::keymap::{Command, TreeKey};
 
 /// The id of the name field of the prompt.
 pub(crate) const PROMPT_INPUT: &str = "prompt-input";
@@ -212,6 +212,7 @@ impl App {
     fn tree_entries(&self, path: &Path) -> Vec<Entry<Message>> {
         let is_dir = path.is_dir();
         let is_root = self.explorer.root.as_deref() == Some(path);
+        let os = self.platform();
         let folder = if is_dir {
             path.to_path_buf()
         } else {
@@ -234,11 +235,13 @@ impl App {
         e.extend([
             Self::menu_item("Copy Path", MenuEvent::CopyPath(path.into()))
                 .icon(Icon::Copy)
+                .shortcut(Some(TreeKey::CopyPath.label(os)))
                 .into(),
             Self::menu_item(
                 "Copy Relative Path",
                 MenuEvent::CopyRelativePath(path.into()),
             )
+            .shortcut(Some(TreeKey::CopyRelativePath.label(os)))
             .enabled(!is_root)
             .into(),
             Entry::Separator,
@@ -250,9 +253,11 @@ impl App {
             .into(),
             Entry::Separator,
             Item::new("Rename…", ask(Prompt::Rename(path.into())))
+                .shortcut(Some(TreeKey::Rename.label(os)))
                 .enabled(!is_root)
                 .into(),
             Item::new("Delete…", ask(Prompt::Delete(path.into())))
+                .shortcut(Some(TreeKey::Delete.label(os)))
                 .icon(Icon::Trash)
                 .danger()
                 .enabled(!is_root)

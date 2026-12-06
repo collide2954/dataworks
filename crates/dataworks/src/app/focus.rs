@@ -18,8 +18,9 @@ use iced::keyboard::Key;
 use iced::widget::Id;
 use iced::widget::scrollable::AbsoluteOffset;
 
-use super::{App, KeyPress, Message, TabContent, TabId, console_editor_id, document};
-use crate::keymap::{Chord, KeyCode};
+use super::menu::Prompt;
+use super::{App, KeyPress, MenuEvent, Message, TabContent, TabId, console_editor_id, document};
+use crate::keymap::{Chord, KeyCode, TreeKey};
 use crate::tools::Tool;
 
 /// The Project tree's list.
@@ -218,11 +219,18 @@ impl App {
 
     /// The Project tree's keys.
     fn tree_key(&mut self, press: &KeyPress, chord: Option<Chord>) -> Option<Task<Message>> {
+        let searching = !self.keys.tree.search.is_empty();
+        let file_key = chord.and_then(|c| TreeKey::of(c, self.platform()));
+        // Backspace edits a speed search before it deletes on macOS.
+        if let Some(k) =
+            file_key.filter(|_| !searching || chord.is_some_and(|c| c.key != KeyCode::Backspace))
+        {
+            return Some(self.tree_file_key(k));
+        }
         let plain = chord.is_none_or(|c| !c.ctrl && !c.alt && !c.logo);
         if !plain {
             return None;
         }
-        let searching = !self.keys.tree.search.is_empty();
         let key = chord.map(|c| c.key);
         match key {
             Some(KeyCode::Up) => self.tree_step(-1, 1),
@@ -252,6 +260,23 @@ impl App {
             }
         }
         Some(self.reveal())
+    }
+
+    /// Does what a tree key asks to the selected file or folder; the
+    /// project's own folder cannot be renamed or deleted.
+    fn tree_file_key(&mut self, key: TreeKey) -> Task<Message> {
+        let Some(path) = self.keys.tree.selected.clone() else {
+            return Task::none();
+        };
+        let is_root = self.explorer.root.as_deref() == Some(path.as_path());
+        let event = match key {
+            TreeKey::CopyPath => MenuEvent::CopyPath(path),
+            _ if is_root => return Task::none(),
+            TreeKey::CopyRelativePath => MenuEvent::CopyRelativePath(path),
+            TreeKey::Rename => MenuEvent::Ask(Prompt::Rename(path)),
+            TreeKey::Delete => MenuEvent::Ask(Prompt::Delete(path)),
+        };
+        self.update(Message::Menu(event))
     }
 
     /// The selected row's index among `rows`.
@@ -555,6 +580,26 @@ mod tests {
         assert!(a.tree_focused(), "the focus stays");
         assert_eq!(speed_match("Taxi.CSV", "csv"), Some(5..8));
         assert_eq!(speed_match("taxi", ""), None);
+    }
+
+    #[test]
+    fn file_keys_act_on_the_selected_row() {
+        let (d, mut a) = project();
+        alt_1(&mut a);
+        press(&mut a, Named::End);
+        let readme = d.path().join("README.md");
+        let asked = |a: &App| a.menus.prompt.as_ref().map(|p| p.prompt.clone());
+        press(&mut a, Named::Delete);
+        assert_eq!(asked(&a), Some(Prompt::Delete(readme.clone())));
+        let _task = a.update(Message::Prompt(crate::app::PromptEvent::Cancel));
+        let _task = a.update(crate::app::tests::shifted(Named::F6));
+        assert_eq!(asked(&a), Some(Prompt::Rename(readme)));
+        let _task = a.update(Message::Prompt(crate::app::PromptEvent::Cancel));
+        // The project's own folder stays put.
+        press(&mut a, Named::Home);
+        press(&mut a, Named::Delete);
+        assert_eq!(asked(&a), None);
+        assert!(a.tree_focused(), "the keys stay in the tree");
     }
 
     #[test]

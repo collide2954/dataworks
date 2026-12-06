@@ -127,7 +127,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Ctrl+wheel zoom (and Alt+Shift+. or ,) with a font size hint; a tooltip with name and shortcut on every toolbar and stripe button
 - [x] Brackets and quotes typed in pairs, typed over, wrapped around a selection and deleted together; Enter between brackets; Extend and Shrink Selection (Ctrl+W, Ctrl+Shift+W); the matching bracket lit
 - [x] Keyboard focus in tool windows: Alt+number focuses a window before it hides it, Esc goes back to the editor, Shift+Esc hides the window
-- [x] The Project tree from the keyboard: arrows, Left and Right to collapse and expand, Enter to open, and speed search by typing
+- [x] The Project tree from the keyboard: arrows, Left and Right to collapse and expand, Enter to open, and speed search by typing; Delete, Shift+F6 (Rename) and Ctrl+Shift+C (Copy Path) act on the selected row, and its menu shows those keys
 - [x] Switcher (Ctrl+Tab): tool windows and open tabs, the most recent first, switching when Ctrl goes up
 - [x] Desktop cursors: the arrow over buttons, tabs and tree rows, the hand only over links
 - [x] A click on a folder selects it; a double click or its chevron opens it

@@ -225,6 +225,53 @@ pub(crate) enum KeyCode {
     PageUp,
     PageDown,
     Backspace,
+    Delete,
+}
+
+/// What the Project tree's own keys do to the selected file or folder, as
+/// in JetBrains IDEs. Its right-click menu shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TreeKey {
+    CopyPath,
+    CopyRelativePath,
+    Rename,
+    Delete,
+}
+
+impl TreeKey {
+    const ALL: [Self; 4] = [
+        Self::CopyPath,
+        Self::CopyRelativePath,
+        Self::Rename,
+        Self::Delete,
+    ];
+
+    /// Its chord on `platform`.
+    pub(crate) const fn chord(self, platform: Platform) -> Chord {
+        let mac = matches!(platform, Platform::MacOs);
+        let copy = if mac {
+            Chord::new(KeyCode::Char('c')).shift().logo()
+        } else {
+            Chord::new(KeyCode::Char('c')).ctrl().shift()
+        };
+        match self {
+            Self::CopyPath => copy,
+            Self::CopyRelativePath => copy.alt(),
+            Self::Rename => Chord::new(KeyCode::F(6)).shift(),
+            Self::Delete if mac => Chord::new(KeyCode::Backspace),
+            Self::Delete => Chord::new(KeyCode::Delete),
+        }
+    }
+
+    /// The tree key `chord` is on `platform`.
+    pub(crate) fn of(chord: Chord, platform: Platform) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.chord(platform) == chord)
+    }
+
+    /// Its chord as the menu shows it.
+    pub(crate) fn label(self, platform: Platform) -> String {
+        self.chord(platform).label(platform)
+    }
 }
 
 /// A key plus modifiers.
@@ -312,7 +359,10 @@ impl Chord {
             KeyCode::End => "End".to_owned(),
             KeyCode::PageUp => "Page Up".to_owned(),
             KeyCode::PageDown => "Page Down".to_owned(),
+            KeyCode::Backspace if platform == Platform::MacOs => "⌫".to_owned(),
             KeyCode::Backspace => "Backspace".to_owned(),
+            KeyCode::Delete if platform == Platform::MacOs => "⌦".to_owned(),
+            KeyCode::Delete => "Delete".to_owned(),
         };
         if platform == Platform::MacOs {
             let mut out = String::new();
@@ -360,6 +410,7 @@ const fn named_key(named: Named) -> Option<KeyCode> {
         Named::PageUp => KeyCode::PageUp,
         Named::PageDown => KeyCode::PageDown,
         Named::Backspace => KeyCode::Backspace,
+        Named::Delete => KeyCode::Delete,
         Named::F1 => KeyCode::F(1),
         Named::F2 => KeyCode::F(2),
         Named::F3 => KeyCode::F(3),
@@ -664,6 +715,23 @@ mod tests {
         assert!(a.alt().is_global(), "alt");
         assert!(a.logo().is_global(), "logo");
         assert!(Chord::new(KeyCode::F(12)).is_global(), "function key");
+    }
+
+    #[test]
+    fn tree_keys_follow_platform() {
+        let pc = Platform::Linux;
+        let mac = Platform::MacOs;
+        assert_eq!(TreeKey::CopyPath.label(pc), "Ctrl+Shift+C");
+        assert_eq!(TreeKey::CopyRelativePath.label(pc), "Ctrl+Alt+Shift+C");
+        assert_eq!(TreeKey::CopyPath.label(mac), "⇧⌘C");
+        assert_eq!(TreeKey::Rename.label(mac), "⇧F6");
+        assert_eq!(TreeKey::Delete.label(pc), "Delete");
+        assert_eq!(TreeKey::Delete.label(mac), "⌫");
+        let del = Chord::new(KeyCode::Delete);
+        assert_eq!(TreeKey::of(del, pc), Some(TreeKey::Delete));
+        assert_eq!(TreeKey::of(del, mac), None);
+        assert_eq!(del.label(mac), "⌦");
+        assert_eq!(Chord::new(KeyCode::Backspace).label(pc), "Backspace");
     }
 
     #[test]
