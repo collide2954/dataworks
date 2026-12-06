@@ -20,8 +20,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use dataworks_protocol::{
-    Capability, ClientInfo, CompletionItem, CompletionKind, ExecStatus, Frame, FrameDecoder,
-    Message, PROTOCOL_VERSION, RequestId, StreamName, encode_message,
+    Capability, ClientInfo, CompletionItem, CompletionKind, Diagnostic, ExecStatus, Frame,
+    FrameDecoder, Message, PROTOCOL_VERSION, RequestId, Severity, StreamName, encode_message,
 };
 
 /// How long one reply may take: R starts in about a second, CI is slow.
@@ -55,6 +55,10 @@ struct Profile {
     partial: &'static str,
     /// Code ending in `fa`, the start of a column of `trips`.
     column: &'static str,
+    /// Two lines, the second with a stray `)`.
+    broken: &'static str,
+    /// Valid code that binds `never`.
+    binds_never: &'static str,
 }
 
 const PYTHON: Profile = Profile {
@@ -73,6 +77,8 @@ const PYTHON: Profile = Profile {
     interleaved: "import sys\nprint('one')\nsys.stderr.write('two\\n')\nprint('three')",
     partial: "print('a', end='')\nprint('b')",
     column: "trips['fa",
+    broken: "x = 1\ny = )\n",
+    binds_never: "never = 1",
 };
 
 const R: Profile = Profile {
@@ -91,6 +97,8 @@ const R: Profile = Profile {
     interleaved: "cat('one\\n')\nmessage('two')\ncat('three\\n')",
     partial: "cat('a')\ncat('b\\n')",
     column: "trips$fa",
+    broken: "x <- 1\ny <- )\n",
+    binds_never: "never <- 1",
 };
 
 /// A running agent.
@@ -754,5 +762,59 @@ fn completes_names_and_columns() {
         }
         let (_, items) = complete(a, "");
         assert!(items.len() <= 200, "{}: a bounded list", p.language);
+    });
+}
+
+/// Asks for the diagnostics of `code`.
+fn diagnose(a: &mut Agent, code: &str) -> Vec<Diagnostic> {
+    let id = a.id();
+    a.send(&Message::Diagnose {
+        id,
+        code: code.to_owned(),
+    });
+    let Message::Diagnostics { id: got, items } = a.recv() else {
+        panic!("a diagnostics reply");
+    };
+    assert_eq!(got, id, "the id is echoed");
+    items
+}
+
+#[test]
+fn diagnoses_syntax_errors_without_running_code() {
+    each(|p, a| {
+        assert!(
+            a.capabilities.contains(&Capability::Diagnostics),
+            "{}: declares diagnostics",
+            p.language
+        );
+        let items = diagnose(a, p.broken);
+        assert_eq!(items.len(), 1, "{}: one error: {items:?}", p.language);
+        let d = &items[0];
+        assert_eq!(d.severity, Severity::Error, "{}", p.language);
+        assert!(!d.message.is_empty(), "{}: says what is wrong", p.language);
+        let range = d.range.start as usize..d.range.end as usize;
+        assert_eq!(
+            p.broken.get(range),
+            Some(")"),
+            "{}: points at the stray parenthesis: {d:?}",
+            p.language
+        );
+        assert!(
+            diagnose(a, p.value).is_empty(),
+            "{}: valid code",
+            p.language
+        );
+        assert!(diagnose(a, "").is_empty(), "{}: no code", p.language);
+        assert!(diagnose(a, p.binds_never).is_empty(), "{}", p.language);
+        let id = a.id();
+        a.send(&Message::ListVariables { id });
+        let Message::Variables { items, .. } = a.recv() else {
+            panic!("a variables reply");
+        };
+        assert!(
+            items.iter().all(|v| v.name != "never"),
+            "{}: diagnosing runs nothing",
+            p.language
+        );
     });
 }

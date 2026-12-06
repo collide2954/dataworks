@@ -2,16 +2,20 @@
 //! SQL layout and checks in the editors: Reformat Code (Ctrl+Alt+L, ⌥⌘L on
 //! macOS) lays out the active SQL file or console, and what the linter
 //! finds in every open SQL editor shows in Problems, a click away from the
-//! code it is about.
+//! code it is about. Python and R files are checked by their language's
+//! console while it runs (DWP `diagnose`), with the language's own parser.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use dataworks_editor::Editor;
+use dataworks_protocol::{Diagnostic, Message as Dwp, RequestId};
 use dataworks_sql::lex;
 use iced::Task;
 
-use super::{App, Language, Message, TabContent, TabId, console_editor_id, document};
+use super::{
+    App, Lang, Language, Message, SessionStatus, TabContent, TabId, console_editor_id, document,
+};
 
 /// SQL above this size is not checked as it is typed.
 pub(super) const MAX_BYTES: usize = 1 << 20;
@@ -46,22 +50,54 @@ fn check(tab: TabId, editor: &Editor) -> Vec<CodeProblem> {
     }
     lex::lint(&text)
         .into_iter()
-        .map(|f| {
-            let before = &text[..f.range.start];
-            let start = before.chars().count();
-            let line_start = before.rfind('\n').map_or(0, |i| i + 1);
-            CodeProblem {
-                tab,
-                range: start..start + text[f.range.clone()].chars().count(),
-                line: before.matches('\n').count() + 1,
-                column: before[line_start..].chars().count() + 1,
-                message: f.message,
-            }
-        })
+        .map(|f| problem(tab, &text, f.range, f.message))
         .collect()
 }
 
+/// A finding at bytes `range` of `text`, for tab `tab`.
+fn problem(tab: TabId, text: &str, range: Range<usize>, message: String) -> CodeProblem {
+    let before = &text[..range.start];
+    let start = before.chars().count();
+    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+    CodeProblem {
+        tab,
+        range: start..start + text[range].chars().count(),
+        line: before.matches('\n').count() + 1,
+        column: before[line_start..].chars().count() + 1,
+        message,
+    }
+}
+
+/// The finding an agent reported, if its range lies on characters of `text`.
+fn reported(tab: TabId, text: &str, d: Diagnostic) -> Option<CodeProblem> {
+    let start = usize::try_from(d.range.start).ok()?;
+    let end = usize::try_from(d.range.end)
+        .ok()?
+        .max(start)
+        .min(text.len());
+    let start = start.min(end);
+    (text.is_char_boundary(start) && text.is_char_boundary(end))
+        .then(|| problem(tab, text, start..end, d.message))
+}
+
 impl TabContent {
+    /// The code editor this tab shows, if it shows one.
+    pub(super) fn code_editor(&self) -> Option<&Editor> {
+        match self {
+            Self::Document(doc) => Some(&doc.editor),
+            Self::Console(console) => Some(&console.editor),
+            _ => None,
+        }
+    }
+
+    /// The Python or R file this tab shows, and its language.
+    fn console_file(&self) -> Option<(Lang, &Editor)> {
+        match self {
+            Self::Document(doc) => Lang::of(doc.language).map(|lang| (lang, &doc.editor)),
+            _ => None,
+        }
+    }
+
     /// The SQL editor this tab shows, if it shows one.
     pub(super) fn sql_editor(&self) -> Option<&Editor> {
         match self {
@@ -73,14 +109,27 @@ impl TabContent {
 }
 
 impl App {
+    /// Whether the console of `lang` is running and checks code.
+    fn checks(&self, lang: Lang) -> bool {
+        self.consoles
+            .get(lang)
+            .is_some_and(|s| s.status == SessionStatus::Ready && s.diagnostics)
+    }
+
     /// Checks the SQL editors whose text changed since they were last
-    /// checked, and forgets closed ones.
+    /// checked, asks the consoles to check Python and R files that changed,
+    /// and forgets closed ones (and files whose console has stopped).
     pub(super) fn relint(&mut self) {
         let now: HashMap<TabId, (u64, usize)> = self
             .tabs
             .iter()
             .filter_map(|t| {
-                let editor = t.content.sql_editor()?;
+                let editor = t.content.sql_editor().or_else(|| {
+                    t.content
+                        .console_file()
+                        .filter(|(lang, _)| self.checks(*lang))
+                        .map(|(_, e)| e)
+                })?;
                 Some((t.id, (editor.revision(), editor.line_count())))
             })
             .collect();
@@ -92,14 +141,33 @@ impl App {
             now.get(&p.tab)
                 .is_some_and(|n| checked.get(&p.tab) == Some(n))
         });
+        let mut ask = Vec::new();
         for tab in &self.tabs {
-            if checked.get(&tab.id) != now.get(&tab.id)
-                && let Some(editor) = tab.content.sql_editor()
-            {
+            if checked.get(&tab.id) == now.get(&tab.id) || !now.contains_key(&tab.id) {
+                continue;
+            }
+            if let Some(editor) = tab.content.sql_editor() {
                 self.lints.problems.extend(check(tab.id, editor));
+            } else if let Some((lang, editor)) = tab.content.console_file() {
+                let code = editor.text();
+                if code.len() <= MAX_BYTES {
+                    ask.push((lang, tab.id, editor.revision(), code));
+                }
             }
         }
-        // In tab order, then top to bottom.
+        for (lang, tab, revision, code) in ask {
+            if let Some(s) = self.consoles.slot(lang).as_mut() {
+                let id = s.id();
+                s.checking.insert(id, (tab, revision));
+                s.send(Dwp::Diagnose { id, code });
+            }
+        }
+        self.sort_problems();
+        self.lints.checked = now;
+    }
+
+    /// Problems in tab order, then top to bottom.
+    fn sort_problems(&mut self) {
         let order: HashMap<TabId, usize> = self
             .tabs
             .iter()
@@ -109,7 +177,42 @@ impl App {
         self.lints
             .problems
             .sort_by_key(|p| (order.get(&p.tab).copied(), p.range.start));
-        self.lints.checked = now;
+    }
+
+    /// Shows what the console of `lang` found in the file it was asked to
+    /// check, unless the file changed since.
+    pub(super) fn diagnostics_received(
+        &mut self,
+        lang: Lang,
+        id: RequestId,
+        items: Vec<Diagnostic>,
+    ) {
+        let Some((tab, revision)) = self
+            .consoles
+            .slot(lang)
+            .as_mut()
+            .and_then(|s| s.checking.remove(&id))
+        else {
+            return;
+        };
+        let Some(editor) = self
+            .tabs
+            .iter()
+            .find(|t| t.id == tab)
+            .and_then(|t| t.content.console_file())
+            .map(|(_, e)| e)
+            .filter(|e| e.revision() == revision)
+        else {
+            return;
+        };
+        let text = editor.text();
+        let found: Vec<CodeProblem> = items
+            .into_iter()
+            .filter_map(|d| reported(tab, &text, d))
+            .collect();
+        self.lints.problems.retain(|p| p.tab != tab);
+        self.lints.problems.extend(found);
+        self.sort_problems();
     }
 
     /// Lays out the active SQL file or console (Reformat Code).
@@ -159,7 +262,7 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return Task::none();
         };
-        let Some(editor) = tab.content.sql_editor() else {
+        let Some(editor) = tab.content.code_editor() else {
             return Task::none();
         };
         let at = editor.selections().primary().range().start;
@@ -240,6 +343,60 @@ mod tests {
         open_now(&mut a, py);
         let _task = a.update(Message::Command(Command::ReformatCode));
         assert_eq!(console_text(&a), "x  =  1\n", "not SQL: left alone");
+    }
+
+    #[test]
+    fn consoles_check_their_files() {
+        use crate::app::console::tests::{Agent, project_with_python};
+        use dataworks_editor::Action;
+        let Some((d, mut a)) = project_with_python() else {
+            return;
+        };
+        let file = d.path().join("a.py");
+        fs::write(&file, "x = 1\ny = )\n").unwrap();
+        let id = open_now(&mut a, file.clone());
+        assert_eq!(a.problems_in(id).count(), 0, "no console, no check");
+        let _task = a.run_code(Lang::Python, "z = 2".into(), Some(&file), 0, "a.py".into());
+        let mut agent = Agent::spawn(&a);
+        let found = |a: &App| a.problems_in(id).count() > 0;
+        agent.until(&mut a, found);
+        let p: Vec<_> = a.problems_in(id).cloned().collect();
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!((p[0].line, p[0].column), (2, 5), "at the parenthesis");
+        assert_eq!(p[0].range.len(), 1, "one character");
+        assert!(p[0].message.contains(')'), "{}", p[0].message);
+        assert!(
+            a.consoles.python.as_ref().unwrap().checking.is_empty(),
+            "answered"
+        );
+
+        // F2 goes to it.
+        let _task = a.update(Message::Command(Command::NextProblem));
+        let TabContent::Document(doc) = &a.active_tab().unwrap().content else {
+            unreachable!("a document");
+        };
+        assert_eq!(
+            doc.editor.selections().primary().range(),
+            p[0].range,
+            "selected"
+        );
+
+        // Fixed: checked again, and the finding goes.
+        let _task = a.update(Message::Edit(id, Action::Delete));
+        let _task = a.update(Message::Edit(id, Action::Insert("2".into())));
+        agent.until(&mut a, |a| {
+            a.consoles
+                .python
+                .as_ref()
+                .is_some_and(|s| s.checking.is_empty())
+        });
+        assert_eq!(a.problems_in(id).count(), 0, "fixed");
+
+        // The console gone, its files are not checked.
+        let _task = a.update(Message::Edit(id, Action::Insert(")".into())));
+        a.consoles.python = None;
+        let _task = a.update(Message::Command(Command::FindAction));
+        assert_eq!(a.problems_in(id).count(), 0, "nothing stale");
     }
 
     #[test]

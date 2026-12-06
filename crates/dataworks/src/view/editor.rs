@@ -964,9 +964,13 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
         );
     }
     if let Some(lang) = crate::app::Lang::of(doc.language) {
-        editor = editor.cells(doc.cells.clone(), move |line| {
-            Message::Console(lang, ConsoleEvent::RunCell(id, line))
-        });
+        // What the console's parser found, underlined.
+        let problems = app.problems_in(id).map(|p| p.range.clone()).collect();
+        editor = editor
+            .cells(doc.cells.clone(), move |line| {
+                Message::Console(lang, ConsoleEvent::RunCell(id, line))
+            })
+            .problems(problems);
     }
     if sql {
         column![

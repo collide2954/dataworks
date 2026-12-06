@@ -97,9 +97,20 @@ R's own completer (the one the R console uses), so `trips$` lists columns and
 `mean(` its arguments. Neither runs code to complete it, beyond attribute
 lookups (Python) and the evaluation of a name before `$` (R).
 
+## Diagnostics
+
+`diagnose` carries a whole file; `diagnostics` lists what is wrong with it,
+each with the byte range it is about. Both agents parse the file with the
+language's own parser and run none of it: Python's `compile` with
+`PyCF_ONLY_AST`, R's `parse`. A syntax error at the end of a line is put on
+the character before the line break, so it can be underlined. The IDE asks
+whenever a Python or R file's text changes while its console runs, keeps
+only the reply for the text as it is, and shows the findings in the editor
+and in Problems.
+
 The Rust definitions in `crates/dataworks-protocol` are normative. Every
 agent is driven through the same conversation by the conformance suite in
 `crates/dataworks/tests/agents.rs`: handshake, output, values, errors and
 their line numbers, variables, long and non-ASCII text, unknown messages,
-interrupts, plots, exports, completion and shutdown; every reply must decode as those
+interrupts, plots, exports, completion, diagnostics and shutdown; every reply must decode as those
 types. CI runs it against both agents.

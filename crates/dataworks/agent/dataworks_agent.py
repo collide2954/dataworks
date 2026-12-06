@@ -531,6 +531,70 @@ def complete(namespace, before):
     return len(typed), ranked(items, typed)
 
 
+# ------------------------------------------------------------- diagnostics
+
+
+def byte_offset(lines, line, column):
+    """The byte offset of 1-based `line` and 0-based character `column`
+    in the text split into `lines` (line breaks kept)."""
+    if line < 1:
+        return 0
+    if line > len(lines):
+        return sum(len(l.encode("utf-8")) for l in lines)
+    before = sum(len(l.encode("utf-8")) for l in lines[: line - 1])
+    text = lines[line - 1]
+    column = min(max(column, 0), len(text.rstrip("\r\n")))
+    return before + len(text[:column].encode("utf-8"))
+
+
+def visible(data, start, end):
+    """A range that covers at least one character: an error at the end of
+    a line (or of the text) covers the character before it."""
+    start = min(start, len(data))
+    if end > start and data[start:end] not in (b"\n", b"\r\n"):
+        return start, end
+    at_break = start == len(data) or data[start : start + 1] in (b"\n", b"\r")
+    if at_break and start > 0 and data[start - 1 : start] not in (b"\n", b"\r"):
+        start -= 1
+        while start > 0 and (data[start] & 0xC0) == 0x80:
+            start -= 1
+    end = start
+    while end < len(data):
+        end += 1
+        if end == len(data) or (data[end] & 0xC0) != 0x80:
+            break
+    return start, end
+
+
+def diagnose(code):
+    """The syntax error in `code`, as Python's parser reports it; the code
+    is parsed, not run."""
+    try:
+        compile(code, "<file>", "exec", ast.PyCF_ONLY_AST, dont_inherit=True)
+    except SyntaxError as e:
+        lines = code.splitlines(keepends=True)
+        line = e.lineno or 1
+        column = (e.offset or 1) - 1
+        start = byte_offset(lines, line, column)
+        end_line = getattr(e, "end_lineno", None) or line
+        end_column = (getattr(e, "end_offset", None) or 0) - 1
+        end = byte_offset(lines, end_line, end_column)
+        start, end = visible(code.encode("utf-8"), start, end)
+        return [
+            {
+                "range": {"start": start, "end": end},
+                "severity": "error",
+                "message": e.msg,
+                "code": None,
+            }
+        ]
+    except (ValueError, OverflowError) as e:  # null bytes, huge literals
+        return [
+            {"range": {"start": 0, "end": 0}, "severity": "error", "message": str(e), "code": None}
+        ]
+    return []
+
+
 class Agent:
     def __init__(self, channel):
         self.channel = channel
@@ -588,7 +652,7 @@ class Agent:
                     "language_version": "%d.%d.%d" % sys.version_info[:3],
                     "agent_version": AGENT_VERSION,
                 },
-                "capabilities": ["execute", "variables", "rich_display", "complete"],
+                "capabilities": ["execute", "variables", "rich_display", "complete", "diagnostics"],
             }
         )
 
@@ -725,6 +789,13 @@ class Agent:
                 "items": items,
             }
         )
+
+    def on_diagnose(self, message):
+        try:
+            items = diagnose(message.get("code", ""))
+        except Exception:  # noqa: BLE001 - no findings rather than no answer
+            items = []
+        self.send({"type": "diagnostics", "id": message["id"], "items": items})
 
     def on_list_variables(self, message):
         items = []

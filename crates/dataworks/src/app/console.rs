@@ -246,6 +246,10 @@ pub(crate) struct Session {
     pub(super) complete: bool,
     /// The completion request in flight.
     pub(super) asked: Option<super::complete::Asked>,
+    /// The agent checks code.
+    pub(super) diagnostics: bool,
+    /// Files sent to be checked: the tab, and the revision sent.
+    pub(super) checking: HashMap<RequestId, (TabId, u64)>,
     next_id: u64,
     /// Frame exports in flight, and the variable each is for.
     exports: HashMap<RequestId, String>,
@@ -268,6 +272,8 @@ impl Session {
             interrupt_signal: false,
             complete: false,
             asked: None,
+            diagnostics: false,
+            checking: HashMap::new(),
             next_id: 1,
             exports: HashMap::new(),
             handle: None,
@@ -730,6 +736,7 @@ impl App {
                 s.version = Some(agent.language_version);
                 s.interrupt_signal = capabilities.contains(&Capability::InterruptSignal);
                 s.complete = capabilities.contains(&Capability::Complete);
+                s.diagnostics = capabilities.contains(&Capability::Diagnostics);
             }
             Dwp::Stream { name, text, .. } => s.push(Entry::Output {
                 text,
@@ -778,6 +785,13 @@ impl App {
                 }
                 // The end of a run: a screenshot may be due.
                 return self.maybe_capture();
+            }
+            Dwp::Diagnostics { id, items } => {
+                self.diagnostics_received(lang, id, items);
+                // `--type` has typed: a screenshot may be due.
+                if self.pending_type.is_none() {
+                    return self.maybe_capture();
+                }
             }
             Dwp::Completions { id, replace, items } => {
                 if self.completions_received(lang, id, replace, items) {

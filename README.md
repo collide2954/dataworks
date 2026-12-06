@@ -120,7 +120,8 @@ variables, data frames opened as tables, and plots drawn inline.
 
 In both languages, completion comes from the running console: Ctrl+Space, a
 `.` in Python or a `$` in R lists what the session holds, such as the columns
-of a data frame.
+of a data frame. While the console runs, it also checks the file with the
+language's own parser: syntax errors are underlined and listed in Problems.
 
 ![Completion in a Python file listing the keys of a value in the session](docs/screenshots/runtime-completion.png)
 

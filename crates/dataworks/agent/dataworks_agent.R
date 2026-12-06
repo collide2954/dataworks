@@ -559,6 +559,49 @@ local({
     list(start = cursor - typed, end = cursor, items = items)
   }
 
+  # ------------------------------------------------------------ diagnostics
+
+  # The syntax error in `code` as R's parser reports it (the code is parsed,
+  # not run), with the byte range of the character it points at.
+  diagnose <- function(code) {
+    e <- tryCatch({
+      parse(text = code, keep.source = FALSE)
+      NULL
+    }, error = function(e) e)
+    if (is.null(e)) return(list())
+    text <- conditionMessage(e)
+    found <- regmatches(text, regexec("^<text>:([0-9]+):([0-9]+): ([^\n]*)", text))[[1]]
+    if (length(found) == 0L) {
+      return(list(finding(0L, 0L, enc2utf8(sub("\n.*", "", text)))))
+    }
+    line <- as.integer(found[2L])
+    column <- as.integer(found[3L])
+    chars <- strsplit(code, "", fixed = TRUE)[[1L]]
+    n <- length(chars)
+    starts <- c(1L, which(chars == "\n") + 1L)
+    at <- if (line > length(starts)) n + 1L else starts[line] + max(column, 1L) - 1L
+    # An error at a line break or the end (`unexpected end of input`) is
+    # shown on the last character before it.
+    if (at > n || chars[at] %in% c("\n", "\r")) {
+      k <- min(at, n + 1L) - 1L
+      while (k >= 1L && chars[k] %in% c("\n", "\r", " ", "\t")) k <- k - 1L
+      if (k >= 1L) at <- k
+    }
+    width <- function(x) sum(nchar(x, type = "bytes"))
+    start <- width(chars[seq_len(min(at, n + 1L) - 1L)])
+    end <- if (at <= n) start + width(chars[at]) else start
+    list(finding(start, end, enc2utf8(found[4L])))
+  }
+
+  finding <- function(start, end, message) {
+    list(
+      range = list(start = start, end = end),
+      severity = "error",
+      message = message,
+      code = NULL
+    )
+  }
+
   # --------------------------------------------------------------- requests
 
   handlers <- list(
@@ -571,7 +614,10 @@ local({
           language_version = paste(R.version$major, R.version$minor, sep = "."),
           agent_version = AGENT_VERSION
         ),
-        capabilities = list("execute", "variables", "rich_display", "interrupt_signal", "complete")
+        capabilities = list(
+          "execute", "variables", "rich_display", "interrupt_signal", "complete",
+          "diagnostics"
+        )
       ))
     },
 
@@ -605,6 +651,14 @@ local({
         replace = list(start = found$start, end = found$end),
         items = found$items
       ))
+    },
+
+    diagnose = function(m) {
+      items <- tryCatch(
+        diagnose(if (is.character(m$code)) m$code else ""),
+        error = function(e) list()
+      )
+      send(list(type = "diagnostics", id = m$id, items = items))
     },
 
     list_variables = function(m) {
