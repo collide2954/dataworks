@@ -46,12 +46,14 @@ pub(super) fn clean(app: &App) -> El<'_> {
         actions(t, &[Action::RemoveDuplicates], None, form),
     ));
     body = body.push(steps(t, id, table));
-    container(scrollable(container(body).padding(Padding {
-        left: INSET,
-        right: INSET,
-        top: 4.0,
-        bottom: 14.0,
-    })))
+    container(dataworks_ui::smooth::wheel(scrollable(
+        container(body).padding(Padding {
+            left: INSET,
+            right: INSET,
+            top: 4.0,
+            bottom: 14.0,
+        }),
+    )))
     .height(Length::Fill)
     .into()
 }

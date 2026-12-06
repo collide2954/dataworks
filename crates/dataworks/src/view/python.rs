@@ -163,16 +163,17 @@ fn transcript<'a>(app: &'a App, s: &'a Session) -> El<'a> {
             }
         }
     }
-    scrollable(column(lines).spacing(2).padding(Padding {
-        left: INSET,
-        right: INSET,
-        top: 4.0,
-        bottom: 10.0,
-    }))
-    .anchor_bottom()
-    .height(Length::Fill)
-    .width(Length::Fill)
-    .into()
+    dataworks_ui::smooth::wheel(
+        scrollable(column(lines).spacing(2).padding(Padding {
+            left: INSET,
+            right: INSET,
+            top: 4.0,
+            bottom: 10.0,
+        }))
+        .anchor_bottom()
+        .height(Length::Fill)
+        .width(Length::Fill),
+    )
 }
 
 /// A plot at its size, narrower when the console is; right-click saves it.
@@ -255,7 +256,7 @@ fn variables<'a>(app: &'a App, s: &'a Session) -> El<'a> {
     });
     column![
         header,
-        scrollable(column(rows).spacing(1)).height(Length::Fill)
+        dataworks_ui::smooth::wheel(scrollable(column(rows).spacing(1)).height(Length::Fill))
     ]
     .spacing(4)
     .width(VARIABLES_WIDTH)

@@ -37,12 +37,14 @@ fn table_inspector<'a>(t: Tokens, table: &'a Table, growth: f32) -> El<'a> {
         .into(),
         (Some(c), Some(p)) => profile_view(t, p, &c.dtype, growth),
     };
-    container(scrollable(container(body).padding(Padding {
-        left: INSET,
-        right: INSET,
-        top: 4.0,
-        bottom: 14.0,
-    })))
+    container(dataworks_ui::smooth::wheel(scrollable(
+        container(body).padding(Padding {
+            left: INSET,
+            right: INSET,
+            top: 4.0,
+            bottom: 14.0,
+        }),
+    )))
     .height(Length::Fill)
     .into()
 }

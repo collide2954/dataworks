@@ -53,9 +53,9 @@ pub(super) fn search_everywhere(app: &App) -> El<'_> {
             .padding(28)
             .into()
     } else {
-        scrollable(results(app, t, &hits, popup.selected, popup.scope))
-            .height(Length::Shrink)
-            .into()
+        dataworks_ui::smooth::wheel(
+            scrollable(results(app, t, &hits, popup.selected, popup.scope)).height(Length::Shrink),
+        )
     };
     let card = container(column![
         header,

@@ -30,6 +30,7 @@ pub mod icon;
 pub mod menu;
 pub mod motion;
 pub mod rest;
+pub mod smooth;
 pub mod splitter;
 pub mod style;
 pub mod theme;

@@ -193,12 +193,12 @@ fn list<'a>(app: &'a App, t: Tokens, items: &[NavItem], selected: usize) -> El<'
         .iter()
         .enumerate()
         .map(|(i, item)| item_row(t, item, i, i == selected, mono));
-    container(
+    container(dataworks_ui::smooth::wheel(
         scrollable(column(rows).spacing(0).padding([NAV_LIST_PAD, ROW_MARGIN]))
             .id(NAV_LIST)
             .on_scroll(|v| Message::Nav(NavEvent::Scrolled(v.absolute_offset().y)))
             .height(Length::Shrink),
-    )
+    ))
     .max_height(NAV_LIST_HEIGHT)
     .into()
 }

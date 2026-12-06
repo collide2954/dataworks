@@ -158,9 +158,10 @@ fn projects<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
             .center_x(Length::Fill)
             .into()
     } else {
-        scrollable(column(recent.into_iter().map(|p| project_row(t, p))).spacing(2))
-            .height(Length::Fill)
-            .into()
+        dataworks_ui::smooth::wheel(
+            scrollable(column(recent.into_iter().map(|p| project_row(t, p))).spacing(2))
+                .height(Length::Fill),
+        )
     });
     page.into()
 }

@@ -35,7 +35,7 @@ pub fn set_motion(on: bool) {
     MOTION.store(on, Ordering::Relaxed);
 }
 
-fn motion_on() -> bool {
+pub(crate) fn motion_on() -> bool {
     MOTION.load(Ordering::Relaxed)
 }
 

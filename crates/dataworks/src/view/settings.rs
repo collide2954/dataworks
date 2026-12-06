@@ -72,7 +72,10 @@ pub(super) fn dialog(app: &App) -> El<'_> {
             .height(Length::Fill)
             .style(style::surface(t.bg_panel)),
         container(Space::new().width(1).height(Length::Fill)).style(style::divider(t)),
-        scrollable(container(page).padding([18.0, 24.0]).width(Length::Fill)).height(Length::Fill),
+        dataworks_ui::smooth::wheel(
+            scrollable(container(page).padding([18.0, 24.0]).width(Length::Fill))
+                .height(Length::Fill)
+        ),
     ]
     .height(Length::Fill);
     let footer = row![

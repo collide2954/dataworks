@@ -290,11 +290,12 @@ fn project(app: &App) -> El<'_> {
                 .map(|n| tree_row(app, n)),
         );
     }
-    scrollable(rows)
-        .id(TREE)
-        .on_scroll(|v| Message::TreeScrolled(v.absolute_offset().y, v.bounds().height))
-        .height(Length::Fill)
-        .into()
+    dataworks_ui::smooth::wheel(
+        scrollable(rows)
+            .id(TREE)
+            .on_scroll(|v| Message::TreeScrolled(v.absolute_offset().y, v.bounds().height))
+            .height(Length::Fill),
+    )
 }
 
 /// How the row for `path` is lit: the tree's selection, or with nothing
@@ -483,9 +484,7 @@ fn database(app: &App) -> El<'_> {
     for group in by_file(&app.columns) {
         rows = table_rows(app, group, rows);
     }
-    scrollable(rows.padding([0.0, LIST_PAD]))
-        .height(Length::Fill)
-        .into()
+    dataworks_ui::smooth::wheel(scrollable(rows.padding([0.0, LIST_PAD])).height(Length::Fill))
 }
 
 /// A dataset in the Database tool window, with its columns when expanded.
@@ -810,7 +809,7 @@ fn manifest_view<'a>(app: &'a App, m: &'a PixiManifest) -> El<'a> {
             bottom: 8.0
         }),
         hline(t),
-        scrollable(body).height(Length::Fill),
+        dataworks_ui::smooth::wheel(scrollable(body).height(Length::Fill)),
     ]
     .into()
 }
@@ -958,11 +957,13 @@ fn results_body<'a>(
             editor::grid(app, active.id, table)
         ]
         .into(),
-        TabContent::Failed(e) => scrollable(
-            container(label(e, TextSize::Body, t.danger).font(fonts::MONO)).padding([4.0, INSET]),
-        )
-        .height(Length::Fill)
-        .into(),
+        TabContent::Failed(e) => dataworks_ui::smooth::wheel(
+            scrollable(
+                container(label(e, TextSize::Body, t.danger).font(fonts::MONO))
+                    .padding([4.0, INSET]),
+            )
+            .height(Length::Fill),
+        ),
         TabContent::Done(msg) => empty_state(t, msg.as_str()),
         TabContent::Loading | TabContent::Document(_) | TabContent::Console(_) => {
             empty_state(t, "Running…")
@@ -1041,13 +1042,15 @@ fn chart_view<'a>(t: Tokens, b: crate::app::Bars) -> El<'a> {
     let title = format!("{} by {}", b.value_column, b.label_column);
     column![
         container(label(title, TextSize::Small, t.text_faint)).padding([6.0, INSET]),
-        scrollable(column(rows).padding(Padding {
-            left: INSET,
-            right: INSET,
-            top: 0.0,
-            bottom: 10.0,
-        }))
-        .height(Length::Fill),
+        dataworks_ui::smooth::wheel(
+            scrollable(column(rows).padding(Padding {
+                left: INSET,
+                right: INSET,
+                top: 0.0,
+                bottom: 10.0,
+            }))
+            .height(Length::Fill)
+        ),
     ]
     .into()
 }
@@ -1085,16 +1088,17 @@ fn console(app: &App) -> El<'_> {
         .spacing(12)
         .into()
     });
-    scrollable(column(lines).spacing(4).padding(Padding {
-        left: INSET,
-        right: INSET,
-        top: 0.0,
-        bottom: 10.0,
-    }))
-    .anchor_bottom()
-    .height(Length::Fill)
-    .width(Length::Fill)
-    .into()
+    dataworks_ui::smooth::wheel(
+        scrollable(column(lines).spacing(4).padding(Padding {
+            left: INSET,
+            right: INSET,
+            top: 0.0,
+            bottom: 10.0,
+        }))
+        .anchor_bottom()
+        .height(Length::Fill)
+        .width(Length::Fill),
+    )
 }
 
 /// The latest run: what ran and how it ended, Rerun and Stop, and its
@@ -1174,20 +1178,21 @@ fn run_output(t: Tokens, run: &Run) -> El<'_> {
             .font(fonts::MONO)
             .into()
     });
-    scrollable(
-        column(command.into_iter().chain(lines))
-            .spacing(2)
-            .padding(Padding {
-                left: INSET,
-                right: INSET,
-                top: 4.0,
-                bottom: 10.0,
-            }),
+    dataworks_ui::smooth::wheel(
+        scrollable(
+            column(command.into_iter().chain(lines))
+                .spacing(2)
+                .padding(Padding {
+                    left: INSET,
+                    right: INSET,
+                    top: 4.0,
+                    bottom: 10.0,
+                }),
+        )
+        .anchor_bottom()
+        .height(Length::Fill)
+        .width(Length::Fill),
     )
-    .anchor_bottom()
-    .height(Length::Fill)
-    .width(Length::Fill)
-    .into()
 }
 
 fn problems(app: &App) -> El<'_> {
@@ -1230,9 +1235,10 @@ fn problems(app: &App) -> El<'_> {
         .padding([0.0, LIST_PAD])
         .into()
     });
-    scrollable(column(code.chain(logged)).padding([0.0, INSET - LIST_PAD]))
-        .height(Length::Fill)
-        .into()
+    dataworks_ui::smooth::wheel(
+        scrollable(column(code.chain(logged)).padding([0.0, INSET - LIST_PAD]))
+            .height(Length::Fill),
+    )
 }
 
 // ---------------------------------------------------------------- notifications
@@ -1247,9 +1253,9 @@ fn notifications(app: &App) -> El<'_> {
             .style(style::card(t))
             .into()
     });
-    scrollable(column(cards).spacing(8).padding([0.0, INSET - LIST_PAD]))
-        .height(Length::Fill)
-        .into()
+    dataworks_ui::smooth::wheel(
+        scrollable(column(cards).spacing(8).padding([0.0, INSET - LIST_PAD])).height(Length::Fill),
+    )
 }
 
 /// Width of a notification balloon.
