@@ -167,20 +167,12 @@ pub(super) fn tool_window(app: &App, tool: Tool) -> El<'_> {
     }
     header = header
         .push(Space::new().width(Length::Fill))
-        .push(tip(
-            t,
-            dataworks_ui::menu::opens_below(
-                icon_button(
-                    t,
-                    Icon::More,
-                    24.0,
-                    Some(Message::Menu(MenuEvent::Open(MenuTarget::ToolWindow(tool)))),
-                ),
-                |at| Message::Menu(MenuEvent::Pointer(at)),
-            ),
+        .push(super::menu_button(
+            app,
+            Icon::More,
+            24.0,
+            MenuTarget::ToolWindow(tool),
             "Options",
-            None,
-            Position::Bottom,
         ))
         .push(tip(
             t,

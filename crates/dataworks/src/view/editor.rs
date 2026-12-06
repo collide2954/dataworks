@@ -163,7 +163,6 @@ fn tab_strip(app: &App, group: Group) -> El<'_> {
 /// The tabs of `group` that fit in `width`, then, if some do not, the ▾
 /// that lists them, as JetBrains IDEs show hidden tabs.
 fn tab_row(app: &App, group: Group, width: f32) -> El<'_> {
-    let t = app.tokens;
     let shown = app.shown_in(group);
     let tabs: Vec<&Tab> = app.tabs.iter().filter(|t| t.group == group).collect();
     let widths: Vec<f32> = tabs.iter().map(|tab| tab_width(&tab.title)).collect();
@@ -188,24 +187,15 @@ fn tab_row(app: &App, group: Group, width: f32) -> El<'_> {
     .height(34)
     .align_y(Alignment::Center);
     if !hidden.is_empty() {
-        let more = dataworks_ui::menu::opens_below(
-            super::icon_button(
-                t,
+        strip = strip
+            .push(Space::new().width(Length::Fill))
+            .push(super::menu_button(
+                app,
                 Icon::ChevronDown,
                 26.0,
-                Some(Message::Menu(MenuEvent::Open(MenuTarget::HiddenTabs(
-                    hidden,
-                )))),
-            ),
-            |at| Message::Menu(MenuEvent::Pointer(at)),
-        );
-        strip = strip.push(Space::new().width(Length::Fill)).push(tip(
-            t,
-            more,
-            "Show Hidden Tabs",
-            None,
-            Position::Bottom,
-        ));
+                MenuTarget::HiddenTabs(hidden),
+                "Show Hidden Tabs",
+            ));
     }
     container(strip)
         .width(Length::Fill)

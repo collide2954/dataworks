@@ -33,6 +33,7 @@ enum Msg {
     Hovered(Option<grid::Hover>),
     Bar(Action),
     At(Point),
+    Under(iced::Rectangle),
 }
 
 fn settings() -> iced::Settings {
@@ -508,12 +509,12 @@ fn a_menu_button_reports_where_its_menu_goes() {
     let below = |label| {
         dataworks_ui::menu::opens_below(
             container(iced::widget::text(label)).width(80).height(20),
-            Msg::At,
+            Msg::Under,
         )
     };
     let right = dataworks_ui::menu::right_clicks(column![below("a"), below("b")], Msg::At);
     let mut ui = sim(Size::new(200.0, 100.0), right);
-    // A left press on the second: its bottom-left corner.
+    // A left press on the second: its bounds.
     ui.point_at(Point::new(10.0, 30.0));
     ui.simulate(iced_test::simulator::click());
     // A right press anywhere: where it was.
@@ -525,7 +526,10 @@ fn a_menu_button_reports_where_its_menu_goes() {
     assert_eq!(
         got,
         [
-            Msg::At(Point::new(0.0, 40.0)),
+            Msg::Under(iced::Rectangle::new(
+                Point::new(0.0, 20.0),
+                Size::new(80.0, 20.0)
+            )),
             Msg::At(Point::new(150.0, 90.0))
         ]
     );

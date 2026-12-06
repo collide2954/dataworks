@@ -176,6 +176,19 @@ pub fn size<Message>(entries: &[Entry<Message>]) -> Size {
     Size::new(width.min(MAX_WIDTH), height)
 }
 
+/// Where a menu of `size` opens under `button` in a window of `window`:
+/// its left edge under the button's, or, where it would not fit, its right
+/// edge under the button's, as JetBrains IDEs align a button's menu.
+#[must_use]
+pub fn place_under(button: Rectangle, size: Size, window: Size) -> Point {
+    let below = Point::new(button.x, button.y + button.height);
+    let mut at = place(below, size, window);
+    if at.x < below.x {
+        at.x = (button.x + button.width - size.width).max(4.0);
+    }
+    at
+}
+
 /// Where a menu of `size` opens for a press at `at` in a window of
 /// `window`: below and right of the pointer, flipped up or left where it
 /// would not fit, and never off screen.
@@ -307,17 +320,17 @@ pub fn right_clicks<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     Element::new(RightClicks {
         content: content.into(),
-        on_press: Box::new(on_press),
+        on_press: Box::new(move |r: Rectangle| on_press(r.position())),
         below: false,
     })
 }
 
-/// Wraps a button that opens a menu, sending `on_press` with the window
-/// position of its bottom-left corner, where the menu goes, when the left
-/// button goes down on it.
+/// Wraps a button that opens a menu, sending `on_press` with its bounds in
+/// the window, which the menu goes under (see [`place_under`]), when the
+/// left button goes down on it.
 pub fn opens_below<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
-    on_press: impl Fn(Point) -> Message + 'a,
+    on_press: impl Fn(Rectangle) -> Message + 'a,
 ) -> Element<'a, Message> {
     Element::new(RightClicks {
         content: content.into(),
@@ -328,9 +341,11 @@ pub fn opens_below<'a, Message: Clone + 'a>(
 
 struct RightClicks<'a, Message> {
     content: Element<'a, Message>,
-    on_press: Box<dyn Fn(Point) -> Message + 'a>,
-    /// A left press on it, reporting its bottom-left corner, rather than
-    /// a right press anywhere.
+    /// Sent with the bounds pressed: the widget's, or, for a right press,
+    /// the pointer's position and no size.
+    on_press: Box<dyn Fn(Rectangle) -> Message + 'a>,
+    /// A left press on it, reporting its bounds, rather than a right press
+    /// anywhere.
     below: bool,
 }
 
@@ -384,14 +399,13 @@ impl<Message: Clone> Widget<Message, Theme, iced::Renderer> for RightClicks<'_, 
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if !self.below => {
                 if let Some(at) = cursor.position() {
-                    shell.publish((self.on_press)(at));
+                    shell.publish((self.on_press)(Rectangle::new(at, Size::ZERO)));
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if self.below && cursor.is_over(layout.bounds()) =>
             {
-                let b = layout.bounds();
-                shell.publish((self.on_press)(Point::new(b.x, b.y + b.height)));
+                shell.publish((self.on_press)(layout.bounds()));
             }
             _ => {}
         }
@@ -506,6 +520,14 @@ mod tests {
             Point::new(500.0, 450.0),
             "flipped"
         );
+        let button = Rectangle::new(Point::new(700.0, 10.0), Size::new(30.0, 30.0));
+        assert_eq!(
+            place_under(button, menu, window),
+            Point::new(530.0, 40.0),
+            "right edges line up"
+        );
+        let button = Rectangle::new(Point::new(100.0, 10.0), Size::new(30.0, 30.0));
+        assert_eq!(place_under(button, menu, window), Point::new(100.0, 40.0));
         let tall = Size::new(200.0, 700.0);
         assert_eq!(
             place(Point::new(10.0, 300.0), tall, window).y,

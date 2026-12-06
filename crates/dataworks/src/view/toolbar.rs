@@ -9,7 +9,7 @@ use iced::widget::{Space, button, container, row, text, tooltip::Position};
 use iced::{Alignment, Border, Color, Length, Theme};
 
 use super::{El, TextSize, icon_button, interpreter, label, tip};
-use crate::app::{App, Language, MenuEvent, MenuTarget, Message, RunEvent, RunStatus, TabContent};
+use crate::app::{App, Language, MenuTarget, Message, RunEvent, RunStatus, TabContent};
 use crate::keymap::Command;
 use crate::tools::Tool;
 
@@ -196,21 +196,7 @@ fn run_widget(app: &App) -> El<'_> {
         app.keymap.shortcut(Command::Tool(Tool::Packages)),
         Position::Bottom,
     );
-    let more = tip(
-        t,
-        dataworks_ui::menu::opens_below(
-            icon_button(
-                t,
-                Icon::More,
-                30.0,
-                Some(Message::Menu(MenuEvent::Open(MenuTarget::RunWidget))),
-            ),
-            |at| Message::Menu(MenuEvent::Pointer(at)),
-        ),
-        "More Actions",
-        None,
-        Position::Bottom,
-    );
+    let more = super::menu_button(app, Icon::More, 30.0, MenuTarget::RunWidget, "More Actions");
     row![env, run]
         .push(stop)
         .push(more)

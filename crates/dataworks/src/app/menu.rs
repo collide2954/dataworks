@@ -30,6 +30,8 @@ pub(crate) struct Menus {
     pub open: Option<Menu>,
     /// Where the last right press landed: where a menu opens.
     pub pointer: Point,
+    /// The button the next menu opens under, if a button opens it.
+    pub button: Option<iced::Rectangle>,
     /// A menu item's question: a name, or whether to delete.
     pub prompt: Option<Asking>,
     /// `--menu`: the menu to open once the first file opens.
@@ -75,6 +77,8 @@ pub(crate) struct Menu {
     pub target: Target,
     /// Where it was asked for, in window coordinates.
     pub at: Point,
+    /// The button it opens under, if a button opened it.
+    pub under: Option<iced::Rectangle>,
     /// The entry the arrow keys rest on.
     pub selected: Option<usize>,
 }
@@ -84,6 +88,8 @@ pub(crate) struct Menu {
 pub(crate) enum MenuEvent {
     /// A right press landed here: where the next menu opens.
     Pointer(Point),
+    /// A button that opens a menu was pressed: the menu goes under it.
+    Below(iced::Rectangle),
     Open(Target),
     Close,
     CopyText(String),
@@ -588,8 +594,15 @@ impl App {
         match event {
             MenuEvent::Pointer(at) => {
                 self.menus.pointer = at;
+                self.menus.button = None;
                 // A right press anywhere else closes the open menu; a press
                 // that opens one comes next.
+                self.menus.open = None;
+                Task::none()
+            }
+            MenuEvent::Below(button) => {
+                self.menus.pointer = Point::new(button.x, button.y + button.height);
+                self.menus.button = Some(button);
                 self.menus.open = None;
                 Task::none()
             }
@@ -648,6 +661,7 @@ impl App {
                 self.menus.open = Some(Menu {
                     target,
                     at: self.menus.pointer,
+                    under: self.menus.button.take(),
                     selected: None,
                 });
                 return task;
@@ -661,6 +675,7 @@ impl App {
         self.menus.open = Some(Menu {
             target,
             at: self.menus.pointer,
+            under: self.menus.button.take(),
             selected: None,
         });
         Task::none()
@@ -713,7 +728,9 @@ impl App {
                 iced::clipboard::write(line.join(","))
             }
             MenuEvent::Ask(prompt) => self.ask(prompt),
-            MenuEvent::Pointer(_) | MenuEvent::Open(_) | MenuEvent::Close => Task::none(),
+            MenuEvent::Pointer(_) | MenuEvent::Below(_) | MenuEvent::Open(_) | MenuEvent::Close => {
+                Task::none()
+            }
         }
     }
 

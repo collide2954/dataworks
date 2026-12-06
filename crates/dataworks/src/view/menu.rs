@@ -35,7 +35,11 @@ pub(super) fn overlay(app: &App) -> El<'_> {
             separator @ menu::Entry::Separator => separator,
         })
         .collect();
-    let at = menu::place(m.at, menu::size(&entries), app.window);
+    let size = menu::size(&entries);
+    let at = match m.under {
+        Some(button) => menu::place_under(button, size, app.window),
+        None => menu::place(m.at, size, app.window),
+    };
     let shown = app.overlay_shown();
     let card = appear(
         menu::view(app.tokens.faded(shown), entries, m.selected),

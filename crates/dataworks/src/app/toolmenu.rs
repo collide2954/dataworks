@@ -170,7 +170,8 @@ mod tests {
         let at = iced::Point::new(10.0, 20.0);
         let _task = a.update(Message::Menu(MenuEvent::Pointer(at)));
         let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::ToolWindow(tool))));
-        assert_eq!(a.menus.open.as_ref().unwrap().at, at, "under the button");
+        let m = a.menus.open.as_ref().unwrap();
+        assert_eq!((m.at, m.under), (at, None), "where the pointer was");
     }
 
     #[test]
@@ -213,7 +214,16 @@ mod tests {
         )))));
         assert_eq!(a.active, Some(id), "picked");
         assert!(a.menus.open.is_none(), "and the menu closes");
+        let button =
+            iced::Rectangle::new(iced::Point::new(900.0, 4.0), iced::Size::new(30.0, 30.0));
+        let _task = a.update(Message::Menu(MenuEvent::Below(button)));
         let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::RunWidget)));
+        let m = a.menus.open.as_ref().unwrap();
+        assert_eq!(
+            (m.at, m.under),
+            (iced::Point::new(900.0, 34.0), Some(button)),
+            "under it"
+        );
         assert_eq!(
             labels(&a),
             [

@@ -250,6 +250,22 @@ fn icon_button<'a>(t: Tokens, icon: Icon, size: f32, msg: Option<Message>) -> El
     hover::ghost(b, t, false, msg)
 }
 
+/// A button that opens `target`'s menu under it, named by a tooltip that
+/// hides while a menu is open, as JetBrains IDEs hide it once the popup
+/// shows.
+fn menu_button<'a>(app: &App, icon: Icon, size: f32, target: MenuTarget, title: &'a str) -> El<'a> {
+    let t = app.tokens;
+    let b = dataworks_ui::menu::opens_below(
+        icon_button(t, icon, size, Some(Message::Menu(MenuEvent::Open(target)))),
+        |b| Message::Menu(MenuEvent::Below(b)),
+    );
+    if app.menus.open.is_some() {
+        b
+    } else {
+        tip(t, b, title, None, tooltip::Position::Bottom)
+    }
+}
+
 /// Wraps `content` in a JetBrains-style tooltip: a title and an optional
 /// shortcut in a dimmer color.
 /// How long the pointer rests on a button before its tooltip shows, so
@@ -1328,6 +1344,15 @@ mod tests {
             }));
             choose_every_item(&mut a, &target, name);
         }
+        // A button's menu, flipped to line up with its right edge.
+        let button =
+            iced::Rectangle::new(iced::Point::new(1240.0, 40.0), iced::Size::new(26.0, 26.0));
+        let _task = a.update(Message::Menu(MenuEvent::Below(button)));
+        let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::ToolWindow(
+            Tool::Project,
+        ))));
+        render_as(&a, "menu-under-button");
+        let _task = a.update(Message::Menu(MenuEvent::Close));
         // Prompts: a move, and a name that is taken.
         let ask = |a: &mut App, p| {
             let _task = a.update(Message::Menu(MenuEvent::Ask(p)));
