@@ -120,6 +120,14 @@ impl App {
                     *p == path && now.saturating_duration_since(*at) < DOUBLE_CLICK
                 });
                 self.editors.tree_click = (!double).then(|| (path.clone(), now));
+                let is_dir = self.tree_rows().iter().any(|r| r.path == path && r.is_dir);
+                if is_dir {
+                    // A click selects a folder; a double click opens it.
+                    if double {
+                        self.explorer.toggle(&path);
+                    }
+                    return Task::none();
+                }
                 if double {
                     self.open_kept(path)
                 } else {

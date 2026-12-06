@@ -81,11 +81,12 @@ fn keys<'a>(t: Tokens, keys: String) -> El<'a> {
 
 /// A link-like button.
 fn link(t: Tokens, title: &str, msg: Message) -> El<'_> {
-    button(label(title, TextSize::Body, t.accent))
-        .padding([2.0, 0.0])
-        .style(|_: &iced::Theme, _| button::Style::default())
-        .on_press(msg)
-        .into()
+    dataworks_ui::cursor::link(
+        button(label(title, TextSize::Body, t.accent))
+            .padding([2.0, 0.0])
+            .style(|_: &iced::Theme, _| button::Style::default())
+            .on_press(msg),
+    )
 }
 
 fn web(url: String) -> Message {

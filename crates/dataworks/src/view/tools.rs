@@ -369,6 +369,13 @@ fn speed_search(app: &App) -> El<'_> {
     field.into()
 }
 
+/// A folder's chevron, which opens or closes it on a single click.
+fn chevron_button<'a>(t: Tokens, chevron: Icon, dir: &Path) -> El<'a> {
+    mouse_area(chevron.view(12.0).color(t.text_faint).width(CHEVRON))
+        .on_press(Message::ToggleFolder(dir.to_path_buf()))
+        .into()
+}
+
 /// The project itself, as JetBrains IDEs show it: its name in bold, then
 /// where it is on disk.
 fn root_row<'a>(app: &'a App, root: &'a Path) -> El<'a> {
@@ -383,7 +390,7 @@ fn root_row<'a>(app: &'a App, root: &'a Path) -> El<'a> {
         t,
         0,
         row![
-            chevron.view(12.0).color(t.text_faint).width(CHEVRON),
+            chevron_button(t, chevron, root),
             container(folder.view(14.0).color(t.text_dim))
                 .width(16)
                 .height(16)
@@ -394,7 +401,7 @@ fn root_row<'a>(app: &'a App, root: &'a Path) -> El<'a> {
                 .wrapping(text::Wrapping::None),
         ],
         lit(app, root),
-        Message::ToggleFolder(root.to_path_buf()),
+        Message::Tab(crate::app::TabEvent::TreeClick(root.to_path_buf())),
     );
     super::with_menu(row, MenuTarget::Tree(root.to_path_buf()))
 }
@@ -419,14 +426,11 @@ fn tree_row<'a>(app: &'a App, n: &'a Node) -> El<'a> {
     };
     let chevron: El<'_> = chevron.map_or_else(
         || Space::new().width(CHEVRON).into(),
-        |c| c.view(12.0).color(t.text_faint).width(CHEVRON).into(),
+        |c| chevron_button(t, c, &n.path),
     );
-    // Files open in the preview tab; a double click keeps them.
-    let msg = if n.is_dir {
-        Message::ToggleFolder(n.path.clone())
-    } else {
-        Message::Tab(crate::app::TabEvent::TreeClick(n.path.clone()))
-    };
+    // A click selects; files open in the preview tab, and a double click
+    // keeps them or opens a folder.
+    let msg = Message::Tab(crate::app::TabEvent::TreeClick(n.path.clone()));
     // One level below the root row.
     let row = tree_button(
         t,
@@ -1151,18 +1155,19 @@ fn run_output(t: Tokens, run: &Run) -> El<'_> {
                 .into();
         };
         let part = |r: std::ops::Range<usize>| span(&l.text[r]).color(color);
-        rich_text([
-            part(0..range.start),
-            span(&l.text[range.clone()])
-                .color(t.accent)
-                .underline(true)
-                .link(link.clone()),
-            part(range.end..l.text.len()),
-        ])
-        .size(TextSize::Small.px())
-        .font(fonts::MONO)
-        .on_link_click(|link| Message::Run(RunEvent::Open(link)))
-        .into()
+        dataworks_ui::cursor::link(
+            rich_text([
+                part(0..range.start),
+                span(&l.text[range.clone()])
+                    .color(t.accent)
+                    .underline(true)
+                    .link(link.clone()),
+                part(range.end..l.text.len()),
+            ])
+            .size(TextSize::Small.px())
+            .font(fonts::MONO)
+            .on_link_click(|link| Message::Run(RunEvent::Open(link))),
+        )
     });
     let command = run.command.as_deref().map(|c| {
         label(c, TextSize::Small, t.text_faint)

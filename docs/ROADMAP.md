@@ -129,6 +129,8 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Keyboard focus in tool windows: Alt+number focuses a window before it hides it, Esc goes back to the editor, Shift+Esc hides the window
 - [x] The Project tree from the keyboard: arrows, Left and Right to collapse and expand, Enter to open, and speed search by typing
 - [x] Switcher (Ctrl+Tab): tool windows and open tabs, the most recent first, switching when Ctrl goes up
+- [x] Desktop cursors: the arrow over buttons, tabs and tree rows, the hand only over links
+- [x] A click on a folder selects it; a double click or its chevron opens it
 
 ## M4: Language agents
 

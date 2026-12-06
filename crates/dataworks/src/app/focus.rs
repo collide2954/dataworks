@@ -567,6 +567,27 @@ mod tests {
     }
 
     #[test]
+    fn a_click_selects_a_folder_and_a_double_click_opens_it() {
+        let (d, mut a) = project();
+        let data = d.path().join("data");
+        assert!(
+            a.explorer.is_expanded(&data),
+            "top-level folders start open"
+        );
+        let click = |a: &mut App| {
+            let _task = a.update(Message::Tab(crate::app::TabEvent::TreeClick(data.clone())));
+        };
+        click(&mut a);
+        assert!(a.explorer.is_expanded(&data), "one click only selects");
+        assert_eq!(selected(&a), "data");
+        assert!(a.tabs.is_empty(), "and opens nothing");
+        click(&mut a);
+        assert!(!a.explorer.is_expanded(&data), "a double click closes it");
+        let _task = a.update(Message::ToggleFolder(data.clone()));
+        assert!(a.explorer.is_expanded(&data), "the chevron opens it");
+    }
+
+    #[test]
     fn clicks_move_the_focus() {
         let (d, mut a) = project();
         let readme = d.path().join("README.md");

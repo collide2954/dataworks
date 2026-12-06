@@ -74,7 +74,10 @@ pub(crate) fn view(app: &App) -> El<'_> {
     if !(app.chrome.native_buttons || app.maximized) {
         layers = layers.push(resize_edges());
     }
-    dataworks_ui::menu::right_clicks(layers, |at| Message::Menu(MenuEvent::Pointer(at)))
+    // The arrow over buttons and the hand only over links, as on a desktop.
+    dataworks_ui::cursor::desktop(dataworks_ui::menu::right_clicks(layers, |at| {
+        Message::Menu(MenuEvent::Pointer(at))
+    }))
 }
 
 /// `content`, opening the menu for `target` on a right press.

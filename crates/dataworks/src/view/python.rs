@@ -203,10 +203,11 @@ fn traceback_line<'a>(t: Tokens, l: &'a str, root: &std::path::Path) -> El<'a> {
             .link(link),
         part(range.end..l.len()),
     ]);
-    rich.size(TextSize::Small.px())
-        .font(fonts::MONO)
-        .on_link_click(|link| Message::Run(RunEvent::Open(link)))
-        .into()
+    dataworks_ui::cursor::link(
+        rich.size(TextSize::Small.px())
+            .font(fonts::MONO)
+            .on_link_click(|link| Message::Run(RunEvent::Open(link))),
+    )
 }
 
 /// The session's variables: name, type and value; `DataFrame`s open as
