@@ -109,7 +109,7 @@ fn header(app: &App, t: Tokens) -> El<'_> {
         }
         Navigator::FindInFiles => {
             let f = &p.found;
-            let count = match (f.matches.len(), f.more) {
+            let count = match (f.count, f.more) {
                 (0, _) => String::new(),
                 (n, true) => format!("{n}+ matches in {}+ files", f.files),
                 (n, false) => format!(
@@ -205,33 +205,35 @@ fn list<'a>(app: &'a App, t: Tokens, items: &[NavItem], selected: usize) -> El<'
 
 fn item_row<'a>(t: Tokens, item: &NavItem, index: usize, selected: bool, mono: bool) -> El<'a> {
     let font = if mono { fonts::MONO } else { fonts::UI };
-    let title: El<'a> = match &item.mark {
-        Some(mark) if mark.end <= item.title.len() => {
-            let (before, rest) = item.title.split_at(mark.start);
-            let (found, after) = rest.split_at(mark.end - mark.start);
-            rich_text([
-                span::<(), Font>(before.to_owned()).color(t.text),
-                span(found.to_owned())
-                    .color(t.text)
-                    .background(with_alpha(t.warning, 0.32))
-                    .border(Border {
-                        radius: 2.0.into(),
-                        ..Border::default()
-                    }),
-                span(after.to_owned()).color(t.text),
-            ])
-            .font(font)
-            .size(fonts::BODY)
-            .wrapping(text::Wrapping::None)
-            .into()
-        }
-        _ => text(item.title.clone())
-            .font(font)
-            .size(fonts::BODY)
-            .color(t.text)
-            .wrapping(text::Wrapping::None)
-            .into(),
-    };
+    let title: El<'a> =
+        if item.marks.iter().all(|m| m.end <= item.title.len()) && !item.marks.is_empty() {
+            let parts: Vec<_> = segments(item.title.len(), &[], &item.marks)
+                .into_iter()
+                .map(|(range, _, marked)| {
+                    let part = span::<(), Font>(item.title[range].to_owned()).color(t.text);
+                    if marked {
+                        part.background(with_alpha(t.warning, 0.32)).border(Border {
+                            radius: 2.0.into(),
+                            ..Border::default()
+                        })
+                    } else {
+                        part
+                    }
+                })
+                .collect();
+            rich_text(parts)
+                .font(font)
+                .size(fonts::BODY)
+                .wrapping(text::Wrapping::None)
+                .into()
+        } else {
+            text(item.title.clone())
+                .font(font)
+                .size(fonts::BODY)
+                .color(t.text)
+                .wrapping(text::Wrapping::None)
+                .into()
+        };
     #[allow(clippy::cast_precision_loss, reason = "a few levels")]
     let indent = Space::new().width(item.depth as f32 * INDENT);
     let mut content = row![indent].spacing(8).align_y(Alignment::Center);
@@ -336,8 +338,12 @@ fn preview_view<'a>(t: Tokens, preview: Preview) -> El<'a> {
             .font(fonts::MONO)
             .size(fonts::BODY)
             .color(t.text_faint);
-        let mark = current.then(|| preview.mark.clone());
-        let parts: Vec<_> = segments(line.len(), &spans, mark.as_ref())
+        let marks = if current {
+            preview.marks.as_slice()
+        } else {
+            &[]
+        };
+        let parts: Vec<_> = segments(line.len(), &spans, marks)
             .into_iter()
             .map(|(range, tag, marked)| {
                 let color = tag.map_or(palette.text, |tag| palette.color(tag));
@@ -377,18 +383,18 @@ fn preview_view<'a>(t: Tokens, preview: Preview) -> El<'a> {
     .into()
 }
 
-/// A line of `len` bytes cut where its colors or `mark` change: each piece,
-/// its color tag if it has one, and whether it is marked.
+/// A line of `len` bytes cut where its colors or `marks` change: each
+/// piece, its color tag if it has one, and whether it is marked.
 fn segments(
     len: usize,
     spans: &[dataworks_lang::Span],
-    mark: Option<&std::ops::Range<usize>>,
+    marks: &[std::ops::Range<usize>],
 ) -> Vec<(std::ops::Range<usize>, Option<dataworks_lang::Tag>, bool)> {
     let mut cuts = vec![0, len];
     for s in spans {
         cuts.extend([s.range.start.min(len), s.range.end.min(len)]);
     }
-    if let Some(m) = mark {
+    for m in marks {
         cuts.extend([m.start.min(len), m.end.min(len)]);
     }
     cuts.sort_unstable();
@@ -399,13 +405,17 @@ fn segments(
                 .iter()
                 .find(|s| s.range.start <= w[0] && w[1] <= s.range.end)
                 .map(|s| s.tag);
-            let marked = mark.is_some_and(|m| m.start <= w[0] && w[1] <= m.end);
+            let marked = marks.iter().any(|m| m.start <= w[0] && w[1] <= m.end);
             (w[0]..w[1], tag, marked)
         })
         .collect()
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::single_range_in_vec_init,
+    reason = "a list of marks that holds one"
+)]
 mod tests {
     use super::*;
     use dataworks_lang::{Span, Tag};
@@ -422,7 +432,7 @@ mod tests {
                 tag: Tag::Type,
             },
         ];
-        let got = segments(14, &spans, Some(&(10..12)));
+        let got = segments(14, &spans, &[10..12]);
         assert_eq!(
             got,
             vec![
@@ -433,6 +443,14 @@ mod tests {
                 (12..14, Some(Tag::Type), false),
             ]
         );
-        assert_eq!(segments(0, &[], None), Vec::new());
+        assert_eq!(segments(0, &[], &[]), Vec::new());
+        let two: Vec<_> = segments(9, &[], &[0..2, 5..7])
+            .into_iter()
+            .map(|(r, _, m)| (r, m))
+            .collect();
+        assert_eq!(
+            two,
+            vec![(0..2, true), (2..5, false), (5..7, true), (7..9, false)]
+        );
     }
 }

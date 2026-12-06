@@ -8,6 +8,7 @@
 
 use std::fs::File;
 use std::io::Read as _;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 /// Files larger than this are not searched: they are data, not code.
@@ -24,16 +25,16 @@ pub(crate) struct Source {
     pub text: String,
 }
 
-/// One match.
+/// A line with matches on it, listed once however many it has, as in
+/// JetBrains IDEs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Match {
     /// Which source it is in.
     pub source: usize,
     /// Its line, 0-based.
     pub line: usize,
-    /// Its bytes on the line.
-    pub start: usize,
-    pub end: usize,
+    /// The bytes of each match on the line, in order; never empty.
+    pub marks: Vec<Range<usize>>,
     /// The whole line, without its line break.
     pub text: String,
 }
@@ -41,7 +42,10 @@ pub(crate) struct Match {
 /// What a search found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Found {
+    /// The lines that matched.
     pub matches: Vec<Match>,
+    /// How many matches there are on them.
+    pub count: usize,
     /// How many files matched.
     pub files: usize,
     /// Whether matches were left out after [`MAX_MATCHES`].
@@ -136,19 +140,27 @@ pub(crate) fn find(sources: &[Source], query: &str, match_case: bool) -> Found {
             } else {
                 std::borrow::Cow::Owned(line.to_ascii_lowercase())
             };
+            let mut marks = Vec::new();
             for (start, _) in hay.match_indices(needle.as_str()) {
-                if found.matches.len() == MAX_MATCHES {
+                if found.count == MAX_MATCHES {
                     found.more = true;
-                    return found;
+                    break;
                 }
+                found.count += 1;
+                marks.push(start..start + needle.len());
+            }
+            if !marks.is_empty() {
                 in_file = true;
                 found.matches.push(Match {
                     source: s,
                     line: n,
-                    start,
-                    end: start + needle.len(),
+                    marks,
                     text: line.to_owned(),
                 });
+            }
+            if found.more {
+                found.files += 1;
+                return found;
             }
         }
         found.files += usize::from(in_file);
@@ -157,6 +169,10 @@ pub(crate) fn find(sources: &[Source], query: &str, match_case: bool) -> Found {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::single_range_in_vec_init,
+    reason = "a list of marks that holds one"
+)]
 mod tests {
     use super::*;
 
@@ -177,28 +193,29 @@ mod tests {
         ];
         let f = find(&sources, "fare", false);
         assert_eq!(f.files, 2);
-        assert_eq!(f.matches.len(), 4);
+        assert_eq!(f.count, 4);
         let at: Vec<_> = f
             .matches
             .iter()
-            .map(|m| (m.source, m.line, m.start, m.end))
+            .map(|m| (m.source, m.line, m.marks.clone()))
             .collect();
         assert_eq!(
             at,
-            vec![(0, 0, 0, 4), (0, 1, 6, 10), (0, 1, 12, 16), (1, 0, 7, 11)]
+            vec![
+                (0, 0, vec![0..4]),
+                (0, 1, vec![6..10, 12..16]),
+                (1, 0, vec![7..11])
+            ],
+            "one row a line, each match marked"
         );
         assert_eq!(f.matches[1].text, "print(fare, FARE)");
         let exact = find(&sources, "FARE", true);
-        assert_eq!(exact.matches.len(), 1, "match case");
+        assert_eq!(exact.count, 1, "match case");
         assert!(find(&sources, "", false).matches.is_empty(), "empty query");
         let unicode = [source("u.md", "Größe größe ÖL\n")];
-        let m = &find(&unicode, "größe", false).matches;
+        let m = &find(&unicode, "größe", false).matches[0].marks;
         assert_eq!(m.len(), 2);
-        assert_eq!(
-            &unicode[0].text[m[1].start..m[1].end],
-            "größe",
-            "bytes line up"
-        );
+        assert_eq!(&unicode[0].text[m[1].clone()], "größe", "bytes line up");
         assert!(
             find(&unicode, "öl", false).matches.is_empty(),
             "ASCII case only"
@@ -209,8 +226,13 @@ mod tests {
     fn stops_at_the_limit() {
         let many = "x\n".repeat(MAX_MATCHES + 10);
         let f = find(&[source("x.txt", &many)], "x", false);
+        assert_eq!(f.count, MAX_MATCHES);
         assert_eq!(f.matches.len(), MAX_MATCHES);
         assert!(f.more);
+        assert_eq!(f.files, 1);
+        let wide = "x".repeat(MAX_MATCHES + 1);
+        let f = find(&[source("w.txt", &wide)], "x", false);
+        assert_eq!((f.count, f.matches.len()), (MAX_MATCHES, 1), "cut mid-line");
     }
 
     #[test]

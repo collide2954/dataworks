@@ -170,8 +170,8 @@ pub(crate) struct NavItem {
     pub detail: String,
     /// Shown at the row's right end.
     pub trailing: String,
-    /// Bytes of the title to mark, as a found match.
-    pub mark: Option<Range<usize>>,
+    /// Bytes of the title to mark, as found matches.
+    pub marks: Vec<Range<usize>>,
     pub depth: usize,
     pub place: Place,
 }
@@ -373,7 +373,7 @@ impl App {
                         title: name,
                         detail: String::new(),
                         trailing: dir,
-                        mark: None,
+                        marks: Vec::new(),
                         depth: 0,
                         place: self.last_place_in(path),
                     },
@@ -615,7 +615,7 @@ impl App {
             file,
             lines,
             line: m.line + 1,
-            mark: m.start..m.end,
+            marks: m.marks.clone(),
         })
     }
 }
@@ -643,8 +643,8 @@ pub(crate) struct Preview {
     pub lines: Vec<(usize, String, Vec<dataworks_lang::Span>)>,
     /// The match's line, 1-based.
     pub line: usize,
-    /// The match's bytes on its line.
-    pub mark: Range<usize>,
+    /// The matches' bytes on their line.
+    pub marks: Vec<Range<usize>>,
 }
 
 fn place_caret(doc: &mut super::Document, place: &Place) {
@@ -670,7 +670,7 @@ fn structure_items(p: &NavPopup) -> Vec<NavItem> {
                     title: s.name.clone(),
                     detail: s.detail.clone(),
                     trailing: String::new(),
-                    mark: None,
+                    marks: Vec::new(),
                     // A filtered list is flat.
                     depth: if query.is_empty() { s.depth } else { 0 },
                     place: Place::at(p.path.clone(), s.line + 1, s.column + 1),
@@ -694,8 +694,9 @@ fn found_items(p: &NavPopup) -> Vec<NavItem> {
         .map(|m| {
             let source = &sources[m.source];
             // Leading space is dropped, and a long line is cut to the part
-            // around the match; the mark moves with them.
-            let (title, mark) = clip(&m.text, m.start..m.end);
+            // around the first match; the marks move with them.
+            let (title, marks) = clip(&m.text, &m.marks);
+            let first = m.marks.first().map_or((0, 0), |r| (r.start, r.end));
             let name = source
                 .path
                 .file_name()
@@ -705,13 +706,13 @@ fn found_items(p: &NavPopup) -> Vec<NavItem> {
                 title,
                 detail: String::new(),
                 trailing: format!("{name} {}", m.line + 1),
-                mark: Some(mark),
+                marks,
                 depth: 0,
                 place: Place {
                     path: source.path.clone(),
                     line: m.line + 1,
                     column: 1,
-                    select: Some((m.start, m.end)),
+                    select: Some(first),
                 },
             }
         })
@@ -720,17 +721,22 @@ fn found_items(p: &NavPopup) -> Vec<NavItem> {
 
 /// Characters kept before a match when a long line is cut.
 const BEFORE: usize = 40;
+/// How far into a line a match may end before the line is cut in front of
+/// it: about what a row shows.
+const FITS: usize = 80;
 /// The most characters of a line shown.
 const SHOWN: usize = 120;
 
-/// `line` without its leading space, cut to the part around `mark` if it is
-/// long, with `…` where it was cut; and where the mark is in it.
-fn clip(line: &str, mark: Range<usize>) -> (String, Range<usize>) {
+/// `line` without its leading space, cut to the part around the first of
+/// `marks` if it is long, with `…` where it was cut; and where the marks
+/// still shown are in it.
+fn clip(line: &str, marks: &[Range<usize>]) -> (String, Vec<Range<usize>>) {
+    let mark = marks.first().cloned().unwrap_or(0..0);
     let lead = line.len() - line.trim_start().len();
     let mut start = lead.min(mark.start);
     let chars_before = line[start..mark.start].chars().count();
     let mut prefix = "";
-    if chars_before > BEFORE {
+    if line[start..mark.end].chars().count() > FITS && chars_before > BEFORE {
         let skip = chars_before - BEFORE;
         start += line[start..].char_indices().nth(skip).map_or(0, |(i, _)| i);
         prefix = "…";
@@ -746,30 +752,46 @@ fn clip(line: &str, mark: Range<usize>) -> (String, Range<usize>) {
         end = end.max(mark.end);
         suffix = "…";
     }
-    let at = prefix.len() + mark.start - start;
+    let shift = |r: &Range<usize>| prefix.len() + r.start - start..prefix.len() + r.end - start;
     (
         format!("{prefix}{}{suffix}", &line[start..end]),
-        at..at + (mark.end - mark.start),
+        marks
+            .iter()
+            .filter(|r| start <= r.start && r.end <= end)
+            .map(shift)
+            .collect(),
     )
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::single_range_in_vec_init,
+    reason = "a list of marks that holds one"
+)]
 mod tests {
     use super::*;
 
     #[test]
     fn long_lines_are_cut_around_the_match() {
-        let (s, m) = clip("    fare = 1", 4..8);
-        assert_eq!((s.as_str(), m), ("fare = 1", 0..4));
-        let long = format!("{}fare{}", "a".repeat(60), "b".repeat(200));
-        let (s, m) = clip(&long, 60..64);
+        let (s, m) = clip("    fare = fare", &[4..8, 11..15]);
+        assert_eq!((s.as_str(), m), ("fare = fare", vec![0..4, 7..11]));
+        let fits = format!("{}fare", "a".repeat(60));
+        let (s, m) = clip(&fits, &[60..64]);
+        assert_eq!(
+            (s.len(), m),
+            (64, vec![60..64]),
+            "a line that fits is whole"
+        );
+        let long = format!("{}fare{}fare", "a".repeat(100), "b".repeat(200));
+        let (s, m) = clip(&long, &[100..104, 304..308]);
         assert!(s.starts_with('…') && s.ends_with('…'));
-        assert_eq!(&s[m.clone()], "fare");
-        assert_eq!(s[m.start..].chars().count(), 1 + SHOWN - BEFORE - 1 + 1);
+        assert_eq!(m.len(), 1, "a match cut off is not marked");
+        assert_eq!(&s[m[0].clone()], "fare");
+        assert_eq!(s[m[0].start..].chars().count(), 1 + SHOWN - BEFORE - 1 + 1);
         let wide = format!("{}é{}", "ü".repeat(50), "x");
         let at = wide.find('é').unwrap();
-        let (s, m) = clip(&wide, at..at + 2);
-        assert_eq!(&s[m], "é", "multibyte characters stay whole");
+        let (s, m) = clip(&wide, &[at..at + 2]);
+        assert_eq!(&s[m[0].clone()], "é", "multibyte characters stay whole");
     }
 }
 
