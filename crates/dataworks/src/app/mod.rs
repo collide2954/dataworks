@@ -288,6 +288,8 @@ pub(crate) enum Message {
     Preview(PreviewEvent),
     /// Show a linter finding: tab, and the characters it is about.
     ShowProblem(TabId, std::ops::Range<usize>),
+    /// Fold or unfold a file's findings in Problems.
+    FoldProblems(TabId),
     Scrolled(TabId, View),
     /// A mouse-wheel notch: scroll smoothly to this view.
     Wheel(TabId, View),
@@ -1117,6 +1119,7 @@ impl App {
                 Task::none()
             }
             Message::ShowProblem(id, range) => self.show_problem(id, range),
+            Message::FoldProblems(id) => self.fold_problems(id),
             Message::Preview(event) => self.preview_event(event),
             Message::Scrolled(id, view) => self.scrolled(id, view),
             Message::Wheel(id, view) => self.wheel(id, view),

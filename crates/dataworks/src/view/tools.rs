@@ -1239,6 +1239,9 @@ fn problems(app: &App) -> El<'_> {
             continue;
         }
         code.push(problem_file(app, tab, found.len()));
+        if app.lints.folded.contains(&tab.id) {
+            continue;
+        }
         for p in found {
             code.push(
                 button(
@@ -1290,11 +1293,13 @@ fn problem_file<'a>(app: &'a App, tab: &'a crate::app::Tab, found: usize) -> El<
         .zip(app.explorer.root.as_deref())
         .and_then(|(dir, root)| dir.strip_prefix(root).ok())
         .map_or_else(String::new, |dir| dir.display().to_string());
-    row![
+    let chevron = if app.lints.folded.contains(&tab.id) {
+        Icon::ChevronRight
+    } else {
         Icon::ChevronDown
-            .view(12.0)
-            .color(t.text_faint)
-            .width(CHEVRON),
+    };
+    let header = row![
+        chevron.view(12.0).color(t.text_faint).width(CHEVRON),
         super::file_glyph(t, &tab.path, console, 14.0),
         label(tab.title.as_str(), TextSize::Body, t.text),
         label(folder, TextSize::Body, t.text_faint),
@@ -1306,9 +1311,14 @@ fn problem_file<'a>(app: &'a App, tab: &'a crate::app::Tab, found: usize) -> El<
     ]
     .spacing(6)
     .align_y(Alignment::Center)
-    .height(26)
-    .padding([0.0, LIST_PAD])
-    .into()
+    .height(26);
+    // A click folds or unfolds the file's findings.
+    button(header)
+        .padding([0.0, LIST_PAD])
+        .width(Length::Fill)
+        .style(style::ghost(t, false))
+        .on_press(Message::FoldProblems(tab.id))
+        .into()
 }
 
 /// A finding's message, cut to fit, and its line just after it.

@@ -4,7 +4,7 @@
 //! finds in every open SQL editor shows in Problems, a click away from the
 //! code it is about.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use dataworks_editor::Editor;
@@ -34,6 +34,8 @@ pub(crate) struct Lints {
     /// The text each tab was checked at: its revision and line count.
     checked: HashMap<TabId, (u64, usize)>,
     pub problems: Vec<CodeProblem>,
+    /// Files whose findings Problems shows folded away.
+    pub folded: HashSet<TabId>,
 }
 
 /// The findings in `editor`'s text, for tab `tab`.
@@ -136,6 +138,14 @@ impl App {
             self.refresh_matches();
         }
         iced::widget::operation::focus(focus)
+    }
+
+    /// Folds or unfolds a file's findings in Problems.
+    pub(super) fn fold_problems(&mut self, tab: TabId) -> Task<Message> {
+        if !self.lints.folded.remove(&tab) {
+            self.lints.folded.insert(tab);
+        }
+        Task::none()
     }
 
     /// The problems found in tab `tab`, top to bottom.
@@ -249,6 +259,10 @@ mod tests {
         assert_eq!(a.problem_count(), before + 1, "counted");
         // Fixed, then shown: the finding goes.
         let tab = p[0].tab;
+        let _task = a.update(Message::FoldProblems(tab));
+        assert!(a.lints.folded.contains(&tab), "folded");
+        let _task = a.update(Message::FoldProblems(tab));
+        assert!(a.lints.folded.is_empty(), "and back");
         let _task = a.update(Message::ShowProblem(tab, p[0].range.clone()));
         assert_eq!(a.active, Some(tab), "its tab");
         let console = a.tab_mut(tab).unwrap();

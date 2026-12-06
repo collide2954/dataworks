@@ -1509,12 +1509,14 @@ mod tests {
             std::fs::create_dir(d.path().join("sub")).unwrap();
             let q = d.path().join("sub/q.sql");
             std::fs::write(&q, "SELECT 1 WHERE 1 = NULL;\nSELECT 2 WHERE 2 <> NULL;\n").unwrap();
-            open_now(&mut a, q);
+            let qid = open_now(&mut a, q);
             let _task = a.update(Message::Command(Command::FindAction));
             let _task = a.update(Message::SearchClose);
             let _task = a.update(Message::Command(Command::Tool(Tool::Problems)));
             assert_eq!(a.lints.problems.len(), 3);
             render_as(&a, "problems-lint");
+            let _task = a.update(Message::FoldProblems(qid));
+            render_as(&a, "problems-folded");
             a.sql.failed = true;
             render_as(&a, "console-failed");
         }
