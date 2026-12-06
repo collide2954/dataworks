@@ -342,8 +342,8 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::Help => Icon::Sparkles,
         Command::ReportProblem => Icon::Bug,
         Command::About => Icon::Info,
-        Command::IncreaseFontSize => Icon::ZoomIn,
-        Command::DecreaseFontSize => Icon::ZoomOut,
+        Command::IncreaseFontSize | Command::ExtendSelection => Icon::ZoomIn,
+        Command::DecreaseFontSize | Command::ShrinkSelection => Icon::ZoomOut,
         Command::ResetFontSize => Icon::Type,
     }
 }

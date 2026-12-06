@@ -33,6 +33,8 @@ pub(crate) enum Command {
     DuplicateLine,
     MoveLineUp,
     MoveLineDown,
+    ExtendSelection,
+    ShrinkSelection,
     ReformatCode,
     NextProblem,
     PreviousProblem,
@@ -68,7 +70,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 59] = [
+    pub(crate) const ALL: [Self; 61] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -86,6 +88,8 @@ impl Command {
         Self::DuplicateLine,
         Self::MoveLineUp,
         Self::MoveLineDown,
+        Self::ExtendSelection,
+        Self::ShrinkSelection,
         Self::ReformatCode,
         Self::NextProblem,
         Self::PreviousProblem,
@@ -150,6 +154,8 @@ impl Command {
             Self::DuplicateLine => "Duplicate Line or Selection",
             Self::MoveLineUp => "Move Line Up",
             Self::MoveLineDown => "Move Line Down",
+            Self::ExtendSelection => "Extend Selection",
+            Self::ShrinkSelection => "Shrink Selection",
             Self::ReformatCode => "Reformat Code",
             Self::NextProblem => "Next Highlighted Error",
             Self::PreviousProblem => "Previous Highlighted Error",
@@ -380,7 +386,7 @@ const fn physical_char(physical: Physical) -> Option<char> {
 
 /// The macOS bindings.
 fn mac_bindings() -> Vec<(Chord, Command)> {
-    use KeyCode::{Char, Enter, F, Left, Right};
+    use KeyCode::{Char, Down, Enter, F, Left, Right, Up};
     let c = Chord::new;
     vec![
         (c(Char('o')).shift().logo(), Command::GoToFile),
@@ -397,6 +403,8 @@ fn mac_bindings() -> Vec<(Chord, Command)> {
         (c(Char('r')).logo(), Command::Replace),
         (c(Char('/')).logo(), Command::CommentLine),
         (c(Char('d')).logo(), Command::DuplicateLine),
+        (c(Up).alt(), Command::ExtendSelection),
+        (c(Down).alt(), Command::ShrinkSelection),
         (c(Char('z')).logo(), Command::Undo),
         (c(Char('z')).shift().logo(), Command::Redo),
         (c(Char('l')).alt().logo(), Command::ReformatCode),
@@ -438,6 +446,8 @@ fn other_bindings() -> Vec<(Chord, Command)> {
         (c(Char('r')).ctrl(), Command::Replace),
         (c(Char('/')).ctrl(), Command::CommentLine),
         (c(Char('d')).ctrl(), Command::DuplicateLine),
+        (c(Char('w')).ctrl(), Command::ExtendSelection),
+        (c(Char('w')).ctrl().shift(), Command::ShrinkSelection),
         (c(Char('z')).ctrl(), Command::Undo),
         (c(Char('z')).ctrl().shift(), Command::Redo),
         (c(Char('l')).ctrl().alt(), Command::ReformatCode),

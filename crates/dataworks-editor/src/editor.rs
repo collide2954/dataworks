@@ -149,6 +149,11 @@ pub enum Action {
         /// Down instead of up.
         down: bool,
     },
+    /// Grows every selection to the next unit around it: word, string,
+    /// brackets, line, block, everything.
+    ExtendSelection,
+    /// Takes back the last [`Action::ExtendSelection`].
+    ShrinkSelection,
     /// Parses for another slice of time while [`Editor::is_parsing`]; the
     /// widget sends it each frame until the parse is done.
     Parse,
@@ -165,6 +170,10 @@ pub struct Editor {
     language: Language,
     pub(crate) line_ending: &'static str,
     revision: u64,
+    /// The selections before each Extend Selection, for Shrink Selection.
+    pub(crate) grown: Vec<Selections>,
+    /// The selections the last Extend Selection made.
+    pub(crate) grown_to: Option<Selections>,
     /// The view's scroll position and size.
     pub view: View,
 }
@@ -181,6 +190,8 @@ impl Clone for Editor {
             language: self.language,
             line_ending: self.line_ending,
             revision: self.revision,
+            grown: self.grown.clone(),
+            grown_to: self.grown_to.clone(),
             view: self.view.clone(),
         }
     }
@@ -234,6 +245,8 @@ impl Editor {
             syntax,
             language,
             revision: 0,
+            grown: Vec::new(),
+            grown_to: None,
             view: View::default(),
         }
     }
@@ -433,7 +446,7 @@ impl Editor {
             }
             Action::Insert(text) => self.insert(&text),
             Action::Paste(text) => self.paste(&text),
-            Action::Enter => self.enter(),
+            Action::Enter => self.enter_placed(),
             Action::Backspace => self.backspace(),
             Action::Delete => self.delete(),
             Action::DeleteWordLeft => self.delete_to(Motion::WordLeft),
@@ -461,6 +474,8 @@ impl Editor {
             Action::Duplicate => self.duplicate(),
             Action::DeleteLines => self.delete_lines(),
             Action::MoveLines { down } => self.move_lines(down),
+            Action::ExtendSelection => self.extend_selection(),
+            Action::ShrinkSelection => self.shrink_selection(),
             Action::Parse => {}
         }
         if let Some(syntax) = &mut self.syntax {
@@ -671,6 +686,12 @@ impl Editor {
 
     /// Replaces every selection with `text`, carets after it.
     fn insert(&mut self, text: &str) {
+        let mut one = text.chars();
+        if let (Some(c), None) = (one.next(), one.next())
+            && self.type_char(c)
+        {
+            return;
+        }
         let mut chars = text.chars();
         let run = match (chars.next(), chars.next()) {
             (Some(c), None) if Class::of(c) != Class::Space && Class::of(c) != Class::Break => {
@@ -720,27 +741,6 @@ impl Editor {
         }
     }
 
-    fn enter(&mut self) {
-        let edits = self
-            .selections
-            .all()
-            .iter()
-            .map(|s| {
-                let (line, column) = self.line_column(s.range().start);
-                let current = self.rope.line(line);
-                let indent = text::indent_len(current).min(column);
-                let mut text: String = self.line_ending.to_owned();
-                text.extend(current.chars().take(indent));
-                let before: String = current.chars().take(column).collect();
-                if self.language == Language::Python && before.trim_end().ends_with(':') {
-                    text.push_str(&" ".repeat(text::TAB_WIDTH));
-                }
-                (s.range(), text)
-            })
-            .collect();
-        self.transact(edits, None, Self::after_inserts);
-    }
-
     /// Deletes each selection, or for a caret the range `f` gives.
     fn delete_each(&mut self, run: Option<Run>, f: impl Fn(&Self, usize) -> Range<usize>) {
         let edits = self
@@ -764,6 +764,9 @@ impl Editor {
 
     fn backspace(&mut self) {
         self.delete_each(Some(Run::Delete), |e, pos| {
+            if let Some(pair) = e.empty_pair(pos) {
+                return pair;
+            }
             let (line, column) = e.line_column(pos);
             let before: String = e.rope.line(line).chars().take(column).collect();
             if column > 0 && before.chars().all(|c| c == ' ') {

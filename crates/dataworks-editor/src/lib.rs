@@ -25,6 +25,7 @@ mod history;
 mod lines;
 mod motion;
 mod multi;
+mod pairs;
 #[cfg(test)]
 mod props;
 mod selection;

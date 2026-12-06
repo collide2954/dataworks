@@ -2,7 +2,8 @@
 //! Editing commands from the app's keymap, JetBrains style: Undo and Redo
 //! (Ctrl+Z and Ctrl+Shift+Z, ⌘Z and ⇧⌘Z on macOS), Comment with Line
 //! Comment (Ctrl+/, ⌘/), Duplicate Line or Selection (Ctrl+D, ⌘D) and
-//! Move Line Up and Down (Alt+Shift+↑/↓, ⌥⇧↑/↓). They act on the active
+//! Move Line Up and Down (Alt+Shift+↑/↓, ⌥⇧↑/↓), and Extend and Shrink
+//! Selection (Ctrl+W and Ctrl+Shift+W, ⌥↑ and ⌥↓). They act on the active
 //! file or console, on every line each caret or selection touches; the
 //! editor itself does the work.
 
@@ -20,6 +21,8 @@ pub(crate) enum LineEdit {
     Duplicate,
     MoveUp,
     MoveDown,
+    Extend,
+    Shrink,
 }
 
 impl LineEdit {
@@ -32,6 +35,8 @@ impl LineEdit {
             Self::Duplicate => Action::Duplicate,
             Self::MoveUp => Action::MoveLines { down: false },
             Self::MoveDown => Action::MoveLines { down: true },
+            Self::Extend => Action::ExtendSelection,
+            Self::Shrink => Action::ShrinkSelection,
         }
     }
 }
@@ -120,6 +125,25 @@ mod tests {
         run(&mut a, Command::MoveLineDown);
         assert_eq!(text(&a), "# x = 1\ny = 2\ny = 2\nz = 3\n", "and down");
         assert_eq!(doc(&mut a).position(), (2, 3), "the caret follows");
+    }
+
+    #[test]
+    fn extends_and_shrinks_the_selection() {
+        let mut a = app(Args::default());
+        let _d = open(&mut a, "a.py", "print(len(trips))\n");
+        let selected = |a: &mut App| doc(a).editor.selected_text();
+        for _ in 0..7 {
+            let _task = a.update(Message::Edit(
+                a.active.unwrap(),
+                Action::Move(Motion::Right, false),
+            ));
+        }
+        run(&mut a, Command::ExtendSelection);
+        assert_eq!(selected(&mut a), "len");
+        run(&mut a, Command::ExtendSelection);
+        assert_eq!(selected(&mut a), "len(trips)");
+        run(&mut a, Command::ShrinkSelection);
+        assert_eq!(selected(&mut a), "len");
     }
 
     #[test]

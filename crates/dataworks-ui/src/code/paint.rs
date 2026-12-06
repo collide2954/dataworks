@@ -36,6 +36,8 @@ pub(super) struct Scene<'a> {
     pub problems: &'a [Range<usize>],
     /// Lines cells start on, in order.
     pub cells: &'a [usize],
+    /// The bracket at the caret and the one matching it.
+    pub brackets: Option<(usize, usize)>,
 }
 
 /// The lines on screen, a row each, from the row drawn `offset` rows from
@@ -189,6 +191,7 @@ impl Row<'_, '_> {
                 };
                 Self::fill(r, self.rect(self.x(from), self.x(to)), palette.selection);
             }
+            self.brackets(r, start, end, text);
             self.guides(r);
             self.text(r, spans);
             self.problems(r, start, end, text);
@@ -224,6 +227,28 @@ impl Row<'_, '_> {
         }
         if grid.gutter {
             self.gutter(r, has_caret, cell);
+        }
+    }
+
+    /// A box behind the bracket at the caret and the one matching it,
+    /// where they are on this line (characters `start..end` of the text).
+    fn brackets<R: renderer::Renderer>(
+        &self,
+        r: &mut R,
+        start: usize,
+        end: usize,
+        text: RopeSlice<'_>,
+    ) {
+        let Some((a, b)) = self.scene.brackets else {
+            return;
+        };
+        for at in [a, b].into_iter().filter(|p| (start..end).contains(p)) {
+            let column = display_column(text, at - start);
+            Self::fill(
+                r,
+                self.rect(self.x(column), self.x(column + 1)),
+                self.scene.palette.bracket,
+            );
         }
     }
 

@@ -1405,6 +1405,8 @@ impl App {
             Command::DuplicateLine => self.edit_lines(LineEdit::Duplicate),
             Command::MoveLineUp => self.edit_lines(LineEdit::MoveUp),
             Command::MoveLineDown => self.edit_lines(LineEdit::MoveDown),
+            Command::ExtendSelection => self.edit_lines(LineEdit::Extend),
+            Command::ShrinkSelection => self.edit_lines(LineEdit::Shrink),
             Command::ReformatCode => self.reformat(),
             Command::RunCell => self.run_cell(false),
             Command::RunCellAndAdvance => self.run_cell(true),

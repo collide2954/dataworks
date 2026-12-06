@@ -71,6 +71,8 @@ pub struct Palette {
     pub run: Color,
     /// The line between cells.
     pub separator: Color,
+    /// Behind the bracket at the caret and the one matching it.
+    pub bracket: Color,
 }
 
 impl Palette {
@@ -92,6 +94,7 @@ impl Palette {
             problem: t.warning,
             run: t.success,
             separator: t.border,
+            bracket: mix(t.bg_base, t.accent, 0.3),
         }
     }
 
@@ -352,6 +355,17 @@ struct State {
     modifiers: keyboard::Modifiers,
     /// The text gliding to where a wheel scroll put it.
     glide: Option<Glide>,
+    /// The matching brackets last found, for the revision and caret they
+    /// were found at.
+    brackets: std::cell::Cell<Option<Brackets>>,
+}
+
+/// Matching brackets found for one revision and caret.
+#[derive(Debug, Clone, Copy)]
+struct Brackets {
+    revision: u64,
+    caret: usize,
+    found: Option<(usize, usize)>,
 }
 
 /// A wheel scroll in motion: the view's top row has already moved, and the
@@ -365,6 +379,30 @@ struct Glide {
 }
 
 impl State {
+    /// The bracket at the primary caret and its match, found again only
+    /// when the text or the caret moved.
+    fn brackets_of(&self, editor: &Editor) -> Option<(usize, usize)> {
+        let revision = editor.revision();
+        let caret = editor.selections().primary().head;
+        if let Some(b) = self.brackets.get()
+            && b.revision == revision
+            && b.caret == caret
+        {
+            return b.found;
+        }
+        let found = if self.focus.is_some() {
+            editor.matching_brackets()
+        } else {
+            None
+        };
+        self.brackets.set(Some(Brackets {
+            revision,
+            caret,
+            found,
+        }));
+        found
+    }
+
     /// How many rows from the view's `top` the text is drawn at `now`.
     #[allow(clippy::cast_possible_truncation, reason = "a few rows")]
     fn glide_offset(&self, top: usize, now: Instant) -> f32 {
@@ -976,6 +1014,7 @@ where
                 hover_gutter,
                 problems: &self.problems,
                 cells: &self.cells,
+                brackets: state.brackets_of(self.editor),
             },
         );
     }
