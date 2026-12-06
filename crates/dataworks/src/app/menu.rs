@@ -59,6 +59,8 @@ pub(crate) enum Target {
     Header(TabId, usize),
     /// A grid's cell: row and column.
     Cell(TabId, u64, usize),
+    /// A plot in the Python Console.
+    Plot(iced::advanced::image::Id),
 }
 
 /// An open menu.
@@ -169,6 +171,7 @@ impl App {
             Target::Editor(id) => self.editor_entries(*id),
             Target::Header(id, col) => self.header_entries(*id, *col),
             Target::Cell(id, row, col) => self.cell_entries(*id, *row, *col),
+            Target::Plot(id) => self.plot_entries(*id),
         };
         menu::tidy(entries)
     }
@@ -236,6 +239,19 @@ impl App {
                 .into(),
         ]);
         e
+    }
+
+    fn plot_entries(&self, id: iced::advanced::image::Id) -> Vec<Entry<Message>> {
+        vec![
+            Item::new("Save Image As…", Message::Plot(super::PlotEvent::Save(id)))
+                .icon(Icon::Download)
+                .enabled(self.plot(id).is_some())
+                .into(),
+            Entry::Separator,
+            Item::new("Clear Console", Message::Python(super::PythonEvent::Clear))
+                .icon(Icon::Trash)
+                .into(),
+        ]
     }
 
     fn tab_entries(&self, id: TabId) -> Vec<Entry<Message>> {
@@ -593,7 +609,7 @@ impl App {
                 });
                 return task;
             }
-            Target::Tree(_) => {}
+            Target::Tree(_) | Target::Plot(_) => {}
         }
         self.menus.open = Some(Menu {
             target,

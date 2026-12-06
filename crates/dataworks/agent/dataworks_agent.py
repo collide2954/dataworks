@@ -5,12 +5,14 @@ DataWorks starts this script with the Python of the project's environment
 and talks to it over the DataWorks Engine Protocol (docs/protocol.md) on
 its standard input and output. It runs code in one namespace that lasts as
 long as the session, reports printed output, results and errors, lists the
-variables, and writes DataFrames to Arrow files the IDE opens.
+variables, writes DataFrames to Arrow files the IDE opens, and sends
+matplotlib figures as PNG images the console shows inline.
 
 It needs nothing but the standard library: MessagePack is coded here.
 """
 
 import ast
+import io
 import os
 import struct
 import sys
@@ -29,6 +31,13 @@ MAX_PAYLOAD = 256 * 1024 * 1024
 # The longest value shown in the variables list.
 SUMMARY_CHARS = 120
 THIS_FILE = os.path.abspath(__file__)
+# The matplotlib backend the agent stands in as: figures are drawn with
+# Agg and sent to the IDE instead of opening windows.
+INLINE_MODULE = "dataworks_inline"
+INLINE_BACKEND = "module://" + INLINE_MODULE
+# Figures are drawn at twice their dpi; the IDE shows them at half their
+# pixel size, so they stay sharp on high-density screens.
+PLOT_SCALE = 2
 
 
 # ------------------------------------------------------------- MessagePack
@@ -313,6 +322,50 @@ def export_frame(value, path):
     raise TypeError("%s is not a DataFrame" % type_name(value))
 
 
+# ------------------------------------------------------------ plots
+
+
+def is_figure(value):
+    """Whether `value` is a matplotlib Figure."""
+    return any(
+        c.__module__ == "matplotlib.figure" and c.__name__ == "Figure"
+        for c in type(value).__mro__
+    )
+
+
+def figure_png(figure):
+    """The PNG bytes of a matplotlib figure."""
+    out = io.BytesIO()
+    figure.savefig(out, format="png", dpi=figure.dpi * PLOT_SCALE, bbox_inches="tight")
+    return out.getvalue()
+
+
+def inline_backend(agent):
+    """The `dataworks_inline` module matplotlib loads as its backend.
+
+    It draws with Agg, and its `show` sends every open figure to the IDE.
+    """
+    module = types.ModuleType(INLINE_MODULE)
+    module.__doc__ = "Shows matplotlib figures in the DataWorks Python Console."
+
+    def show(*args, **kwargs):
+        agent.send_figures()
+
+    def lookup(name):
+        # Agg is imported once matplotlib asks, so the agent starts fast.
+        if name == "FigureCanvas":
+            from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+            module.FigureCanvas = FigureCanvasAgg
+            agent.inline = True
+            return FigureCanvasAgg
+        raise AttributeError(name)
+
+    module.show = show
+    module.__getattr__ = lookup
+    return module
+
+
 # ---------------------------------------------------------------- agent
 
 
@@ -331,6 +384,8 @@ class Agent:
         self.channel = channel
         self.current = 0
         self.busy = False
+        # Whether matplotlib draws with the inline backend.
+        self.inline = False
         self.requests = queue.Queue()
         self.namespace = {"__name__": "__main__", "__builtins__": __builtins__}
 
@@ -377,7 +432,7 @@ class Agent:
                     "language_version": "%d.%d.%d" % sys.version_info[:3],
                     "agent_version": AGENT_VERSION,
                 },
-                "capabilities": ["execute", "variables"],
+                "capabilities": ["execute", "variables", "rich_display"],
             }
         )
 
@@ -405,6 +460,9 @@ class Agent:
                 self.send_error(rid, e)
         finally:
             self.busy = False
+            # As in a notebook, what the code drew shows once it is done,
+            # even when it failed part way.
+            self.send_figures()
             sys.stdout.flush()
             sys.stderr.flush()
         self.send(
@@ -436,6 +494,9 @@ class Agent:
                 self.show(value)
 
     def show(self, value):
+        if is_figure(value):
+            self.send_figure(value)
+            return
         try:
             text = repr(value)
         except Exception as e:  # noqa: BLE001 - a broken __repr__ is the user's
@@ -448,6 +509,31 @@ class Agent:
                 "data": text.encode("utf-8", "replace"),
             }
         )
+
+    def send_figures(self):
+        """Sends every figure open in pyplot, then closes them."""
+        pyplot = sys.modules.get("matplotlib.pyplot")
+        if not self.inline or pyplot is None:
+            return
+        try:
+            for number in pyplot.get_fignums():
+                self.send_figure(pyplot.figure(number))
+            pyplot.close("all")
+        except Exception as e:  # noqa: BLE001 - reported, the session goes on
+            sys.stderr.write("Could not show the figures: %s: %s\n" % (type(e).__name__, e))
+
+    def send_figure(self, figure):
+        """Sends `figure` as a PNG; closes it if pyplot has it open."""
+        try:
+            data = figure_png(figure)
+        except Exception as e:  # noqa: BLE001 - a figure that cannot draw is the user's
+            sys.stderr.write("Could not draw the figure: %s: %s\n" % (type(e).__name__, e))
+            return
+        pyplot = sys.modules.get("matplotlib.pyplot")
+        number = getattr(figure, "number", None)
+        if pyplot is not None and number is not None and number in pyplot.get_fignums():
+            pyplot.close(figure)
+        self.send({"type": "display", "id": self.current, "mime": "image/png", "data": data})
 
     def send_error(self, rid, error):
         tb = traceback.TracebackException.from_exception(error)
@@ -510,6 +596,9 @@ def main():
     os.close(null)
     os.dup2(2, 1)
     agent = Agent(Channel(reader, writer))
+    # matplotlib draws into the console, not windows.
+    os.environ["MPLBACKEND"] = INLINE_BACKEND
+    sys.modules[INLINE_MODULE] = inline_backend(agent)
     sys.stdout = Output(agent, "stdout")
     sys.stderr = Output(agent, "stderr")
     sys.stdin = open(os.devnull, "r")

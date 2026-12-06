@@ -3,13 +3,18 @@
 //! left, its variables on the right, as in JetBrains IDEs.
 
 use dataworks_ui::{Icon, Tokens, fonts, style};
+use iced::widget::image::FilterMethod;
 use iced::widget::text::{Rich, Span};
 use iced::widget::tooltip::Position;
-use iced::widget::{Space, button, column, container, rich_text, row, scrollable, span, text};
-use iced::{Alignment, Background, Length, Padding};
+use iced::widget::{
+    Space, button, column, container, image, rich_text, row, scrollable, span, text,
+};
+use iced::{Alignment, Background, ContentFit, Length, Padding};
 
-use super::{El, INSET, TextSize, empty_state, fitted, label, tip};
-use crate::app::{App, Message, PythonEntry, PythonEvent, RunEvent, Session, SessionStatus};
+use super::{El, INSET, TextSize, empty_state, fitted, label, tip, with_menu};
+use crate::app::{
+    App, MenuTarget, Message, Plot, PythonEntry, PythonEvent, RunEvent, Session, SessionStatus,
+};
 use crate::keymap::Command;
 
 /// Width of the variables pane.
@@ -147,6 +152,7 @@ fn transcript<'a>(app: &'a App, s: &'a Session) -> El<'a> {
             PythonEntry::Result(value) => {
                 lines.extend(value.lines().map(|l| mono(l, t.text)));
             }
+            PythonEntry::Plot(p) => lines.push(plot(p)),
             PythonEntry::Error(traceback) => {
                 for l in traceback {
                     lines.push(traceback_line(t, l, &root));
@@ -167,6 +173,18 @@ fn transcript<'a>(app: &'a App, s: &'a Session) -> El<'a> {
     .height(Length::Fill)
     .width(Length::Fill)
     .into()
+}
+
+/// A plot at its size, narrower when the console is; right-click saves it.
+fn plot(p: &Plot) -> El<'_> {
+    let picture = image(p.handle.clone())
+        .width(Length::Fill)
+        .content_fit(ContentFit::Contain)
+        .filter_method(FilterMethod::Linear);
+    let framed = container(picture)
+        .max_width(p.shown_width())
+        .padding([4.0, 0.0]);
+    with_menu(framed, MenuTarget::Plot(p.handle.id()))
 }
 
 /// A traceback line in red; a frame's file and line link to the code.

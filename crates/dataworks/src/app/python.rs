@@ -70,6 +70,8 @@ pub(crate) enum Entry {
     Output { text: String, error: bool },
     /// The value of the code's last expression.
     Result(String),
+    /// A figure the code drew.
+    Plot(super::Plot),
     /// An exception's traceback, ending with `Name: message`.
     Error(Vec<String>),
     /// A note from DataWorks: started, restarted, exited.
@@ -110,7 +112,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             status: SessionStatus::Starting,
             requests: None,
@@ -542,6 +544,15 @@ impl App {
             Dwp::Display { mime, data, .. } if mime == "text/plain" => {
                 s.push(Entry::Result(String::from_utf8_lossy(&data).into_owned()));
             }
+            Dwp::Display { mime, data, .. } if mime == "image/png" => {
+                match super::Plot::decode(data) {
+                    Ok(plot) => s.push(Entry::Plot(plot)),
+                    Err(e) => s.push(Entry::Output {
+                        text: format!("Could not show the plot: {e}\n"),
+                        error: true,
+                    }),
+                }
+            }
             Dwp::Error {
                 id,
                 name,
@@ -849,6 +860,120 @@ pub(crate) mod tests {
         let Some(TabContent::Table(_)) = a.tab_mut(id).map(|t| &t.content) else {
             unreachable!("a table");
         };
+    }
+
+    /// A stand-in `matplotlib` in the project: pyplot loads its backend as
+    /// matplotlib does, and figures save `fixture`.
+    fn fake_matplotlib(dir: &Path, fixture: &Path) {
+        let files = [
+            (
+                "matplotlib/__init__.py",
+                "import os\nrcParams = {'backend': os.environ.get('MPLBACKEND', 'agg')}\n"
+                    .to_owned(),
+            ),
+            ("matplotlib/backends/__init__.py", String::new()),
+            (
+                "matplotlib/backends/backend_agg.py",
+                "class FigureCanvasAgg:\n    required_interactive_framework = None\n".to_owned(),
+            ),
+            (
+                "matplotlib/figure.py",
+                format!(
+                    "class Figure:\n\
+                     \x20   dpi = 100.0\n\
+                     \x20   def savefig(self, out, format, dpi, bbox_inches):\n\
+                     \x20       assert (format, dpi, bbox_inches) == ('png', 200.0, 'tight')\n\
+                     \x20       out.write(open({fixture:?}, 'rb').read())\n",
+                    fixture = fixture.display().to_string(),
+                ),
+            ),
+            (
+                "matplotlib/pyplot.py",
+                "import importlib, os\n\
+                 from matplotlib.figure import Figure\n\
+                 _mod = importlib.import_module(os.environ['MPLBACKEND'][len('module://'):])\n\
+                 _canvas = _mod.FigureCanvas\n\
+                 _figs = {}\n\
+                 def figure(num=None):\n\
+                 \x20   num = num or max(_figs, default=0) + 1\n\
+                 \x20   if num not in _figs:\n\
+                 \x20       _figs[num] = Figure()\n\
+                 \x20       _figs[num].number = num\n\
+                 \x20   return _figs[num]\n\
+                 def get_fignums():\n\
+                 \x20   return sorted(_figs)\n\
+                 def close(fig):\n\
+                 \x20   if fig == 'all':\n\
+                 \x20       _figs.clear()\n\
+                 \x20   else:\n\
+                 \x20       _figs.pop(fig.number, None)\n\
+                 def show():\n\
+                 \x20   _mod.show()\n"
+                    .to_owned(),
+            ),
+        ];
+        for (name, body) in files {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+    }
+
+    #[test]
+    fn shows_plots_inline() {
+        let Some((d, mut a)) = project_with_python() else {
+            return;
+        };
+        let outside = tempfile::tempdir().unwrap();
+        let fixture = outside.path().join("plot.png");
+        let png = crate::app::plot::tests::png_of(64, 32, png::ColorType::Rgb, &[200, 0, 0]);
+        std::fs::write(&fixture, &png).unwrap();
+        fake_matplotlib(d.path(), &fixture);
+
+        let file = d.path().join("a.py");
+        // A figure shown part way, one left open, and one as the value.
+        let code = "import matplotlib.pyplot as plt\n\
+                    plt.figure()\n\
+                    plt.show()\n\
+                    print('between')\n\
+                    plt.figure()\n";
+        let _task = a.run_python(code.into(), Some(&file), 1, "a.py".into());
+        let mut agent = Agent::spawn(&a);
+        agent.until(&mut a, |a| {
+            a.python
+                .as_ref()
+                .is_some_and(|s| s.status == SessionStatus::Ready && !s.is_busy())
+        });
+        let entries = texts(&a);
+        let shown: Vec<&str> = entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Plot(_) => Some("plot"),
+                Entry::Output { text, .. } => Some(text.as_str()),
+                Entry::Error(_) => Some("error"),
+                _ => None,
+            })
+            .map(str::trim)
+            .collect();
+        assert_eq!(shown, ["plot", "between", "plot"], "{entries:?}");
+        let Some(Entry::Plot(plot)) = entries.iter().find(|e| matches!(e, Entry::Plot(_))) else {
+            unreachable!("a plot");
+        };
+        assert_eq!((plot.width, plot.height), (64, 32));
+        assert_eq!(&plot.png[..], &png[..], "the PNG as drawn");
+
+        let code = "from matplotlib.figure import Figure\nFigure()\n";
+        let _task = a.run_python(code.into(), Some(&file), 1, "a.py".into());
+        agent.until(&mut a, |a| a.python.as_ref().is_some_and(|s| !s.is_busy()));
+        let entries = texts(&a);
+        assert!(
+            matches!(entries.last(), Some(Entry::Plot(_))),
+            "a figure value draws: {entries:?}"
+        );
+        assert!(
+            !entries.iter().any(|e| matches!(e, Entry::Result(_))),
+            "no repr"
+        );
     }
 
     #[test]

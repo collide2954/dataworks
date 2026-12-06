@@ -131,7 +131,8 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Python agent (runs code and reports live objects) started with the pixi environment's Python
 - [ ] Rust-side language intelligence: completion and diagnostics from our own parsers + live runtime state
 - [x] Python Console and variables, with DataFrames opened as tables
-- [ ] Rich display in the console (PNG and SVG plots)
+- [x] matplotlib plots shown inline in the Python Console, saved as PNG from a right-click
+- [ ] SVG plots, and a Plots tool window that keeps every plot of the session
 - [ ] Terminal tool window (a shell in the project folder with the pixi environment active)
 - [x] `# %%` cells in `.py` files, run one at a time in the Python Console
 - [ ] `-- %%` cells in `.sql` files; cell outputs cached in `.dataworks/`

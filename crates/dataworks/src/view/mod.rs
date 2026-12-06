@@ -1099,6 +1099,44 @@ mod tests {
     /// A split editor shows both groups and a divider; a dragged tab
     /// lights the edge it would split the editor at.
     #[test]
+    fn renders_plots_in_the_python_console() {
+        use crate::app::{Plot, PythonEntry, Session, SessionStatus};
+        let d = workspace();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        a.motion = false;
+        let _csv = open_now(&mut a, d.path().join("t.csv"));
+        let _task = a.update(Message::Command(Command::Tool(Tool::Python)));
+        a.layout.bottom = 420.0;
+        let png = crate::app::plot::tests::png_of(1200, 560, png::ColorType::Rgb, &[53, 116, 240]);
+        let plot = Plot::decode(png).unwrap();
+        let id = plot.handle.id();
+        let mut s = Session::new();
+        s.status = SessionStatus::Ready;
+        s.version = Some("3.13.1".into());
+        s.push(PythonEntry::Input {
+            title: "plots.py: People per borough".into(),
+            code: "fig, ax = plt.subplots()\nax.bar(boroughs, people)".into(),
+        });
+        s.push(PythonEntry::Plot(plot));
+        a.python = Some(s);
+        render_as(&a, "python-plot");
+        let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::Plot(id))));
+        let labels: Vec<String> = a
+            .menu_entries()
+            .iter()
+            .filter_map(|e| match e {
+                dataworks_ui::menu::Entry::Item(i) => Some(i.label.clone()),
+                dataworks_ui::menu::Entry::Separator => None,
+            })
+            .collect();
+        assert_eq!(labels, ["Save Image As…", "Clear Console"]);
+        render_as(&a, "python-plot-menu");
+    }
+
+    #[test]
     fn renders_the_split_editor_and_drop_edges() {
         use crate::app::{SplitAxis, SplitEvent, TabEvent};
         let d = workspace();

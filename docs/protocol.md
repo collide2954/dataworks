@@ -28,7 +28,7 @@ goes to the agent's standard error, which the IDE shows as such.
 | A→C | `welcome` | Language, versions, capabilities |
 | C→A | `execute` | Run code (`id`, `code`, `silent`, and optionally the `file` and 0-based `line` it is from, for tracebacks) |
 | A→C | `stream` | stdout/stderr chunk for `id` |
-| A→C | `display` | Rich output (`mime`, binary `data`), e.g. a PNG plot |
+| A→C | `display` | Rich output (`mime`, binary `data`): `text/plain` for a value, `image/png` for a plot |
 | A→C | `error` | Exception name, value, traceback |
 | A→C | `execute_done` | Final status and duration |
 | C→A | `interrupt` | Interrupt the running request |
@@ -38,6 +38,14 @@ goes to the agent's standard error, which the IDE shows as such.
 | C→A | `fetch_frame` / A→C `frame_chunk` + Arrow frame | Stream rows of a dataframe |
 | C→A | `export_frame` / A→C `frame_exported` | Write a dataframe to an Arrow IPC file the IDE opens as a table |
 | C→A | `shutdown` | Exit cleanly |
+
+An agent with the `rich_display` capability sends plots as `image/png`
+`display` messages, drawn at twice their size; the IDE shows them at half
+their pixel size, so they stay sharp on high-density screens. The Python agent
+stands in as matplotlib's backend (`MPLBACKEND=module://dataworks_inline`):
+`plt.show()` sends the open figures at once, figures still open when a run
+ends are sent then, and a `Figure` as a cell's last value is drawn instead of
+printed.
 
 The Rust definitions in `crates/dataworks-protocol` are normative; agents in
 other languages are validated against conformance fixtures generated from them.

@@ -108,7 +108,9 @@ A Python file can be split into cells with `# %%` lines, as in PyCharm and
 VS Code. Ctrl+Enter (⌘↩ on macOS) runs the cell at the caret in the Python
 Console, Shift+Enter runs it and moves to the next one, and Alt+Shift+E runs
 the selection. The console keeps its variables between runs and lists them
-beside the output. A pandas or polars DataFrame opens as a table with a click.
+beside the output. A pandas or polars DataFrame opens as a table with a click,
+and matplotlib figures are drawn in the console; right-click one to save it as
+a PNG.
 
 ![A Python file split into cells, run one at a time in the Python Console](docs/screenshots/python-cells.png)
 

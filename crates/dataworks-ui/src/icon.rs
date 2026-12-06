@@ -100,6 +100,7 @@ pub enum Icon {
     Columns,
     Rows,
     ArrowLeftRight,
+    Download,
 }
 
 impl Icon {
@@ -198,6 +199,7 @@ impl Icon {
             Self::Columns => '\u{e098}',
             Self::Rows => '\u{e439}',
             Self::ArrowLeftRight => '\u{e24a}',
+            Self::Download => '\u{e0b2}',
         }
     }
 
@@ -318,6 +320,7 @@ mod tests {
             Icon::Columns,
             Icon::Rows,
             Icon::ArrowLeftRight,
+            Icon::Download,
         ];
         let mut seen = std::collections::HashSet::new();
         for icon in all {

@@ -15,6 +15,7 @@ mod lines;
 mod lint;
 mod menu;
 mod navigate;
+pub(crate) mod plot;
 mod preview;
 mod python;
 mod run;
@@ -73,6 +74,7 @@ pub(crate) use navigate::{
     LIST_HEIGHT as NAV_LIST_HEIGHT, LIST_PAD as NAV_LIST_PAD, NAV_INPUT, NAV_LIST, NavEvent,
     NavIcon, NavItem, Navigator, Preview, ROW as NAV_ROW,
 };
+pub(crate) use plot::{Plot, PlotEvent};
 pub(crate) use preview::{DELAY as PREVIEW_DELAY, FilePreview, PreviewEvent, Previews};
 #[cfg(test)]
 pub(crate) use preview::{read as read_preview, summarize_now};
@@ -316,6 +318,7 @@ pub(crate) enum Message {
     /// Switch a result between its grid and its chart.
     ToggleChart(TabId),
     Export(ExportEvent),
+    Plot(PlotEvent),
     /// Right-click menus.
     Menu(MenuEvent),
     /// Recent Files, File Structure, Find in Files.
@@ -329,6 +332,10 @@ pub(crate) enum Message {
     /// Dragging, pinning and previewing tabs.
     Tab(TabEvent),
 }
+
+/// The Python Console's height when `--run-cells` shows what cells print
+/// and draw.
+const CELLS_CONSOLE: f32 = 420.0;
 
 /// What to run once the first file opens.
 enum FirstRun {
@@ -1114,6 +1121,7 @@ impl App {
             Message::Find(event) => self.find_event(event),
             Message::ToggleChart(id) => self.toggle_chart(id),
             Message::Export(event) => self.export_event(event),
+            Message::Plot(event) => self.plot_event(event),
             Message::Menu(event) => self.menu_event(event),
             Message::Balloon(event) => self.balloon_event(event),
             Message::Zoom(notches) => self.zoom_by(notches),
@@ -1551,7 +1559,11 @@ impl App {
                 let filter = Task::batch([self.filter_when_ready(), self.clean_when_ready()]);
                 let run = match self.pending_run.take() {
                     Some(FirstRun::File) => self.run_event(RunEvent::Start),
-                    Some(FirstRun::Cells) => self.run_all_cells(id),
+                    Some(FirstRun::Cells) => {
+                        // Room for the output as well as the code.
+                        self.layout.bottom = self.layout.bottom.max(CELLS_CONSOLE);
+                        self.run_all_cells(id)
+                    }
                     None => Task::none(),
                 };
                 let line = self.go_to_pending_line();
