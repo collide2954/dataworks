@@ -394,10 +394,13 @@ impl App {
         {
             e.push(Entry::Separator);
             e.push(
-                Item::new(format!("Run {}", tab.title), Message::Command(Command::Run))
-                    .icon(Icon::Play)
-                    .shortcut(self.keymap.shortcut(Command::Run))
-                    .into(),
+                Item::new(
+                    format!("Run '{}'", tab.title),
+                    Message::Command(Command::Run),
+                )
+                .icon(Icon::Play)
+                .shortcut(self.keymap.shortcut(Command::Run))
+                .into(),
             );
         }
         e
@@ -508,14 +511,17 @@ impl App {
                     .into(),
             );
             e.push(
-                Item::new(format!("Run {}", tab.title), Message::Command(Command::Run))
-                    .icon(if has_cells {
-                        Icon::SquareCode
-                    } else {
-                        Icon::Play
-                    })
-                    .shortcut(self.keymap.shortcut(Command::Run))
-                    .into(),
+                Item::new(
+                    format!("Run '{}'", tab.title),
+                    Message::Command(Command::Run),
+                )
+                .icon(if has_cells {
+                    Icon::SquareCode
+                } else {
+                    Icon::Play
+                })
+                .shortcut(self.keymap.shortcut(Command::Run))
+                .into(),
             );
             e.push(Entry::Separator);
         }
