@@ -99,6 +99,7 @@ pub enum Icon {
     PinOff,
     Columns,
     Rows,
+    ArrowLeftRight,
 }
 
 impl Icon {
@@ -196,6 +197,7 @@ impl Icon {
             Self::PinOff => '\u{e2b6}',
             Self::Columns => '\u{e098}',
             Self::Rows => '\u{e439}',
+            Self::ArrowLeftRight => '\u{e24a}',
         }
     }
 
@@ -315,6 +317,7 @@ mod tests {
             Icon::PinOff,
             Icon::Columns,
             Icon::Rows,
+            Icon::ArrowLeftRight,
         ];
         let mut seen = std::collections::HashSet::new();
         for icon in all {

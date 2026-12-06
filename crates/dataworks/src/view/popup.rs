@@ -320,13 +320,16 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::FindAction => Icon::Command,
         Command::NewConsole => Icon::Database,
         Command::Tool(tool) => tool.icon(),
-        Command::HideAllTools => Icon::Maximize,
+        Command::HideAllTools | Command::Unsplit => Icon::Maximize,
         Command::SaveAll => Icon::CircleCheck,
         Command::Run | Command::RunCell | Command::RunCellAndAdvance | Command::RunSelection => {
             Icon::Play
         }
         Command::Stop => Icon::CircleX,
         Command::CloseTab => Icon::Close,
+        Command::SplitRight => Icon::Columns,
+        Command::SplitDown => Icon::Rows,
+        Command::MoveToOppositeGroup => Icon::ArrowLeftRight,
         Command::NextTab | Command::Redo => Icon::ChevronRight,
         Command::Undo => Icon::CornerDownLeft,
         Command::PreviousTab => Icon::ChevronDown,

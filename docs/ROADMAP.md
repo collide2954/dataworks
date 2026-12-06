@@ -122,7 +122,8 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Folds and tree nodes open at once, as in JetBrains IDEs: motion is kept for things that arrive, not for structure
 - [x] Recent Files (Ctrl+E), Back and Forward (Ctrl+Alt+Left/Right and the mouse side buttons), Find in Files (Ctrl+Shift+F) with a preview, File Structure (Ctrl+F12) for Python, SQL and Markdown
 - [x] Tabs: drag to reorder, preview tabs (italic until edited or double-clicked), pinned tabs, double-click to maximize the editor
-- [ ] Split the editor right or down, or by dragging a tab to an edge
+- [x] Split the editor right or down (Split and Move, Move to Opposite Group, Unsplit All), or by dragging a tab to an edge; the split is remembered with the project
+- [ ] Split Right and Split Down that show the same file in both groups, with one buffer and a caret and scroll position per group
 - [x] Ctrl+wheel zoom (and Alt+Shift+. or ,) with a font size hint; a tooltip with name and shortcut on every toolbar and stripe button
 
 ## M4: Language agents

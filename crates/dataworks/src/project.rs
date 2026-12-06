@@ -117,12 +117,25 @@ pub(crate) struct ProjectState {
     pub active: Option<usize>,
     /// Which of `tabs` are pinned.
     pub pinned: Vec<usize>,
+    /// The editor's split, if it is split.
+    pub split: Option<SavedSplit>,
     /// Recent Files, the latest first, relative to the project folder
     /// where possible.
     pub recent: Vec<PathBuf>,
     /// Cleaning steps by file (relative to the project folder where
     /// possible), each on or off, sorted by file.
     pub cleaning: Cleaning,
+}
+
+/// A split editor as saved.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SavedSplit {
+    /// The second group is below the first, not beside it.
+    pub down: bool,
+    /// The first group's share of the editor.
+    pub ratio: f32,
+    /// Which of the tabs are in the second group.
+    pub second: Vec<usize>,
 }
 
 /// Cleaning steps by file, each on or off.
@@ -172,37 +185,12 @@ impl ProjectState {
             }
         }
         if let Some(tabs) = table.get("tabs").and_then(toml::Value::as_table) {
-            out.tabs = tabs
-                .get("open")
-                .and_then(toml::Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(toml::Value::as_str)
-                .map(PathBuf::from)
-                .collect();
-            out.recent = tabs
-                .get("recent")
-                .and_then(toml::Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(toml::Value::as_str)
-                .map(PathBuf::from)
-                .collect();
-            out.active = tabs
-                .get("active")
-                .and_then(toml::Value::as_integer)
-                .and_then(|i| usize::try_from(i).ok())
-                .filter(|i| *i < out.tabs.len());
-            out.pinned = tabs
-                .get("pinned")
-                .and_then(toml::Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(toml::Value::as_integer)
-                .filter_map(|i| usize::try_from(i).ok())
-                .filter(|i| *i < out.tabs.len())
-                .collect();
+            out.read_tabs(tabs);
         }
+        out.split = table
+            .get("split")
+            .and_then(toml::Value::as_table)
+            .and_then(|s| parse_split(s, out.tabs.len()));
         out.cleaning = table
             .get("cleaning")
             .and_then(toml::Value::as_array)
@@ -221,6 +209,41 @@ impl ProjectState {
             })
             .collect();
         Ok(out)
+    }
+
+    /// Reads the `[tabs]` table: open tabs, Recent Files, the active and
+    /// pinned tabs.
+    fn read_tabs(&mut self, tabs: &toml::Table) {
+        self.tabs = tabs
+            .get("open")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .map(PathBuf::from)
+            .collect();
+        self.recent = tabs
+            .get("recent")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .map(PathBuf::from)
+            .collect();
+        self.active = tabs
+            .get("active")
+            .and_then(toml::Value::as_integer)
+            .and_then(|i| usize::try_from(i).ok())
+            .filter(|i| *i < self.tabs.len());
+        self.pinned = tabs
+            .get("pinned")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_integer)
+            .filter_map(|i| usize::try_from(i).ok())
+            .filter(|i| *i < self.tabs.len())
+            .collect();
     }
 
     /// The state as TOML.
@@ -285,7 +308,16 @@ impl ProjectState {
             tool(self.tools.bottom),
             tool(self.tools.right),
         );
-        text + &cleaning
+        let split = self.split.as_ref().map_or_else(String::new, |s| {
+            let second: Vec<String> = s.second.iter().map(ToString::to_string).collect();
+            format!(
+                "\n[split]\ndirection = \"{}\"\nratio = {:.3}\nsecond = [{}]\n",
+                if s.down { "down" } else { "right" },
+                s.ratio,
+                second.join(", ")
+            )
+        });
+        text + &split + &cleaning
     }
 
     /// Writes the state into `dir` (a `.dataworks` folder), creating it.
@@ -294,6 +326,35 @@ impl ProjectState {
         let path = dir.join(FILE);
         fs::write(&path, self.to_toml()).map_err(|e| format!("{}: {e}", path.display()))
     }
+}
+
+/// A `[split]` table, if it names a direction and second-group tabs among
+/// the `tabs` open.
+fn parse_split(table: &toml::Table, tabs: usize) -> Option<SavedSplit> {
+    let down = match table.get("direction")?.as_str()? {
+        "down" => true,
+        "right" => false,
+        _ => return None,
+    };
+    #[expect(clippy::cast_possible_truncation, reason = "a ratio")]
+    let ratio = table
+        .get("ratio")
+        .and_then(toml::Value::as_float)
+        .map_or(0.5, |r| r as f32)
+        .clamp(0.15, 0.85);
+    let second: Vec<usize> = table
+        .get("second")?
+        .as_array()?
+        .iter()
+        .filter_map(toml::Value::as_integer)
+        .filter_map(|i| usize::try_from(i).ok())
+        .filter(|i| *i < tabs)
+        .collect();
+    (!second.is_empty() && second.len() < tabs).then_some(SavedSplit {
+        down,
+        ratio,
+        second,
+    })
 }
 
 /// Creates the `.dataworks` folder, keeping it out of version control.
@@ -520,6 +581,11 @@ mod tests {
         ];
         state.active = Some(1);
         state.pinned = vec![0];
+        state.split = Some(SavedSplit {
+            down: true,
+            ratio: 0.625,
+            second: vec![1],
+        });
         state.recent = vec!["analysis/fares.py".into(), "data/a \"b\".csv".into()];
         state.cleaning = sample_cleaning();
         state.save(&dir).unwrap();

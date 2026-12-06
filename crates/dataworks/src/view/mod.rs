@@ -15,6 +15,7 @@ mod popup;
 mod preview;
 mod python;
 mod settings;
+mod split;
 mod toolbar;
 mod tools;
 pub(crate) mod welcome;
@@ -1093,6 +1094,43 @@ mod tests {
         };
         let mut ui = Simulator::with_size(settings, iced::Size::new(1280.0, 800.0), view(&a));
         assert!(ui.find("Unpin Tab").is_ok() && ui.find("Close All but Pinned").is_ok());
+    }
+
+    /// A split editor shows both groups and a divider; a dragged tab
+    /// lights the edge it would split the editor at.
+    #[test]
+    fn renders_the_split_editor_and_drop_edges() {
+        use crate::app::{SplitAxis, SplitEvent, TabEvent};
+        let d = workspace();
+        std::fs::write(
+            d.path().join("fares.py"),
+            "def fare(trip):\n    return trip.total\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("trips.sql"),
+            "SELECT * FROM trips\nWHERE fare > 10;\n",
+        )
+        .unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        a.motion = false;
+        let fares = open_now(&mut a, d.path().join("fares.py"));
+        let _csv = open_now(&mut a, d.path().join("t.csv"));
+        let sql = open_now(&mut a, d.path().join("trips.sql"));
+        let _task = a.update(Message::Tab(TabEvent::Press(fares)));
+        let enter = |z| Message::Tab(TabEvent::Split(SplitEvent::Enter(z)));
+        let _task = a.update(enter(SplitAxis::Right));
+        render_as(&a, "split-drop");
+        let _task = a.update(Message::Tab(TabEvent::Release));
+        assert!(a.editors.split.is_some());
+        render_as(&a, "split");
+        let _task = a.update(Message::Tab(TabEvent::Press(sql)));
+        let _task = a.update(Message::Tab(TabEvent::Release));
+        let _task = a.update(Message::Command(Command::SplitDown));
+        render_as(&a, "split-down");
     }
 
     /// Pins a notification balloon's pixels and its place in the corner.

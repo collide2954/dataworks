@@ -121,6 +121,7 @@ mod tests {
                 content: TabContent::Table(Box::new(table(df))),
                 pinned: false,
                 preview: false,
+                group: crate::app::Group::First,
             });
         }
         let chart = |a: &App, id| match &a.results.iter().find(|r| r.id == id).unwrap().content {

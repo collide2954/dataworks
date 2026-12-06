@@ -15,8 +15,8 @@ use iced::{Alignment, Color, Length, Padding, Theme};
 use super::{El, INSET, TextSize, count, empty_state, hline, label, thousands, tip};
 use crate::app::{
     App, Completing, Console, Document, FIND_INPUT, FilterEvent, FilterField, Find, FindEvent,
-    Language, MenuEvent, MenuTarget, Message, PreviewEvent, PythonEvent, REPLACE_INPUT, SqlEvent,
-    Suggestions, Tab, TabContent, TabEvent, TabId, Table, console_editor_id,
+    Group, Language, MenuEvent, MenuTarget, Message, PreviewEvent, PythonEvent, REPLACE_INPUT,
+    SqlEvent, Suggestions, Tab, TabContent, TabEvent, TabId, Table, console_editor_id,
 };
 use crate::keymap::{Chord, Command, Keymap};
 use crate::tools::Tool;
@@ -25,6 +25,9 @@ use crate::tools::Tool;
 /// icon starts on the shared [`INSET`] line.
 const TAB_PAD: f32 = 8.0;
 
+/// Below this width the WHERE / ORDER BY bar leaves out the row count.
+const NARROW_BAR: f32 = 600.0;
+
 /// Width of the completion popup, its padding, and its rows' layout.
 const SUGGESTIONS_WIDTH: f32 = 380.0;
 const CARD_PAD: f32 = 4.0;
@@ -32,23 +35,57 @@ const ROW_PAD: f32 = 8.0;
 const ICON_GAP: f32 = 8.0;
 
 pub(super) fn editor(app: &App) -> El<'_> {
-    let t = app.tokens;
-    let Some(tab) = app.active_tab() else {
+    if app.active_tab().is_none() {
         return welcome(app);
+    }
+    let body = match app.editors.split {
+        Some(split) => super::split::groups(app, split.axis, split.ratio),
+        None => group(app, Group::First),
     };
-    let body: El<'_> = match &tab.content {
+    if app.zoom.hint_shown(app.now) {
+        iced::widget::stack![body, zoom_hint(app)].into()
+    } else {
+        body
+    }
+}
+
+/// One tab group: its tabs, then the content of the tab it shows. While a
+/// tab is dragged in a whole editor, its right and bottom edges take the
+/// drop that splits it.
+pub(super) fn group(app: &App, group: Group) -> El<'_> {
+    let t = app.tokens;
+    let body = match app.shown_in(group).and_then(|id| app.tab(id)) {
+        Some(tab) => content(app, tab),
+        None => empty_state(t, "No tab"),
+    };
+    let body = if app.dragging_tab() && app.editors.split.is_none() {
+        super::split::drop_edges(app, body)
+    } else {
+        body
+    };
+    column![tab_strip(app, group), body]
+        .width(Length::Fill)
+        .into()
+}
+
+/// What tab `tab` shows. The find bar sits over the document with the
+/// focus.
+fn content<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
+    let t = app.tokens;
+    match &tab.content {
         TabContent::Loading => empty_state(t, "Loading…"),
         TabContent::Failed(e) => empty_state(t, format!("Cannot open file: {e}")),
         TabContent::Done(msg) => empty_state(t, msg.as_str()),
-        TabContent::Document(doc) => match &app.find {
-            Some(find) => column![
-                find_bar(app, find),
-                hline(t),
-                super::with_menu(document_view(app, tab.id, doc), MenuTarget::Editor(tab.id))
-            ]
-            .into(),
-            None => super::with_menu(document_view(app, tab.id, doc), MenuTarget::Editor(tab.id)),
-        },
+        TabContent::Document(doc) => {
+            let view =
+                super::with_menu(document_view(app, tab.id, doc), MenuTarget::Editor(tab.id));
+            match &app.find {
+                Some(find) if app.active == Some(tab.id) => {
+                    column![find_bar(app, find), hline(t), view].into()
+                }
+                _ => view,
+            }
+        }
         TabContent::Table(table) => column![
             filter_bar(t, tab.id, table),
             hline(t),
@@ -58,13 +95,7 @@ pub(super) fn editor(app: &App) -> El<'_> {
         TabContent::Console(c) => {
             super::with_menu(console_view(app, tab.id, c), MenuTarget::Editor(tab.id))
         }
-    };
-    let body: El<'_> = if app.zoom.hint_shown(app.now) {
-        iced::widget::stack![body, zoom_hint(app)].into()
-    } else {
-        body
-    };
-    column![tab_strip(app), body].width(Length::Fill).into()
+    }
 }
 
 /// The font size after a zoom, with a way back, in the editor's top-right
@@ -97,9 +128,10 @@ fn zoom_hint(app: &App) -> El<'_> {
         .into()
 }
 
-fn tab_strip(app: &App) -> El<'_> {
-    let tabs = app.tabs.iter().map(|tab| {
-        let tab_el = editor_tab(app, tab);
+fn tab_strip(app: &App, group: Group) -> El<'_> {
+    let shown = app.shown_in(group);
+    let tabs = app.tabs.iter().filter(|t| t.group == group).map(|tab| {
+        let tab_el = editor_tab(app, tab, shown == Some(tab.id));
         super::preview::hover(
             app,
             tab_el,
@@ -116,9 +148,8 @@ fn tab_strip(app: &App) -> El<'_> {
 /// An editor tab: pressed to select and drag, double-clicked to keep a
 /// preview or maximize the editor. A pinned tab shows a pin, which unpins
 /// it, where others show a close button; a preview tab's title is italic.
-fn editor_tab<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
+fn editor_tab<'a>(app: &'a App, tab: &'a Tab, active: bool) -> El<'a> {
     let t = app.tokens;
-    let active = app.active == Some(tab.id);
     let id = tab.id;
     let console = matches!(tab.content, TabContent::Console(_));
     let icon = super::file_glyph(t, &tab.path, console, 14.0);
@@ -391,7 +422,7 @@ fn suggestions<'a>(
 
 /// The bar above a table: DataGrip-style `WHERE` and `ORDER BY` fields that
 /// re-query its file, and the row count.
-pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
+pub(super) fn filter_bar<'a>(t: Tokens, id: TabId, table: &'a Table) -> El<'a> {
     let f = &table.filter;
     let ds = &table.dataset;
     let summary = if f.running {
@@ -409,15 +440,16 @@ pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
             count(ds.columns().len(), "column", "columns")
         )
     };
-    let count = label(summary, TextSize::Small, t.text_dim).wrapping(text::Wrapping::None);
+    let count =
+        move || label(summary.clone(), TextSize::Small, t.text_dim).wrapping(text::Wrapping::None);
     if !f.is_available() {
-        return container(count)
+        return container(count())
             .height(32)
             .center_y(32)
             .padding([0.0, INSET])
             .into();
     }
-    let field = |keyword: &'static str, value: &str, which: FilterField, share: u16| {
+    let field = move |keyword: &'static str, value: &'a str, which: FilterField, share: u16| {
         row![
             label(keyword, TextSize::Small, t.syntax().keyword)
                 .font(fonts::MONO)
@@ -441,16 +473,24 @@ pub(super) fn filter_bar(t: Tokens, id: TabId, table: &Table) -> El<'_> {
         .align_y(Alignment::Center)
         .width(Length::FillPortion(share))
     };
-    let divider = container(Space::new().width(1).height(18)).style(style::divider(t));
-    let bar = row![
-        field("WHERE", &f.condition, FilterField::Condition, 3),
-        divider,
-        field("ORDER BY", &f.order, FilterField::Order, 2),
-        count,
-    ]
-    .spacing(12)
-    .align_y(Alignment::Center)
-    .padding([0.0, INSET])
+    // A narrow grid, in a split editor, leaves the count to the status bar
+    // and the tab's card so both fields keep room to type in.
+    let bar = iced::widget::responsive(move |size| {
+        let divider = container(Space::new().width(1).height(18)).style(style::divider(t));
+        let mut bar = row![
+            field("WHERE", &f.condition, FilterField::Condition, 3),
+            divider,
+            field("ORDER BY", &f.order, FilterField::Order, 2),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .padding([0.0, INSET])
+        .height(32);
+        if size.width >= NARROW_BAR {
+            bar = bar.push(count());
+        }
+        bar.into()
+    })
     .height(32);
     match f.error.as_deref().and_then(|e| e.lines().next()) {
         Some(e) => column![

@@ -19,6 +19,7 @@ mod preview;
 mod python;
 mod run;
 mod settings;
+mod split;
 mod sql;
 mod tabs;
 mod transitions;
@@ -80,6 +81,7 @@ pub(crate) use run::{Run, RunEvent, RunStatus, SourceLink, source_link};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
 };
+pub(crate) use split::{Group, SplitAxis, SplitEvent};
 pub(crate) use sql::{
     Completing, Console, SqlEvent, SqlState, Suggestions, console_editor_id, state_dir,
 };
@@ -181,6 +183,8 @@ pub(crate) struct Tab {
     /// title in italics, and replaced by the next file opened that way
     /// until it is edited or double-clicked.
     pub preview: bool,
+    /// Which side of a split editor it is on.
+    pub group: Group,
 }
 
 /// Result of opening a file off the UI thread.
@@ -395,8 +399,8 @@ pub(crate) struct App {
     pub nav: navigate::Navigation,
     /// The editors' font size.
     pub zoom: zoom::Zoom,
-    /// Tab drags and tree double clicks in progress.
-    pub gestures: tabs::Gestures,
+    /// The editor's split, and tab drags in progress.
+    pub editors: tabs::Editors,
     /// The Welcome screen, shown when no project is open.
     pub welcome: Option<Welcome>,
     /// Recently opened projects.
@@ -485,7 +489,7 @@ impl App {
             nav: navigate::Navigation::default(),
             popup: args.search.map(SearchPopup::asked),
             zoom: zoom::Zoom::default(),
-            gestures: tabs::Gestures::default(),
+            editors: tabs::Editors::default(),
             welcome: root.is_none().then(Welcome::default),
             recent: Recent::default(),
             dialog: None,
@@ -759,7 +763,8 @@ impl App {
 
     /// Fetches missing pages for every visible grid.
     fn ensure_visible_pages(&mut self) -> Task<Message> {
-        let ids = [self.active, self.active_result];
+        let other = self.editors.split.and_then(|s| s.other);
+        let ids = [self.active, other, self.active_result];
         Task::batch(ids.into_iter().flatten().map(|id| self.ensure_page(id)))
     }
 
@@ -785,6 +790,7 @@ impl App {
             content: TabContent::Loading,
             pinned: false,
             preview: false,
+            group: self.focus_group(),
         });
         self.active = Some(id);
         Task::perform(blocking(move || load(&path)), move |r| {
@@ -813,7 +819,10 @@ impl App {
             Message::Watch(WatchEvent::Poll) | Message::CloseTab(_) | Message::Command(_)
         );
         let notified = self.notifications.len();
+        let before = self.active;
+        self.focus_clicked(&message);
         let task = self.handle(message);
+        self.settle_split(before);
         self.animate_changes();
         self.announce(notified);
         self.track_place();
@@ -925,6 +934,9 @@ impl App {
                 tab.pinned = true;
             }
         }
+        if let Some(saved) = &state.split {
+            self.restore_split(saved, &ids);
+        }
         tasks
     }
 
@@ -988,6 +1000,7 @@ impl App {
             tabs,
             active,
             pinned,
+            split: self.saved_split(),
             recent,
             cleaning: self.cleaning_state(),
         };
@@ -1357,6 +1370,13 @@ impl App {
             Command::Help => self.help_event(HelpEvent::Open(HelpPage::GettingStarted)),
             Command::About => self.help_event(HelpEvent::Open(HelpPage::About)),
             Command::IncreaseFontSize => self.zoom_points(1.0),
+            Command::SplitRight
+            | Command::SplitDown
+            | Command::MoveToOppositeGroup
+            | Command::Unsplit => {
+                self.split_command(command);
+                Task::none()
+            }
             Command::DecreaseFontSize => self.zoom_points(-1.0),
             Command::ResetFontSize => {
                 self.zoom_to(zoom::DEFAULT);
@@ -1428,9 +1448,17 @@ impl App {
         }
     }
 
+    /// Selects the next or previous tab of the group with the focus.
     fn cycle_tab(&mut self, forward: bool) -> Task<Message> {
-        let n = self.tabs.len();
-        let Some(i) = self.tabs.iter().position(|t| Some(t.id) == self.active) else {
+        let group = self.focus_group();
+        let ids: Vec<TabId> = self
+            .tabs
+            .iter()
+            .filter(|t| t.group == group)
+            .map(|t| t.id)
+            .collect();
+        let n = ids.len();
+        let Some(i) = ids.iter().position(|id| Some(*id) == self.active) else {
             return Task::none();
         };
         let next = if forward {
@@ -1438,7 +1466,7 @@ impl App {
         } else {
             (i + n - 1) % n
         };
-        let id = self.tabs[next].id;
+        let id = ids[next];
         self.active = Some(id);
         self.ensure_page(id)
     }
@@ -1587,9 +1615,12 @@ impl App {
             self.closed_documents.push((tab.path, doc.text()));
         }
         if self.active == Some(id) {
-            self.active = self
-                .tabs
-                .get(i.min(self.tabs.len().saturating_sub(1)))
+            // The next tab in its group, else the one before.
+            let group = |t: &&Tab| t.group == tab.group;
+            self.active = self.tabs[i..]
+                .iter()
+                .find(group)
+                .or_else(|| self.tabs[..i].iter().rev().find(group))
                 .map(|t| t.id);
         }
     }

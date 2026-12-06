@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use iced::Task;
 
+use super::split::{Split, SplitAxis, SplitEvent};
 use super::{App, Message, TabContent, TabId};
 use crate::keymap::Command;
 
@@ -15,7 +16,7 @@ use crate::keymap::Command;
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// What a tab, or a file in the Project tree, was asked to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TabEvent {
     /// A left press on a tab: selects it and starts dragging it.
     Press(TabId),
@@ -32,13 +33,25 @@ pub(crate) enum TabEvent {
     /// A click on a file in the Project tree: opens it in the preview tab,
     /// or, the second click of a double click, keeps it.
     TreeClick(PathBuf),
+    /// Dragging over the editor and its divider.
+    Split(SplitEvent),
+    /// Moves a tab into a new group that way, or (`None`) to the other
+    /// group.
+    ToGroup(TabId, Option<SplitAxis>),
 }
 
-/// Pointer gestures on tabs and tree rows in progress.
+/// The editor's split, and pointer gestures on tabs and tree rows in
+/// progress.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Gestures {
+pub(crate) struct Editors {
+    /// The split, if the editor is split.
+    pub split: Option<Split>,
     /// The tab being dragged.
     pub drag: Option<TabId>,
+    /// Where a dragged tab would split the editor if dropped now.
+    pub zone: Option<SplitAxis>,
+    /// The split's ratio when its divider was pressed.
+    pub divider: Option<f32>,
     /// The tree row last clicked, and when.
     tree_click: Option<(PathBuf, Instant)>,
 }
@@ -47,18 +60,30 @@ impl App {
     pub(super) fn tab_event(&mut self, event: TabEvent) -> Task<Message> {
         match event {
             TabEvent::Press(id) => {
-                self.gestures.drag = Some(id);
+                self.editors.drag = Some(id);
                 self.active = Some(id);
                 self.ensure_page(id)
             }
             TabEvent::Enter(id) => {
-                if let Some(dragged) = self.gestures.drag {
+                if let Some(dragged) = self.editors.drag {
                     self.move_tab(dragged, id);
                 }
                 Task::none()
             }
             TabEvent::Release => {
-                self.gestures.drag = None;
+                let zone = self.editors.zone.take();
+                if let (Some(id), Some(axis)) = (self.editors.drag.take(), zone) {
+                    self.split_move(id, axis);
+                }
+                Task::none()
+            }
+            TabEvent::Split(event) => self.split_event(event),
+            TabEvent::ToGroup(id, Some(axis)) => {
+                self.split_move(id, axis);
+                Task::none()
+            }
+            TabEvent::ToGroup(id, None) => {
+                self.move_to_opposite(id);
                 Task::none()
             }
             TabEvent::DoubleClick(id) => match self.tabs.iter_mut().find(|t| t.id == id) {
@@ -91,10 +116,10 @@ impl App {
             }
             TabEvent::TreeClick(path) => {
                 let now = Instant::now();
-                let double = self.gestures.tree_click.as_ref().is_some_and(|(p, at)| {
+                let double = self.editors.tree_click.as_ref().is_some_and(|(p, at)| {
                     *p == path && now.saturating_duration_since(*at) < DOUBLE_CLICK
                 });
-                self.gestures.tree_click = (!double).then(|| (path.clone(), now));
+                self.editors.tree_click = (!double).then(|| (path.clone(), now));
                 if double {
                     self.open_kept(path)
                 } else {
@@ -106,11 +131,11 @@ impl App {
 
     /// Whether a tab is being dragged, so button releases are listened for.
     pub(crate) const fn dragging_tab(&self) -> bool {
-        self.gestures.drag.is_some()
+        self.editors.drag.is_some()
     }
 
-    /// Moves tab `from` to where tab `to` is; pinned tabs stay in front of
-    /// the others.
+    /// Moves tab `from` to where tab `to` is, into `to`'s group; pinned
+    /// tabs stay in front of the others.
     pub(super) fn move_tab(&mut self, from: TabId, to: TabId) {
         let at = |id| self.tabs.iter().position(|t| t.id == id);
         let (Some(i), Some(j)) = (at(from), at(to)) else {
@@ -119,7 +144,8 @@ impl App {
         if i == j || self.tabs[i].pinned != self.tabs[j].pinned {
             return;
         }
-        let tab = self.tabs.remove(i);
+        let mut tab = self.tabs.remove(i);
+        tab.group = self.tabs[if j > i { j - 1 } else { j }].group;
         self.tabs.insert(j, tab);
     }
 

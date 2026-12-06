@@ -587,6 +587,7 @@ impl App {
             content: TabContent::Console(Box::new(console)),
             pinned: false,
             preview: false,
+            group: self.focus_group(),
         });
         self.active = Some(id);
         id
@@ -653,6 +654,7 @@ impl App {
             content: TabContent::Loading,
             pinned: false,
             preview: false,
+            group: super::Group::First,
         });
         self.active_result = Some(result);
         self.tools.show(Tool::Results);

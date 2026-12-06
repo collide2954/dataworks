@@ -614,6 +614,7 @@ impl App {
                 content: TabContent::Loading,
                 pinned: false,
                 preview: false,
+                group: self.focus_group(),
             });
             id
         };

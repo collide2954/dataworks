@@ -49,6 +49,10 @@ pub(crate) enum Command {
     Run,
     Stop,
     CloseTab,
+    SplitRight,
+    SplitDown,
+    MoveToOppositeGroup,
+    Unsplit,
     NextTab,
     PreviousTab,
     ToggleTheme,
@@ -64,7 +68,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 55] = [
+    pub(crate) const ALL: [Self; 59] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -109,6 +113,10 @@ impl Command {
         Self::Run,
         Self::Stop,
         Self::CloseTab,
+        Self::SplitRight,
+        Self::SplitDown,
+        Self::MoveToOppositeGroup,
+        Self::Unsplit,
         Self::NextTab,
         Self::PreviousTab,
         Self::ToggleTheme,
@@ -171,6 +179,10 @@ impl Command {
             Self::Run => "Run Current File",
             Self::Stop => "Stop",
             Self::CloseTab => "Close Tab",
+            Self::SplitRight => "Split and Move Right",
+            Self::SplitDown => "Split and Move Down",
+            Self::MoveToOppositeGroup => "Move to Opposite Group",
+            Self::Unsplit => "Unsplit All",
             Self::NextTab => "Select Next Tab",
             Self::PreviousTab => "Select Previous Tab",
             Self::ToggleTheme => "Switch Light/Dark Theme",

@@ -271,6 +271,8 @@ impl App {
             Item::new("Pin Tab", Message::Tab(super::TabEvent::Pin(id))).icon(Icon::Pin)
         };
         e.extend([Entry::Separator, pin.into(), Entry::Separator]);
+        e.extend(self.split_entries(tab));
+        e.push(Entry::Separator);
         let on_disk = tab.path.is_file();
         e.extend([
             Self::menu_item("Copy Path", MenuEvent::CopyPath(tab.path.clone()))
@@ -300,6 +302,34 @@ impl App {
                     .shortcut(self.keymap.shortcut(Command::Run))
                     .into(),
             );
+        }
+        e
+    }
+
+    /// Split and Move Right and Down; with the editor split, Move to
+    /// Opposite Group and Unsplit All.
+    fn split_entries(&self, tab: &super::Tab) -> Vec<Entry<Message>> {
+        use super::{SplitAxis, TabEvent};
+        let to = |axis| Message::Tab(TabEvent::ToGroup(tab.id, axis));
+        let alone = self.tabs.iter().filter(|t| t.group == tab.group).count() < 2;
+        let split = self.editors.split.is_some();
+        let mut e: Vec<Entry<Message>> = vec![
+            Item::new("Split and Move Right", to(Some(SplitAxis::Right)))
+                .icon(Icon::Columns)
+                .enabled(split || !alone)
+                .into(),
+            Item::new("Split and Move Down", to(Some(SplitAxis::Down)))
+                .icon(Icon::Rows)
+                .enabled(split || !alone)
+                .into(),
+        ];
+        if split {
+            e.push(
+                Item::new("Move to Opposite Group", to(None))
+                    .icon(Icon::ArrowLeftRight)
+                    .into(),
+            );
+            e.push(Item::new("Unsplit All", Message::Command(Command::Unsplit)).into());
         }
         e
     }
