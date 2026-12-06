@@ -90,24 +90,16 @@ pub(super) fn tab_button(
     select: Message,
     close: Message,
 ) -> El<'_> {
-    let format = dataworks_data::Format::from_path(&tab.path);
-    let (icon, color) = match (&tab.content, format) {
-        (TabContent::Console(_), _) => (Icon::Database, t.accent),
-        (_, Some(f)) => (Icon::for_file(Some(f)), t.accent),
-        (_, None) => (Icon::for_file(None), t.text_dim),
-    };
+    let console = matches!(tab.content, TabContent::Console(_));
+    let icon = super::file_glyph(t, &tab.path, console, 14.0);
     let close = button(Icon::Close.view(12.0))
         .padding(3)
         .style(style::ghost(t, false))
         .on_press(close);
-    let inner = row![
-        icon.view(14.0).color(color),
-        label(&tab.title, TextSize::Body, t.text),
-        close,
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .padding([0.0, TAB_PAD]);
+    let inner = row![icon, label(&tab.title, TextSize::Body, t.text), close,]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .padding([0.0, TAB_PAD]);
     button(container(inner).center_y(Length::Fill))
         .height(28)
         .padding(0)

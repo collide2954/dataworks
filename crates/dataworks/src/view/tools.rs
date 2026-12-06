@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use dataworks_data::ColumnKind;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{
     Space, button, column, container, mouse_area, rich_text, row, scrollable, span, stack, text,
@@ -246,26 +245,21 @@ fn project(app: &App) -> El<'_> {
 fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
     let t = app.tokens;
     let is_active = active == Some(n.path.as_path());
-    let (chevron, icon, icon_color) = if n.is_dir {
+    let (chevron, icon): (Option<Icon>, El<'a>) = if n.is_dir {
         let open = app.explorer.is_expanded(&n.path);
-        (
-            Some(if open {
-                Icon::ChevronDown
-            } else {
-                Icon::ChevronRight
-            }),
-            if open { Icon::FolderOpen } else { Icon::Folder },
-            t.text_dim,
-        )
-    } else if dataworks_sql::names::is_database(&n.path) {
-        (None, Icon::Database, t.accent)
-    } else {
-        let color = match n.format {
-            Some(f) if f.is_random_access() => t.accent,
-            Some(_) => t.kind_color(ColumnKind::Float),
-            None => t.text_faint,
+        let (chevron, folder) = if open {
+            (Icon::ChevronDown, Icon::FolderOpen)
+        } else {
+            (Icon::ChevronRight, Icon::Folder)
         };
-        (None, Icon::for_file(n.format), color)
+        let icon = container(folder.view(14.0).color(t.text_dim))
+            .width(16)
+            .height(16)
+            .center_x(16)
+            .center_y(16);
+        (Some(chevron), icon.into())
+    } else {
+        (None, super::file_glyph(t, &n.path, false, 14.0))
     };
     let chevron: El<'_> = chevron.map_or_else(
         || Space::new().width(CHEVRON).into(),
@@ -279,11 +273,7 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
     let row = tree_button(
         t,
         n.depth,
-        row![
-            chevron,
-            icon.view(14.0).color(icon_color),
-            label(&n.name, TextSize::Body, t.text),
-        ],
+        row![chevron, icon, label(&n.name, TextSize::Body, t.text),],
         is_active,
         msg,
     );
@@ -1131,7 +1121,7 @@ mod tests {
             file: file.to_owned(),
             index,
             name: format!("c{index}"),
-            kind: ColumnKind::Text,
+            kind: dataworks_data::ColumnKind::Text,
             dtype: "str".to_owned(),
         };
         let cols = [col("a", 0), col("a", 1), col("b", 0)];

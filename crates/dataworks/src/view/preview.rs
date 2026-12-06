@@ -86,7 +86,7 @@ type Run = (String, Color);
 struct Doc<'a> {
     definition: Vec<Run>,
     body: Vec<El<'a>>,
-    location: Option<(Icon, Color, String)>,
+    location: Option<(El<'a>, String)>,
     width: f32,
 }
 
@@ -110,8 +110,8 @@ impl<'a> Doc<'a> {
         self
     }
 
-    fn at(mut self, icon: Icon, color: Color, place: String) -> Self {
-        self.location = Some((icon, color, place));
+    fn at(mut self, icon: impl Into<El<'a>>, place: String) -> Self {
+        self.location = Some((icon.into(), place));
         self
     }
 
@@ -141,15 +141,12 @@ impl<'a> Doc<'a> {
                     .width(Length::Fill),
             );
         }
-        if let Some((icon, color, place)) = self.location {
+        if let Some((icon, place)) = self.location {
             card = card.push(
                 container(
-                    row![
-                        icon.view(13.0).color(color),
-                        label(place, TextSize::Small, t.text_dim)
-                    ]
-                    .spacing(6)
-                    .align_y(Alignment::Center),
+                    row![icon, label(place, TextSize::Small, t.text_dim)]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
                 )
                 .padding([6.0, PAD])
                 .width(Length::Fill)
@@ -212,15 +209,14 @@ fn place(app: &App, path: &Path) -> String {
         .unwrap_or_else(|| super::welcome::tilde(path))
 }
 
-/// The icon and color the Project tree gives a data file.
-fn file_icon(t: Tokens, path: &Path) -> (Icon, Color) {
-    let format = Format::from_path(path);
-    let color = match format {
-        Some(f) if f.is_random_access() => t.accent,
-        Some(_) => t.kind_color(ColumnKind::Float),
-        None => t.text_faint,
-    };
-    (Icon::for_file(format), color)
+/// The icon of the file at `path` in a card's footer.
+fn file_icon<'a>(t: Tokens, path: &Path) -> El<'a> {
+    super::file_glyph(t, path, false, 13.0)
+}
+
+/// An icon glyph in a card's footer.
+fn glyph<'a>(icon: Icon, color: Color) -> El<'a> {
+    icon.view(13.0).color(color).into()
 }
 
 /// The card of the table or column the pointer rests on in a SQL editor.
@@ -241,13 +237,9 @@ fn sql_card(app: &App) -> Option<El<'_>> {
                 };
             }
             doc = match path {
-                Some(p) => {
-                    let (icon, color) = file_icon(t, p);
-                    doc.at(icon, color, place(app, p))
-                }
+                Some(p) => doc.at(file_icon(t, p), place(app, p)),
                 None => doc.at(
-                    Icon::Database,
-                    t.accent,
+                    glyph(Icon::Database, t.accent),
                     table.database.clone().unwrap_or_default(),
                 ),
             };
@@ -272,8 +264,7 @@ fn table_card(t: Tokens, table: &TableInfo) -> El<'_> {
     Doc::new(definition)
         .push(column_list(t, columns))
         .at(
-            Icon::Database,
-            t.accent,
+            glyph(Icon::Database, t.accent),
             table.database.clone().unwrap_or_default(),
         )
         .view(t)
@@ -381,8 +372,7 @@ pub(super) fn file_card<'a>(app: &'a App, path: &'a Path, name: &'a str) -> El<'
     {
         doc = doc.push(hline(t)).push(head(t, p));
     }
-    let (icon, color) = file_icon(t, path);
-    doc.at(icon, color, place(app, path)).view(t)
+    doc.at(file_icon(t, path), place(app, path)).view(t)
 }
 
 /// The first rows of `p`, in a few columns of monospace text.
@@ -443,8 +433,9 @@ pub(super) fn tab_card<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
     if !pairs.is_empty() {
         doc = doc.push(details(t, pairs));
     }
-    let (icon, color) = file_icon(t, &tab.path);
-    doc.at(icon, color, place(app, &tab.path)).view(t)
+    let console = matches!(tab.content, TabContent::Console(_));
+    let icon = super::file_glyph(t, &tab.path, console, 13.0);
+    doc.at(icon, place(app, &tab.path)).view(t)
 }
 
 /// What a table tab's card lists: the file, then the cleaning and filter.
@@ -479,11 +470,8 @@ pub(super) fn grid_card<'a>(app: &App, table: &'a Table) -> Option<El<'a>> {
     let t = app.tokens;
     let file = table.filter.source();
     let footer = |doc: Doc<'a>, kind: Option<ColumnKind>, what: String| match (kind, file) {
-        (Some(kind), _) => doc.at(Icon::for_kind(kind), t.kind_color(kind), what),
-        (None, Some(p)) => {
-            let (icon, color) = file_icon(t, p);
-            doc.at(icon, color, what)
-        }
+        (Some(kind), _) => doc.at(glyph(Icon::for_kind(kind), t.kind_color(kind)), what),
+        (None, Some(p)) => doc.at(file_icon(t, p), what),
         (None, None) => doc,
     };
     let name = file

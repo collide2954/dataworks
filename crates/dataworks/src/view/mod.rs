@@ -137,6 +137,41 @@ impl TextSize {
     }
 }
 
+/// The icon of the file at `path`, `size` units square: the data glyph of
+/// a data file or database, colored as the Project tree colors them, else
+/// the file's type icon. A console shows the console icon.
+fn file_glyph<'a>(t: Tokens, path: &std::path::Path, console: bool, size: f32) -> El<'a> {
+    use dataworks_data::{ColumnKind, Format};
+    use dataworks_ui::filetype::FileType;
+    // Type icons fill their 16-unit square; glyphs leave a margin, so type
+    // icons draw a little larger, and every icon sits in the same square
+    // so the names beside them line up.
+    let typed = size + 2.0;
+    let icon: El<'a> = if console {
+        FileType::Console.view(typed, t.appearance).into()
+    } else if dataworks_sql::names::is_database(path) {
+        Icon::Database.view(size).color(t.accent).into()
+    } else {
+        match Format::from_path(path) {
+            Some(f) => {
+                let color = if f.is_random_access() {
+                    t.accent
+                } else {
+                    t.kind_color(ColumnKind::Float)
+                };
+                Icon::for_file(Some(f)).view(size).color(color).into()
+            }
+            None => FileType::of(path).view(typed, t.appearance).into(),
+        }
+    };
+    container(icon)
+        .width(typed)
+        .height(typed)
+        .center_x(typed)
+        .center_y(typed)
+        .into()
+}
+
 fn label<'a>(s: impl text::IntoFragment<'a>, size: TextSize, color: Color) -> text::Text<'a> {
     text(s).size(size.px()).color(color).font(fonts::UI)
 }

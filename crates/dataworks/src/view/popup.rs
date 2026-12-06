@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Search Everywhere popup (Double Shift), and the Go to Line box.
 
-use dataworks_data::Format;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, row, scrollable, text, text_input,
@@ -249,28 +248,22 @@ fn results<'a>(app: &'a App, t: Tokens, hits: &[Hit], selected: usize, scope: Sc
 }
 
 fn result_row<'a>(app: &'a App, t: Tokens, hit: &Hit, index: usize, selected: bool) -> El<'a> {
-    let (icon, color, trailing) = match &hit.target {
-        Target::File(path) => {
-            let format = Format::from_path(path);
-            let color = if format.is_some() {
-                t.accent
-            } else {
-                t.text_faint
-            };
-            (Icon::for_file(format), color, hit.detail.clone())
-        }
+    let (icon, trailing): (El<'a>, String) = match &hit.target {
+        Target::File(path) => (super::file_glyph(t, path, false, 14.0), hit.detail.clone()),
         Target::Column { .. } => {
             let kind = hit.kind.unwrap_or(dataworks_data::ColumnKind::Other);
-            (Icon::for_kind(kind), t.text_faint, hit.detail.clone())
+            (
+                Icon::for_kind(kind).view(14.0).color(t.text_faint).into(),
+                hit.detail.clone(),
+            )
         }
         Target::Action(c) => (
-            command_icon(*c, app),
-            t.text_dim,
+            command_icon(*c, app).view(14.0).color(t.text_dim).into(),
             app.keymap.shortcut(*c).unwrap_or_default(),
         ),
     };
     let content = row![
-        icon.view(14.0).color(color),
+        icon,
         label(hit.title.clone(), TextSize::Body, t.text),
         label(hit.note.clone(), TextSize::Small, t.text_faint),
         Space::new().width(Length::Fill),

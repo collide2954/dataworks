@@ -17,6 +17,7 @@
 pub mod brand;
 pub mod chart;
 pub mod code;
+pub mod filetype;
 pub mod fonts;
 pub mod grid;
 pub mod icon;
