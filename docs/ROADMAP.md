@@ -119,7 +119,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Hover highlights that fade in and out on tree rows, tabs, the toolbar, stripes and tool window buttons
 - [x] The editor glides to where a wheel scroll puts it
 - [x] New notifications show as a balloon that slides in, stays a few seconds and slides away
-- [ ] Folds and tree nodes that expand
+- [x] Folds and tree nodes open at once, as in JetBrains IDEs: motion is kept for things that arrive, not for structure
 - [ ] Recent Files (Ctrl+E), Back and Forward (Ctrl+Alt+Left/Right), Find in Files (Ctrl+Shift+F), File Structure (Ctrl+F12)
 - [ ] Tabs: drag to reorder, preview tabs (italic until edited), pinned tabs, double-click to maximize the editor
 - [ ] Split the editor right or down, or by dragging a tab to an edge
