@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The editor island: tabs and the active tab's content.
 
+use std::time::Duration;
+
 use dataworks_editor::Editor;
 use dataworks_platform::Platform;
 use dataworks_sql::complete::ItemKind;
@@ -68,12 +70,23 @@ pub(super) fn group(app: &App, group: Group) -> El<'_> {
         .into()
 }
 
+/// How long a load runs before the tab says so: quicker loads would only
+/// flash the words.
+const LOADING_DELAY: Duration = Duration::from_millis(300);
+
+/// Whether a loading tab says so yet.
+pub(super) fn loading_shows(app: &App) -> bool {
+    let since = app.motions.busy_since.unwrap_or(app.now);
+    !app.motion || app.now.saturating_duration_since(since) >= LOADING_DELAY
+}
+
 /// What tab `tab` shows. The find bar sits over the document with the
 /// focus.
 fn content<'a>(app: &'a App, tab: &'a Tab) -> El<'a> {
     let t = app.tokens;
     match &tab.content {
-        TabContent::Loading => empty_state(t, "Loading…"),
+        TabContent::Loading if loading_shows(app) => empty_state(t, "Loading…"),
+        TabContent::Loading => Space::new().width(Length::Fill).height(Length::Fill).into(),
         TabContent::Failed(e) => empty_state(t, format!("Cannot open file: {e}")),
         TabContent::Done(msg) => empty_state(t, msg.as_str()),
         TabContent::Document(doc) => {
@@ -525,7 +538,7 @@ fn bar_summary(table: &Table) -> (String, String) {
 }
 
 /// A short duration as JetBrains IDEs write one: `41 ms`, `1.2 s`, `2 min 5 s`.
-pub(super) fn duration(d: std::time::Duration) -> String {
+pub(super) fn duration(d: Duration) -> String {
     let ms = d.as_millis();
     if ms < 1000 {
         format!("{ms} ms")
@@ -825,9 +838,22 @@ fn welcome(app: &App) -> El<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use super::*;
+    use crate::app::tests::app;
+    use crate::args::Args;
 
-    use super::duration;
+    #[test]
+    fn quick_loads_do_not_flash_loading() {
+        let mut a = app(Args::default());
+        a.motion = true;
+        a.motions.busy_since = Some(a.now);
+        assert!(!loading_shows(&a), "not at once");
+        a.now += LOADING_DELAY;
+        assert!(loading_shows(&a), "once it takes a while");
+        a.motion = false;
+        a.now -= LOADING_DELAY;
+        assert!(loading_shows(&a), "at once, with motion reduced");
+    }
 
     #[test]
     fn durations_read_as_in_jetbrains_ides() {

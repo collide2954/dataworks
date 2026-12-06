@@ -992,6 +992,9 @@ fn results_body<'a>(
             .height(Length::Fill),
         ),
         TabContent::Done(msg) => empty_state(t, msg.as_str()),
+        TabContent::Loading if !editor::loading_shows(app) => {
+            Space::new().width(Length::Fill).height(Length::Fill).into()
+        }
         TabContent::Loading | TabContent::Document(_) | TabContent::Console(_) => {
             empty_state(t, "Running…")
         }
