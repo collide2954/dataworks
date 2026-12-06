@@ -107,9 +107,16 @@ fn subscription(app: &App) -> Subscription<Message> {
     } else {
         Subscription::none()
     };
+    // A press in the Project tree: follow the pointer until it lets go.
+    let tree = if app.tree_pressed() {
+        iced::event::listen_with(tree_pointer)
+    } else {
+        Subscription::none()
+    };
     Subscription::batch([
         clock,
         drop,
+        tree,
         window::resize_events().map(|(_, size)| Message::Resized(size)),
         iced::event::listen_with(key_event),
         frames,
@@ -129,6 +136,20 @@ fn tab_released(event: iced::Event, _: iced::event::Status, _: window::Id) -> Op
     .then_some(Message::Tab(app::TabEvent::Release))
 }
 
+/// The pointer moving and letting go, during a press in the Project tree.
+fn tree_pointer(event: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Message> {
+    use app::TreeDragEvent::{Moved, Release};
+    match event {
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+            Some(Message::TreeDrag(Moved(position)))
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+            Some(Message::TreeDrag(Release))
+        }
+        _ => None,
+    }
+}
+
 /// Forwards key presses, noting whether a widget already handled them,
 /// Ctrl going up, and the mouse's Back and Forward buttons.
 fn key_event(event: iced::Event, status: iced::event::Status, _: window::Id) -> Option<Message> {
@@ -137,6 +158,8 @@ fn key_event(event: iced::Event, status: iced::event::Status, _: window::Id) -> 
         return match button {
             iced::mouse::Button::Back => Some(Message::Command(keymap::Command::Back)),
             iced::mouse::Button::Forward => Some(Message::Command(keymap::Command::Forward)),
+            // A press on a Project tree row may start a drag.
+            iced::mouse::Button::Left => Some(Message::TreeDrag(app::TreeDragEvent::Press)),
             _ => None,
         };
     }
@@ -264,6 +287,28 @@ mod tests {
             key_event(held, iced::event::Status::Ignored, id).is_none(),
             "Ctrl going down"
         );
+        let pressed =
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+        assert!(
+            matches!(
+                key_event(pressed, iced::event::Status::Captured, id),
+                Some(Message::TreeDrag(app::TreeDragEvent::Press))
+            ),
+            "a press may start a tree drag"
+        );
+        let at = iced::Point::new(3.0, 4.0);
+        let moved = iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: at });
+        assert!(matches!(
+            tree_pointer(moved, iced::event::Status::Ignored, id),
+            Some(Message::TreeDrag(app::TreeDragEvent::Moved(p))) if p == at
+        ));
+        let released = iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left,
+        ));
+        assert!(matches!(
+            tree_pointer(released, iced::event::Status::Ignored, id),
+            Some(Message::TreeDrag(app::TreeDragEvent::Release))
+        ));
         let moved = iced::Event::Mouse(iced::mouse::Event::CursorLeft);
         assert!(
             key_event(moved, iced::event::Status::Ignored, id).is_none(),

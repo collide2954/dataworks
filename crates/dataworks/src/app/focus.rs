@@ -47,11 +47,15 @@ pub(crate) struct KeyState {
     pub(super) mru: Vec<TabId>,
 }
 
-/// The Project tree's keyboard state.
+/// The Project tree's keyboard and pointer state.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TreeKeys {
     /// The selected row.
     pub selected: Option<PathBuf>,
+    /// The row under the pointer.
+    pub(super) hover: Option<PathBuf>,
+    /// A press on a row, and the drag it may become.
+    pub(super) drag: Option<super::treedrag::TreeDrag>,
     /// What speed search is looking for; empty when it is off.
     pub search: String,
     /// The list's scroll offset and height, as it last reported them.

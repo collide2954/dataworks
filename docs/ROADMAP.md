@@ -131,6 +131,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Switcher (Ctrl+Tab): tool windows and open tabs, the most recent first, switching when Ctrl goes up
 - [x] Desktop cursors: the arrow over buttons, tabs and tree rows, the hand only over links
 - [x] A click on a folder selects it; a double click or its chevron opens it
+- [x] Drag a file or folder onto a folder in the Project tree to move it (the folder lights up; DataWorks asks first; open tabs follow)
 - [x] Wheel notches glide in every list and dialog, as the editor does; touchpads and Ctrl+wheel go straight through
 - [x] Background work in the status bar: what runs, with a bar that fills or sweeps; Run turns into Rerun and Stop while a file runs
 - [x] Every grid says how long its rows took to get: opening the file, the query or the filter

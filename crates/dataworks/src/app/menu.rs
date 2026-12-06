@@ -108,6 +108,8 @@ pub(crate) enum Prompt {
     NewFolder(PathBuf),
     Rename(PathBuf),
     Delete(PathBuf),
+    /// Move a file or folder into another folder.
+    Move(PathBuf, PathBuf),
 }
 
 /// An open prompt: the question, the name typed and what went wrong.
@@ -134,12 +136,30 @@ impl Prompt {
             Self::NewFolder(_) => "New Folder".to_owned(),
             Self::Rename(p) => format!("Rename {}", file_name(p)),
             Self::Delete(p) => format!("Delete {}?", file_name(p)),
+            Self::Move(from, to) => format!("Move {} to {}?", file_name(from), file_name(to)),
+        }
+    }
+
+    /// What a yes-or-no prompt says beneath its title.
+    pub(crate) const fn detail(&self) -> &'static str {
+        match self {
+            Self::Move(..) => "Open tabs on it follow it.",
+            _ => "This cannot be undone.",
+        }
+    }
+
+    /// The yes button's name, and whether it destroys.
+    pub(crate) const fn yes(&self) -> (&'static str, bool) {
+        match self {
+            Self::Move(..) => ("Move", false),
+            Self::Delete(_) => ("Delete", true),
+            _ => ("OK", false),
         }
     }
 
     /// Whether it asks for a name, rather than a yes.
     pub(crate) const fn wants_name(&self) -> bool {
-        !matches!(self, Self::Delete(_))
+        !matches!(self, Self::Delete(_) | Self::Move(..))
     }
 }
 
@@ -864,6 +884,15 @@ impl App {
             }
             Prompt::Rename(from) => self.rename(from, name),
             Prompt::Delete(path) => self.delete(path),
+            Prompt::Move(from, to) => {
+                let name = file_name(from);
+                self.relocate(from, &to.join(&name))?;
+                self.log(
+                    Level::Info,
+                    format!("Moved {name} to {}", self.explorer.relative(to)),
+                );
+                Ok(self.after_disk_change())
+            }
         }
     }
 
@@ -873,23 +902,29 @@ impl App {
         if to == from {
             return Ok(Task::none());
         }
-        if to.exists() {
-            return Err(format!("{name} already exists"));
-        }
-        std::fs::rename(from, &to).map_err(|e| e.to_string())?;
-        for tab in &mut self.tabs {
-            if let Ok(rest) = tab.path.strip_prefix(from).map(Path::to_path_buf) {
-                tab.path = to.join(&rest);
-                if rest.as_os_str().is_empty() {
-                    name.clone_into(&mut tab.title);
-                }
-            }
-        }
+        self.relocate(from, &to)?;
         self.log(
             Level::Info,
             format!("Renamed {} to {name}", file_name(from)),
         );
         Ok(self.after_disk_change())
+    }
+
+    /// Moves `from` to `to`, keeping open tabs on it (or inside it).
+    fn relocate(&mut self, from: &Path, to: &Path) -> Result<(), String> {
+        if to.exists() {
+            return Err(format!("{} already exists", file_name(to)));
+        }
+        std::fs::rename(from, to).map_err(|e| e.to_string())?;
+        for tab in &mut self.tabs {
+            if let Ok(rest) = tab.path.strip_prefix(from).map(Path::to_path_buf) {
+                tab.path = to.join(&rest);
+                if rest.as_os_str().is_empty() {
+                    tab.title = file_name(to);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Deletes `path`, closing its tabs.

@@ -17,7 +17,7 @@ use super::{
 use crate::app::focus::TREE;
 use crate::app::{
     App, BalloonEvent, EnvEvent, EnvJob, ExportEvent, Level, MenuEvent, MenuTarget, Message,
-    PreviewEvent, Run, RunEvent, RunStatus, TabContent, speed_match,
+    PreviewEvent, Run, RunEvent, RunStatus, TabContent, TreeDragEvent, speed_match,
 };
 use crate::explorer::Node;
 use crate::keymap::Command;
@@ -275,9 +275,10 @@ fn project(app: &App) -> El<'_> {
     let mut rows = column![]
         .padding([0.0, LIST_PAD])
         .spacing(crate::app::focus::TREE_GAP);
+    let target = app.drop_folder();
     let open = match &app.explorer.root {
         Some(root) => {
-            rows = rows.push(root_row(app, root));
+            rows = rows.push(draggable(app, root, target.as_deref(), root_row(app, root)));
             app.explorer.is_expanded(root)
         }
         None => true,
@@ -287,7 +288,7 @@ fn project(app: &App) -> El<'_> {
             app.explorer
                 .visible("")
                 .into_iter()
-                .map(|n| tree_row(app, n)),
+                .map(|n| draggable(app, &n.path, target.as_deref(), tree_row(app, n))),
         );
     }
     dataworks_ui::smooth::wheel(
@@ -296,6 +297,31 @@ fn project(app: &App) -> El<'_> {
             .on_scroll(|v| Message::TreeScrolled(v.absolute_offset().y, v.bounds().height))
             .height(Length::Fill),
     )
+}
+
+/// A tree row the pointer is followed over, for dragging; lit as the
+/// drop target when a drag would move into it.
+fn draggable<'a>(app: &App, path: &Path, target: Option<&Path>, row: El<'a>) -> El<'a> {
+    let t = app.tokens;
+    let row: El<'a> = if target == Some(path) {
+        container(row)
+            .style(move |_: &Theme| container::Style {
+                background: Some(dataworks_ui::theme::with_alpha(t.accent, 0.14).into()),
+                border: Border {
+                    color: t.accent,
+                    width: 1.0,
+                    radius: style::RADIUS_SM.into(),
+                },
+                ..container::Style::default()
+            })
+            .into()
+    } else {
+        row
+    };
+    mouse_area(row)
+        .on_enter(Message::TreeDrag(TreeDragEvent::Enter(path.to_path_buf())))
+        .on_exit(Message::TreeDrag(TreeDragEvent::Leave(path.to_path_buf())))
+        .into()
 }
 
 /// How the row for `path` is lit: the tree's selection, or with nothing
@@ -441,7 +467,8 @@ fn tree_row<'a>(app: &'a App, n: &'a Node) -> El<'a> {
         msg,
     );
     let menu = Message::Menu(MenuEvent::Open(MenuTarget::Tree(n.path.clone())));
-    if n.is_dir || n.format.is_none() {
+    // No cards over the rows a drag passes.
+    if n.is_dir || n.format.is_none() || app.tree_dragging() {
         return mouse_area(row).on_right_press(menu).into();
     }
     // A data file: a card with its columns and first rows.

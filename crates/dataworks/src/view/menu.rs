@@ -77,16 +77,12 @@ pub(super) fn prompt(app: &App) -> El<'_> {
             });
         body = body.push(field);
     } else {
-        body = body.push(label("This cannot be undone.", TextSize::Body, t.text_dim));
+        body = body.push(label(a.prompt.detail(), TextSize::Body, t.text_dim));
     }
     if let Some(e) = &a.error {
         body = body.push(label(e.as_str(), TextSize::Small, t.danger));
     }
-    let (yes, danger) = if a.prompt.wants_name() {
-        ("OK", false)
-    } else {
-        ("Delete", true)
-    };
+    let (yes, danger) = a.prompt.yes();
     body = body.push(
         row![
             Space::new().width(Length::Fill),

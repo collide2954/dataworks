@@ -27,6 +27,7 @@ mod sql;
 mod switcher;
 mod tabs;
 mod transitions;
+mod treedrag;
 mod watch;
 mod welcome;
 mod zoom;
@@ -97,6 +98,7 @@ pub(crate) use switcher::{
     Column as SwitcherColumn, Switcher, SwitcherEvent, TOOLS as SWITCHER_TOOLS,
 };
 pub(crate) use tabs::TabEvent;
+pub(crate) use treedrag::TreeDragEvent;
 pub(crate) use watch::{POLL, WatchEvent};
 pub(crate) use welcome::{Form, FormField, WELCOME_INPUT, Welcome, WelcomeEvent, home};
 pub(crate) use zoom::DEFAULT as ZOOM_DEFAULT;
@@ -343,6 +345,8 @@ pub(crate) enum Message {
     Tab(TabEvent),
     /// The Switcher (Ctrl+Tab).
     Switcher(SwitcherEvent),
+    /// Dragging in the Project tree.
+    TreeDrag(TreeDragEvent),
     /// The Project tree scrolled: its offset and height.
     TreeScrolled(f32, f32),
 }
@@ -1141,6 +1145,7 @@ impl App {
             Message::Nav(event) => self.nav_event(event),
             Message::Prompt(event) => self.prompt_event(event),
             Message::Switcher(event) => self.switcher_event(event),
+            Message::TreeDrag(event) => self.tree_drag(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)
