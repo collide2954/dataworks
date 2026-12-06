@@ -116,10 +116,10 @@ a PNG.
 
 R files work the same way in the R Console, with the Rscript of the
 project's environment (add `r-base` to it): `# %%` cells, the selection,
-variables, data frames opened as tables, and base or ggplot2 plots drawn
-inline. Both consoles speak one protocol, [DWP](docs/protocol.md), and each
-language's agent is checked against the same conformance tests. The R
-Console runs on Linux and macOS; Windows support is planned.
+variables, data frames opened as tables, and plots drawn inline. Both
+consoles speak one protocol, [DWP](docs/protocol.md), and each language's
+agent is checked against the same conformance tests. The R Console runs on
+Linux and macOS; Windows support is planned.
 
 ### Environments
 

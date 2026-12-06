@@ -39,11 +39,12 @@ impl App {
         if let Some(run) = self.run.as_ref().filter(|r| r.status == RunStatus::Running) {
             jobs.push(Job::new(format!("Running {}", run.target.title())));
         }
-        if let Some(s) = &self.consoles.python {
+        for s in self.consoles.iter() {
+            let name = s.lang.name();
             if s.status == SessionStatus::Starting {
-                jobs.push(Job::new("Starting Python"));
+                jobs.push(Job::new(format!("Starting {name}")));
             } else if s.is_busy() {
-                jobs.push(Job::new("Running in the Python Console"));
+                jobs.push(Job::new(format!("Running in the {name} Console")));
             }
         }
         if self.indexing {
@@ -125,6 +126,19 @@ mod tests {
         }
         a.indexing = false;
         assert!(a.background().is_empty(), "a stopped run is not work");
+    }
+
+    #[test]
+    fn sessions_say_their_language() {
+        use crate::app::{Lang, Session};
+        let mut a = app(Args::default());
+        a.consoles.r = Some(Session::new(Lang::R));
+        let mut python = Session::new(Lang::Python);
+        python.status = SessionStatus::Ready;
+        python.running = 1;
+        a.consoles.python = Some(python);
+        let titles: Vec<String> = a.background().into_iter().map(|j| j.title).collect();
+        assert_eq!(titles, ["Running in the Python Console", "Starting R"]);
     }
 
     #[test]
