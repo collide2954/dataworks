@@ -602,6 +602,64 @@ local({
     )
   }
 
+  # ---------------------------------------------------------------- frames
+
+  # Writes data frame `value` to `path` as Arrow, or as CSV next to it
+  # without the arrow package (the IDE opens both); returns the file
+  # written and the frame's size.
+  write_frame <- function(value, path) {
+    # Row names that say something become a column, as the Python agent
+    # does with an index.
+    if (.row_names_info(value) > 0L) {
+      value <- cbind(data.frame(row = rownames(value)), value)
+    }
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    if (requireNamespace("arrow", quietly = TRUE)) {
+      arrow::write_feather(value, path)
+      written <- path
+    } else {
+      written <- sub("\\.arrow$", ".csv", path)
+      if (identical(written, path)) written <- paste0(path, ".csv")
+      utils::write.csv(value, written, row.names = FALSE, fileEncoding = "UTF-8")
+    }
+    list(path = written, rows = nrow(value), columns = ncol(value))
+  }
+
+  # The run in progress, which View() reports to.
+  current <- new.env()
+  view_dir <- tempfile("dataworks-view-")
+
+  # R's View(), as the IDE does it: the frame opens as a table tab, titled
+  # with the expression or the title given; the same title reuses its tab.
+  view <- function(x, title) {
+    if (missing(title)) {
+      title <- paste(deparse(substitute(x), width.cutoff = 500L), collapse = " ")
+    }
+    title <- enc2utf8(as.character(title)[1L])
+    value <- x
+    if (!is.data.frame(value) && (is.matrix(value) || is.atomic(value) || is.list(value))) {
+      value <- tryCatch(as.data.frame(value), error = function(e) NULL)
+    }
+    if (!is.data.frame(value)) {
+      stop("View() shows data frames and what turns into one", call. = FALSE)
+    }
+    rid <- current$id
+    if (is.null(rid)) return(invisible(x))
+    capture_flush(rid)
+    file <- substr(gsub("[^A-Za-z0-9_.-]+", "_", title), 1L, 60L)
+    if (!nzchar(file)) file <- "view"
+    written <- write_frame(value, file.path(view_dir, paste0(file, ".arrow")))
+    send(list(
+      type = "show_frame",
+      id = rid,
+      name = title,
+      path = written$path,
+      rows = written$rows,
+      columns = written$columns
+    ))
+    invisible(x)
+  }
+
   # --------------------------------------------------------------- requests
 
   handlers <- list(
@@ -616,13 +674,15 @@ local({
         ),
         capabilities = list(
           "execute", "variables", "rich_display", "interrupt_signal", "complete",
-          "diagnostics"
+          "diagnostics", "view_frames"
         )
       ))
     },
 
     execute = function(m) {
       rid <- m$id
+      current$id <- rid
+      on.exit(current$id <- NULL)
       started <- proc.time()[["elapsed"]]
       line <- if (is.numeric(m$line)) m$line else 0
       status <- tryCatch(run(rid, m$code, m$file, line), interrupt = function(e) "interrupted")
@@ -690,28 +750,13 @@ local({
         value <- get(name, envir = env)
         if (is.matrix(value)) value <- as.data.frame(value)
         if (!is.data.frame(value)) stop(sprintf("%s is not a data frame", name), call. = FALSE)
-        # Row names that say something become a column, as the Python
-        # agent does with an index.
-        if (.row_names_info(value) > 0L) {
-          value <- cbind(data.frame(row = rownames(value)), value)
-        }
-        dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-        if (requireNamespace("arrow", quietly = TRUE)) {
-          arrow::write_feather(value, path)
-          written <- path
-        } else {
-          # Without the arrow package the table goes as CSV, which the IDE
-          # opens just as well.
-          written <- sub("\\.arrow$", ".csv", path)
-          if (identical(written, path)) written <- paste0(path, ".csv")
-          utils::write.csv(value, written, row.names = FALSE, fileEncoding = "UTF-8")
-        }
+        written <- write_frame(value, path)
         send(list(
           type = "frame_exported",
           id = rid,
-          path = written,
-          rows = nrow(value),
-          columns = ncol(value)
+          path = written$path,
+          rows = written$rows,
+          columns = written$columns
         ))
       }, error = function(e) send_error(rid, e))
     }
@@ -738,6 +783,10 @@ local({
     suppressWarnings(Sys.setlocale("LC_CTYPE", "C.UTF-8"))
   }
   options(device = open_device, keep.source = TRUE, warn = 0L)
+  # View() is found before utils' own, which needs a window system.
+  tools <- new.env()
+  assign("View", view, envir = tools)
+  attach(tools, name = "tools:dataworks", warn.conflicts = FALSE)
   serve()
-  unlink(plot_dir, recursive = TRUE)
+  unlink(c(plot_dir, view_dir), recursive = TRUE)
 })

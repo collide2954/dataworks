@@ -116,7 +116,8 @@ a PNG.
 
 R files work the same way in the R Console, with the Rscript of the
 project's environment (add `r-base` to it): `# %%` cells, the selection,
-variables, data frames opened as tables, and plots drawn inline.
+variables, data frames opened as tables (`View(trips)` works as in RStudio),
+and plots drawn inline.
 
 In both languages, completion comes from the running console: Ctrl+Space, a
 `.` in Python or a `$` in R lists what the session holds, such as the columns

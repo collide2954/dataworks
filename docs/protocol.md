@@ -41,6 +41,7 @@ the agent's standard error, which the IDE shows as such.
 | C→A | `list_variables` / A→C `variables` | Variable explorer |
 | C→A | `fetch_frame` / A→C `frame_chunk` + Arrow frame | Stream rows of a dataframe |
 | C→A | `export_frame` / A→C `frame_exported` | Write a dataframe to an Arrow IPC file the IDE opens as a table |
+| A→C | `show_frame` | Code asked to look at a data frame (R's `View`): its `name`, the file written, rows and columns, for the run `id` |
 | C→A | `shutdown` | Exit cleanly |
 
 A peer ignores message types it does not know, and a capability it does not
@@ -55,6 +56,7 @@ know decodes as `unknown`, so a newer agent still works with an older IDE.
 | `rich_display` | Sends values as `text/plain` and plots as `image/png` `display` messages |
 | `arrow_frames` | Answers `fetch_frame` with Arrow frames |
 | `complete`, `diagnostics` | Answers `complete` and `diagnose` |
+| `view_frames` | The language's own way to look at a data frame sends `show_frame`: in R, `View(x, title)` |
 | `interrupt_signal` | Reads no requests while code runs: the client interrupts a run with `SIGINT` to the agent's process, and still sends `interrupt`, which the agent ignores when it reads it later |
 
 ## Execution
@@ -71,6 +73,12 @@ language's way, and the IDE links both: Python's `File "a.py", line 3` and R's
 `export_frame` writes an Arrow IPC file at `path`. An agent that cannot
 write Arrow (R without the `arrow` package) writes CSV next to it instead;
 `frame_exported.path` names the file written, which the IDE opens.
+
+The R agent puts its own `View()` ahead of `utils` on the search path. It
+turns what it is given into a data frame where R can, writes it as
+`export_frame` does, and sends `show_frame` in order with the run's output.
+The IDE opens the file as a table titled with the expression or the title
+given, and a title viewed again reuses its tab.
 
 An agent with the `rich_display` capability sends plots as `image/png`
 `display` messages, drawn at twice their size; the IDE shows them at half

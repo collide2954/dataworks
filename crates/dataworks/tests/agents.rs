@@ -818,3 +818,73 @@ fn diagnoses_syntax_errors_without_running_code() {
         );
     });
 }
+
+/// The `show_frame` messages among `replies`: title, file, rows, columns.
+fn shown(replies: &[Message]) -> Vec<(String, String, u64, u64)> {
+    replies
+        .iter()
+        .filter_map(|m| match m {
+            Message::ShowFrame {
+                name,
+                path,
+                rows,
+                columns,
+                ..
+            } => Some((name.clone(), path.clone(), *rows, *columns)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn shows_frames_the_code_asks_to_view() {
+    each(|p, a| {
+        if p.language == "r" {
+            assert!(
+                a.capabilities.contains(&Capability::ViewFrames),
+                "R has View()"
+            );
+        }
+        if !a.capabilities.contains(&Capability::ViewFrames) {
+            return;
+        }
+        assert_eq!(status(&a.execute(p.bind)), ExecStatus::Ok, "{}", p.language);
+        let replies = a.execute("print('before')\nView(trips)\nprint('after')");
+        assert_eq!(status(&replies), ExecStatus::Ok, "{replies:?}");
+        let views = shown(&replies);
+        assert_eq!(views.len(), 1, "{replies:?}");
+        let (name, path, rows, columns) = &views[0];
+        assert_eq!(
+            (name.as_str(), *rows, *columns),
+            ("trips", 3, 2),
+            "{views:?}"
+        );
+        assert!(Path::new(path).is_file(), "written: {path}");
+        // Output before the view is sent before it.
+        let order: Vec<&str> = replies
+            .iter()
+            .filter_map(|m| match m {
+                Message::Stream { text, .. } if text.contains("before") => Some("before"),
+                Message::Stream { text, .. } if text.contains("after") => Some("after"),
+                Message::ShowFrame { .. } => Some("view"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(order, ["before", "view", "after"], "in order");
+
+        let replies = a.execute("View(1:4, 'Counts')");
+        let views = shown(&replies);
+        assert_eq!(views.len(), 1, "{replies:?}");
+        assert_eq!(
+            (views[0].0.as_str(), views[0].2, views[0].3),
+            ("Counts", 4, 1)
+        );
+        let replies = a.execute("View(function() 1)");
+        assert_eq!(
+            status(&replies),
+            ExecStatus::Error,
+            "not a table: {replies:?}"
+        );
+        assert!(shown(&replies).is_empty(), "nothing shown");
+    });
+}

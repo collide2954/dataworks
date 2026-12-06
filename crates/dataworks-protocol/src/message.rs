@@ -33,6 +33,9 @@ pub enum Capability {
     /// message waits until the run ends: the client interrupts it with a
     /// signal instead (`SIGINT` on Unix).
     InterruptSignal,
+    /// The language's own way to look at a data frame (R's `View`) writes
+    /// it to a file and sends [`Message::ShowFrame`].
+    ViewFrames,
     /// A capability this version does not know, from a newer peer; it is
     /// ignored rather than failing the handshake.
     #[serde(other)]
@@ -364,6 +367,21 @@ pub enum Message {
         /// Columns written.
         columns: u64,
     },
+    /// Agent → client: code asked to look at a data frame (R's `View`); it
+    /// is written to `path`, which the client opens as a table titled
+    /// `name`.
+    ShowFrame {
+        /// The run that asked.
+        id: RequestId,
+        /// The title: the expression or the title given.
+        name: String,
+        /// The file written.
+        path: String,
+        /// Rows written.
+        rows: u64,
+        /// Columns written.
+        columns: u64,
+    },
     /// Agent → client: announces an Arrow payload for `id`.
     FrameChunk {
         /// Originating request.
@@ -396,7 +414,8 @@ impl Message {
             | Self::FetchFrame { id, .. }
             | Self::FrameChunk { id, .. }
             | Self::ExportFrame { id, .. }
-            | Self::FrameExported { id, .. } => Some(*id),
+            | Self::FrameExported { id, .. }
+            | Self::ShowFrame { id, .. } => Some(*id),
             Self::Hello { .. } | Self::Welcome { .. } | Self::Interrupt | Self::Shutdown => None,
         }
     }

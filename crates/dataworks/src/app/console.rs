@@ -786,6 +786,19 @@ impl App {
                 // The end of a run: a screenshot may be due.
                 return self.maybe_capture();
             }
+            Dwp::FrameExported { id, path, .. } => {
+                if let Some(name) = s.exports.remove(&id) {
+                    return self.open_frame(PathBuf::from(path), name);
+                }
+            }
+            m => return self.about_code_received(lang, m),
+        }
+        Task::none()
+    }
+
+    /// Replies about the code in the editors, and frames the code shows.
+    fn about_code_received(&mut self, lang: Lang, m: Dwp) -> Task<Message> {
+        match m {
             Dwp::Diagnostics { id, items } => {
                 self.diagnostics_received(lang, id, items);
                 // `--type` has typed: a screenshot may be due.
@@ -798,10 +811,8 @@ impl App {
                     return self.maybe_capture();
                 }
             }
-            Dwp::FrameExported { id, path, .. } => {
-                if let Some(name) = s.exports.remove(&id) {
-                    return self.open_frame(PathBuf::from(path), name);
-                }
+            Dwp::ShowFrame { name, path, .. } => {
+                return self.open_frame(PathBuf::from(path), name);
             }
             _ => {}
         }
@@ -1276,6 +1287,36 @@ assert sys.argv[1] == "--vanilla", sys.argv
 sys.argv = sys.argv[:1]
 agent.main()
 "#;
+
+    #[test]
+    fn opens_the_frames_code_views() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        a.consoles.r = Some(Session::new(Lang::R));
+        let csv = d.path().join("trips.csv");
+        std::fs::write(&csv, "city,fare\na,1.5\nb,2\n").unwrap();
+        let show = |a: &mut App, name: &str| {
+            let _task = a.update(Message::Console(
+                Lang::R,
+                ConsoleEvent::Received(Dwp::ShowFrame {
+                    id: RequestId(1),
+                    name: name.into(),
+                    path: csv.display().to_string(),
+                    rows: 2,
+                    columns: 2,
+                }),
+            ));
+        };
+        show(&mut a, "trips");
+        let tab = a.active_tab().expect("a tab for the frame");
+        assert_eq!((tab.title.as_str(), &tab.path), ("trips", &csv), "titled");
+        let n = a.tabs.len();
+        show(&mut a, "trips");
+        assert_eq!(a.tabs.len(), n, "viewed again: the same tab");
+    }
 
     #[test]
     fn runs_r_files_in_the_r_console() {

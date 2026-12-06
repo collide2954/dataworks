@@ -156,6 +156,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] R agent in base R over DWP: R Console with variables, data frames as tables, inline plots, SIGINT interrupts; `# %%` cells and highlighting in `.R` files
 - [x] Completion from the running console in Python and R files (DWP `complete`): names, attributes, data frame columns, keys and R arguments
 - [x] Syntax errors in Python and R files from the console's parser (DWP `diagnose`), underlined and in Problems
+- [x] R's `View()` opens the data frame as a table tab (DWP `show_frame`)
 - [x] Agent conformance suite (`crates/dataworks/tests/agents.rs`) run against every agent in CI
 - [ ] R agent on Windows (a socket transport: Windows opens standard output in text mode)
 - [ ] R output streamed while a statement runs (today it arrives per top-level statement)

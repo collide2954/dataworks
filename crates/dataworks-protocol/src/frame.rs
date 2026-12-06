@@ -317,6 +317,13 @@ mod tests {
                 offset: 0,
                 len: 100,
             },
+            Message::ShowFrame {
+                id,
+                name: "trips".into(),
+                path: "/tmp/trips.arrow".into(),
+                rows: 3,
+                columns: 2,
+            },
             Message::FrameChunk { id, total_rows: 10 },
             Message::Shutdown,
         ]
