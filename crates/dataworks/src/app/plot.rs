@@ -8,7 +8,7 @@ use std::sync::Arc;
 use iced::Task;
 use iced::advanced::image::{Handle, Id};
 
-use super::{App, Level, Message, PythonEntry, blocking};
+use super::{App, ConsoleEntry, Level, Message, blocking};
 
 /// The agent draws figures at this multiple of their size; the console
 /// shows them at their size, so they stay sharp on dense screens.
@@ -96,13 +96,25 @@ pub(crate) enum PlotEvent {
     Saved(Result<PathBuf, String>),
 }
 
+fn find_plot(s: &super::Session, id: Id) -> Option<&Plot> {
+    s.entries.iter().find_map(|e| match e {
+        ConsoleEntry::Plot(p) if p.handle.id() == id => Some(p),
+        _ => None,
+    })
+}
+
 impl App {
-    /// The plot in the console with this handle.
+    /// The plot in a console with this handle.
     pub(crate) fn plot(&self, id: Id) -> Option<&Plot> {
-        self.python.as_ref()?.entries.iter().find_map(|e| match e {
-            PythonEntry::Plot(p) if p.handle.id() == id => Some(p),
-            _ => None,
-        })
+        self.consoles.iter().find_map(|s| find_plot(s, id))
+    }
+
+    /// The language of the console showing the plot with this handle.
+    pub(crate) fn plot_lang(&self, id: Id) -> Option<super::Lang> {
+        self.consoles
+            .iter()
+            .find(|s| find_plot(s, id).is_some())
+            .map(|s| s.lang)
     }
 
     pub(super) fn plot_event(&mut self, event: PlotEvent) -> Task<Message> {

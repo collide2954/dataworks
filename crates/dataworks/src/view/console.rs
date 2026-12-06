@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Python Console tool window: what the session ran and printed on the
-//! left, its variables on the right, as in JetBrains IDEs.
+//! The Python Console and R Console tool windows: what the session ran and
+//! printed on the left, its variables on the right, as in JetBrains IDEs.
 
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::widget::image::FilterMethod;
@@ -13,7 +13,8 @@ use iced::{Alignment, Background, ContentFit, Length, Padding};
 
 use super::{El, INSET, TextSize, empty_state, fitted, label, tip, with_menu};
 use crate::app::{
-    App, MenuTarget, Message, Plot, PythonEntry, PythonEvent, RunEvent, Session, SessionStatus,
+    App, ConsoleEntry, ConsoleEvent, Lang, MenuTarget, Message, Plot, RunEvent, Session,
+    SessionStatus,
 };
 use crate::keymap::Command;
 
@@ -22,12 +23,16 @@ const VARIABLES_WIDTH: f32 = 300.0;
 /// Lines of run code shown in the transcript; the rest is summed up.
 const CODE_LINES: usize = 8;
 
-pub(super) fn console(app: &App) -> El<'_> {
+pub(super) fn console(app: &App, lang: Lang) -> El<'_> {
     let t = app.tokens;
-    let Some(s) = &app.python else {
+    let Some(s) = app.consoles.get(lang) else {
+        let file = match lang {
+            Lang::Python => "a Python file",
+            Lang::R => "an R file",
+        };
         let hint = match app.keymap.shortcut(Command::RunCell) {
-            Some(key) => format!("Run a # %% cell of a Python file with {key}"),
-            None => "Run a # %% cell of a Python file".to_owned(),
+            Some(key) => format!("Run a # %% cell of {file} with {key}"),
+            None => format!("Run a # %% cell of {file}"),
         };
         return empty_state(t, hint);
     };
@@ -61,27 +66,28 @@ fn bar<'a>(app: &'a App, s: &'a Session) -> El<'a> {
         SessionStatus::Ready => ("Ready", t.text_faint),
         SessionStatus::Exited => ("Not running", t.text_faint),
     };
-    let name = s
-        .version
-        .as_deref()
-        .map_or_else(|| "Python".to_owned(), |v| format!("Python {v}"));
+    let lang = s.lang;
+    let name = s.version.as_deref().map_or_else(
+        || lang.name().to_owned(),
+        |v| format!("{} {v}", lang.name()),
+    );
     row![
         action(
             Icon::RotateCcw,
             t.success,
-            Some(Message::Python(PythonEvent::Restart)),
+            Some(Message::Console(lang, ConsoleEvent::Restart)),
             "Restart"
         ),
         action(
             Icon::CircleX,
             if busy { t.danger } else { t.text_faint },
-            busy.then_some(Message::Python(PythonEvent::Interrupt)),
+            busy.then_some(Message::Console(lang, ConsoleEvent::Interrupt)),
             "Interrupt"
         ),
         action(
             Icon::Trash,
             t.text_dim,
-            Some(Message::Python(PythonEvent::Clear)),
+            Some(Message::Console(lang, ConsoleEvent::Clear)),
             "Clear"
         ),
         label(name, TextSize::Body, t.text),
@@ -115,7 +121,7 @@ fn transcript<'a>(app: &'a App, s: &'a Session) -> El<'a> {
     let mut lines: Vec<El<'a>> = Vec::new();
     for entry in &s.entries {
         match entry {
-            PythonEntry::Input { title, code } => {
+            ConsoleEntry::Input { title, code } => {
                 lines.push(
                     container(
                         row![
@@ -145,20 +151,20 @@ fn transcript<'a>(app: &'a App, s: &'a Session) -> El<'a> {
                     lines.push(label(text, TextSize::Small, t.text_faint).into());
                 }
             }
-            PythonEntry::Output { text, error } => {
+            ConsoleEntry::Output { text, error } => {
                 let color = if *error { t.danger } else { t.text };
                 lines.extend(text.trim_end_matches('\n').lines().map(|l| mono(l, color)));
             }
-            PythonEntry::Result(value) => {
+            ConsoleEntry::Result(value) => {
                 lines.extend(value.lines().map(|l| mono(l, t.text)));
             }
-            PythonEntry::Plot(p) => lines.push(plot(p)),
-            PythonEntry::Error(traceback) => {
+            ConsoleEntry::Plot(p) => lines.push(plot(p)),
+            ConsoleEntry::Error(traceback) => {
                 for l in traceback {
                     lines.push(traceback_line(t, l, &root));
                 }
             }
-            PythonEntry::Note(note) => {
+            ConsoleEntry::Note(note) => {
                 lines.push(label(note.as_str(), TextSize::Small, t.text_faint).into());
             }
         }
@@ -211,7 +217,7 @@ fn traceback_line<'a>(t: Tokens, l: &'a str, root: &std::path::Path) -> El<'a> {
     )
 }
 
-/// The session's variables: name, type and value; `DataFrame`s open as
+/// The session's variables: name, type and value; data frames open as
 /// tables.
 fn variables<'a>(app: &'a App, s: &'a Session) -> El<'a> {
     let t = app.tokens;
@@ -246,10 +252,10 @@ fn variables<'a>(app: &'a App, s: &'a Session) -> El<'a> {
             .style(style::ghost(t, false))
             .on_press_maybe(
                 v.is_frame
-                    .then(|| Message::Python(PythonEvent::ViewFrame(v.name.clone()))),
+                    .then(|| Message::Console(s.lang, ConsoleEvent::ViewFrame(v.name.clone()))),
             );
         if v.is_frame {
-            tip(t, row, "View as DataFrame", None, Position::Left)
+            tip(t, row, s.lang.view_frame(), None, Position::Left)
         } else {
             row.into()
         }

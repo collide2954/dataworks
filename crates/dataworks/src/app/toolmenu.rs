@@ -10,7 +10,7 @@ use iced::Task;
 
 use super::menu::{MenuEvent, TableRef};
 use super::sql::SqlEvent;
-use super::{App, Language, Message, PythonEvent, RunEvent, RunStatus, TabContent, WelcomeEvent};
+use super::{App, ConsoleEvent, Language, Message, RunEvent, RunStatus, TabContent, WelcomeEvent};
 use crate::keymap::Command;
 use crate::tools::Tool;
 
@@ -67,15 +67,22 @@ impl App {
                     .enabled(!self.notifications.is_empty())
                     .into(),
             ],
-            Tool::Python => vec![
-                Item::new("Restart", Message::Python(PythonEvent::Restart))
-                    .icon(Icon::RotateCcw)
-                    .into(),
-                Item::new("Clear", Message::Python(PythonEvent::Clear))
-                    .icon(Icon::Trash)
-                    .enabled(self.python.is_some())
-                    .into(),
-            ],
+            Tool::Python | Tool::R => {
+                let lang = if tool == Tool::R {
+                    super::Lang::R
+                } else {
+                    super::Lang::Python
+                };
+                vec![
+                    Item::new("Restart", Message::Console(lang, ConsoleEvent::Restart))
+                        .icon(Icon::RotateCcw)
+                        .into(),
+                    Item::new("Clear", Message::Console(lang, ConsoleEvent::Clear))
+                        .icon(Icon::Trash)
+                        .enabled(self.consoles.get(lang).is_some())
+                        .into(),
+                ]
+            }
             Tool::Run => vec![
                 Item::new("Stop", Message::Command(Command::Stop))
                     .shortcut(self.keymap.shortcut(Command::Stop))

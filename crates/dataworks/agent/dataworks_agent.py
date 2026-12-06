@@ -419,7 +419,11 @@ class Agent:
     def serve(self):
         threading.Thread(target=self.read, name="dataworks-reader", daemon=True).start()
         while True:
-            message = self.requests.get()
+            try:
+                message = self.requests.get()
+            except KeyboardInterrupt:
+                # An interrupt that lands once the run is over is dropped.
+                continue
             kind = message.get("type")
             if kind == "shutdown":
                 return

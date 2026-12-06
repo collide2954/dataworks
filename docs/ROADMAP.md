@@ -153,7 +153,10 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [ ] Terminal tool window (a shell in the project folder with the pixi environment active)
 - [x] `# %%` cells in `.py` files, run one at a time in the Python Console
 - [ ] `-- %%` cells in `.sql` files; cell outputs cached in `.dataworks/`
-- [ ] R agent
+- [x] R agent in base R over DWP: R Console with variables, data frames as tables, inline plots, SIGINT interrupts; `# %%` cells and highlighting in `.R` files
+- [x] Agent conformance suite (`crates/dataworks/tests/agents.rs`) run against every agent in CI
+- [ ] R agent on Windows (a socket transport: Windows opens standard output in text mode)
+- [ ] R output streamed while a statement runs (today it arrives per top-level statement)
 - [ ] Remote data through DuckDB: S3, GCS, HTTP(S), Postgres; credentials in the OS keychain
 - [ ] Plugin system, with every IDE action exposed as a typed, replayable command
 - [ ] AI assistant plugin (opt-in, not installed by default, with your own API key): Ask your data turns a question into SQL shown and editable before it runs; it drives the whole IDE through the same commands a person uses, live and visible (cursor, typing, opened tabs, queries run), with a step log and stop button; nothing is sent unless you ask

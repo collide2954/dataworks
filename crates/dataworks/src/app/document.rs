@@ -144,7 +144,7 @@ impl Document {
     /// Finds the cells again if the text changed since they were found.
     pub(crate) fn refresh_cells(&mut self) {
         let revision = self.editor.revision();
-        if self.language != Language::Python || self.cells_at == Some(revision) {
+        if super::Lang::of(self.language).is_none() || self.cells_at == Some(revision) {
             return;
         }
         self.cells = dataworks_editor::cell_markers(self.editor.rope());

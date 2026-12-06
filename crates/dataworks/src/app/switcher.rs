@@ -37,7 +37,7 @@ pub(crate) enum SwitcherEvent {
 }
 
 /// The tool windows the Switcher lists, in order.
-pub(crate) const TOOLS: [Tool; 12] = Tool::ALL;
+pub(crate) const TOOLS: [Tool; 13] = Tool::ALL;
 
 impl App {
     /// The open tabs, the most recently used first.

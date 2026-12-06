@@ -39,7 +39,7 @@ impl App {
         if let Some(run) = self.run.as_ref().filter(|r| r.status == RunStatus::Running) {
             jobs.push(Job::new(format!("Running {}", run.target.title())));
         }
-        if let Some(s) = &self.python {
+        if let Some(s) = &self.consoles.python {
             if s.status == SessionStatus::Starting {
                 jobs.push(Job::new("Starting Python"));
             } else if s.is_busy() {

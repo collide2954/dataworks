@@ -24,6 +24,7 @@ pub(crate) enum Tool {
     Results,
     Run,
     Python,
+    R,
     Problems,
     Terminal,
     Inspector,
@@ -33,7 +34,7 @@ pub(crate) enum Tool {
 
 impl Tool {
     /// Every tool window, in stripe order.
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Project,
         Self::Database,
         Self::Packages,
@@ -41,6 +42,7 @@ impl Tool {
         Self::Results,
         Self::Run,
         Self::Python,
+        Self::R,
         Self::Problems,
         Self::Terminal,
         Self::Inspector,
@@ -56,6 +58,7 @@ impl Tool {
             | Self::Results
             | Self::Run
             | Self::Python
+            | Self::R
             | Self::Problems
             | Self::Terminal => Side::Bottom,
             Self::Inspector | Self::Clean | Self::Notifications => Side::Right,
@@ -72,6 +75,7 @@ impl Tool {
             Self::Results => "results",
             Self::Run => "run",
             Self::Python => "python",
+            Self::R => "r",
             Self::Problems => "problems",
             Self::Terminal => "terminal",
             Self::Inspector => "inspector",
@@ -95,6 +99,7 @@ impl Tool {
             Self::Results => "Results",
             Self::Run => "Run",
             Self::Python => "Python Console",
+            Self::R => "R Console",
             Self::Problems => "Problems",
             Self::Terminal => "Terminal",
             Self::Inspector => "Column Inspector",
@@ -112,7 +117,7 @@ impl Tool {
             Self::Console => Icon::SquareTerminal,
             Self::Results => Icon::Table,
             Self::Run => Icon::Play,
-            Self::Python => Icon::SquareCode,
+            Self::Python | Self::R => Icon::SquareCode,
             Self::Problems => Icon::AlertTriangle,
             Self::Terminal => Icon::Terminal,
             Self::Inspector => Icon::ChartColumn,
@@ -207,7 +212,7 @@ mod tests {
         }
         let on = |side| Tool::ALL.iter().filter(|t| t.side() == side).count();
         assert_eq!(on(Side::Left), 3, "left stripe");
-        assert_eq!(on(Side::Bottom), 6, "bottom group");
+        assert_eq!(on(Side::Bottom), 7, "bottom group");
         assert_eq!(on(Side::Right), 3, "right stripe");
     }
 

@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Python session: one agent process in the project's environment that
-//! runs cells and selections in a namespace kept between runs, as the Python
-//! Console of JetBrains IDEs does, lists its variables and opens its
-//! `DataFrame`s as tables.
+//! Language sessions: for Python and for R, one agent process in the
+//! project's environment that runs cells and selections in a namespace kept
+//! between runs, as the Python Console of JetBrains IDEs does, lists its
+//! variables and opens its data frames as tables.
 //!
-//! The agent (`agent/dataworks_agent.py`) is written into the project's
-//! state folder when the session starts and speaks the DataWorks Engine
-//! Protocol on its standard input and output.
+//! The agents (`agent/dataworks_agent.py`, `agent/dataworks_agent.R`) are
+//! written into the project's state folder when a session starts and speak
+//! the DataWorks Engine Protocol on their standard input and output. All the
+//! app knows of a language is here, in [`Lang`]; the rest goes by protocol.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use dataworks_protocol::{
-    ClientInfo, ExecStatus, Frame, FrameDecoder, Message as Dwp, PROTOCOL_VERSION, RequestId,
-    StreamName, Variable, encode_message,
+    Capability, ClientInfo, ExecStatus, Frame, FrameDecoder, Message as Dwp, PROTOCOL_VERSION,
+    RequestId, StreamName, Variable, encode_message,
 };
 use iced::Task;
 use iced::futures::channel::mpsc;
@@ -25,24 +26,150 @@ use super::run::{RunSpec, command, next_line};
 use super::{App, Language, Message, Tab, TabContent, TabId, blocking, load};
 use crate::tools::Tool;
 
-/// The agent's source.
-pub(crate) const AGENT: &str = include_str!("../../agent/dataworks_agent.py");
-/// Where the agent is written, inside the state folder.
-const AGENT_FILE: &str = "agent/dataworks_agent.py";
-/// Where `DataFrame`s are written to open as tables, inside the state folder.
+/// Where data frames are written to open as tables, inside the state
+/// folder.
 const FRAMES: &str = "frames";
 /// The most transcript entries kept; older ones are dropped.
 const MAX_ENTRIES: usize = 5000;
+
+/// A language with a console.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Lang {
+    Python,
+    R,
+}
+
+impl Lang {
+    /// The language of files in `language`, if it has a console.
+    pub(crate) const fn of(language: Language) -> Option<Self> {
+        match language {
+            Language::Python => Some(Self::Python),
+            Language::R => Some(Self::R),
+            Language::Sql | Language::Plain => None,
+        }
+    }
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Python => "Python",
+            Self::R => "R",
+        }
+    }
+
+    /// The console's tool window.
+    pub(crate) const fn tool(self) -> Tool {
+        match self {
+            Self::Python => Tool::Python,
+            Self::R => Tool::R,
+        }
+    }
+
+    /// What the variables list calls opening a data frame.
+    pub(crate) const fn view_frame(self) -> &'static str {
+        match self {
+            Self::Python => "View as DataFrame",
+            Self::R => "View Table",
+        }
+    }
+
+    /// The agent's source and where it is written in the state folder.
+    const fn agent(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Python => (
+                include_str!("../../agent/dataworks_agent.py"),
+                "agent/dataworks_agent.py",
+            ),
+            Self::R => (
+                include_str!("../../agent/dataworks_agent.R"),
+                "agent/dataworks_agent.R",
+            ),
+        }
+    }
+
+    /// The language of the file at `path`, Python unless it is R.
+    pub(crate) fn of_path(path: &Path) -> Self {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        Self::of(Language::from_extension(ext)).unwrap_or(Self::Python)
+    }
+
+    /// The program that runs files, as the Run tool window shows it.
+    pub(crate) const fn program(self) -> &'static str {
+        match self {
+            Self::Python => "python",
+            Self::R => "Rscript",
+        }
+    }
+
+    /// How to run file `script` with the language of the environment at
+    /// `prefix`, in `dir`.
+    pub(crate) fn file_spec(self, prefix: &Path, script: &Path, dir: &Path) -> RunSpec {
+        match self {
+            Self::Python => RunSpec::python(prefix, script, dir),
+            Self::R => RunSpec::r(prefix, script, dir),
+        }
+    }
+
+    /// How to start `agent`: as a file, and for R without the user's
+    /// profile, whose output would mix with the protocol, or a saved
+    /// workspace.
+    fn agent_spec(self, prefix: &Path, agent: &Path, dir: &Path) -> RunSpec {
+        let mut spec = self.file_spec(prefix, agent, dir);
+        if self == Self::R {
+            spec.args.insert(0, "--vanilla".to_owned());
+        }
+        spec
+    }
+
+    /// Why there is no session: the environment lacks the language.
+    pub(crate) fn missing(self) -> String {
+        match self {
+            Self::Python => {
+                "No Python in the default environment: install it from the Packages tool window"
+                    .to_owned()
+            }
+            Self::R => "No R in the default environment: add r-base from the Packages tool window"
+                .to_owned(),
+        }
+    }
+}
+
+/// The sessions, one per language, each once code has run in it.
+#[derive(Debug, Default)]
+pub(crate) struct Consoles {
+    pub python: Option<Session>,
+    pub r: Option<Session>,
+}
+
+impl Consoles {
+    pub(crate) const fn get(&self, lang: Lang) -> Option<&Session> {
+        match lang {
+            Lang::Python => self.python.as_ref(),
+            Lang::R => self.r.as_ref(),
+        }
+    }
+
+    pub(crate) const fn slot(&mut self, lang: Lang) -> &mut Option<Session> {
+        match lang {
+            Lang::Python => &mut self.python,
+            Lang::R => &mut self.r,
+        }
+    }
+
+    /// The sessions there are.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Session> {
+        self.python.iter().chain(self.r.iter())
+    }
+}
 
 /// The way to send requests to a running agent.
 #[derive(Debug, Clone)]
 pub(crate) struct Requests(mpsc::UnboundedSender<Dwp>);
 
-/// What happens to the Python session.
+/// What happens to a session.
 #[derive(Debug, Clone)]
-pub(crate) enum PythonEvent {
-    /// The agent started; requests go through this.
-    Started(Requests),
+pub(crate) enum ConsoleEvent {
+    /// The agent started, as process `pid`; requests go through this.
+    Started(Requests, Option<u32>),
     /// A message from the agent.
     Received(Dwp),
     /// A line the agent wrote to its standard error.
@@ -55,7 +182,7 @@ pub(crate) enum PythonEvent {
     Restart,
     /// Empty the transcript.
     Clear,
-    /// Open `DataFrame` variable `name` as a table.
+    /// Open data frame variable `name` as a table.
     ViewFrame(String),
     /// Run the cell of a tab starting on a line (its gutter marker).
     RunCell(TabId, usize),
@@ -72,7 +199,7 @@ pub(crate) enum Entry {
     Result(String),
     /// A figure the code drew.
     Plot(super::Plot),
-    /// An exception's traceback, ending with `Name: message`.
+    /// An error's traceback, ending with the language's error line.
     Error(Vec<String>),
     /// A note from DataWorks: started, restarted, exited.
     Note(String),
@@ -89,11 +216,14 @@ pub(crate) enum SessionStatus {
     Exited,
 }
 
-/// The Python session and what it has shown.
+/// A session and what it has shown.
 #[derive(Debug)]
 pub(crate) struct Session {
+    pub lang: Lang,
     pub status: SessionStatus,
     requests: Option<Requests>,
+    /// The agent's process.
+    pid: Option<u32>,
     /// Requests made before the agent was ready, sent once it is.
     queued: Vec<Dwp>,
     pub entries: Vec<Entry>,
@@ -103,8 +233,10 @@ pub(crate) struct Session {
     /// The code of runs waiting behind the one running, shown as each
     /// starts so output follows its code.
     waiting: VecDeque<Entry>,
-    /// The Python version, once the agent says.
+    /// The language's version, once the agent says.
     pub version: Option<String>,
+    /// The agent reads no requests while code runs: a signal interrupts it.
+    interrupt_signal: bool,
     next_id: u64,
     /// Frame exports in flight, and the variable each is for.
     exports: HashMap<RequestId, String>,
@@ -112,16 +244,19 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(lang: Lang) -> Self {
         Self {
+            lang,
             status: SessionStatus::Starting,
             requests: None,
+            pid: None,
             queued: Vec::new(),
             entries: Vec::new(),
             variables: Vec::new(),
             running: 0,
             waiting: VecDeque::new(),
             version: None,
+            interrupt_signal: false,
             next_id: 1,
             exports: HashMap::new(),
             handle: None,
@@ -171,6 +306,34 @@ impl Session {
     pub(crate) const fn is_busy(&self) -> bool {
         self.running > 0
     }
+
+    /// Interrupts the run: by the protocol, and with a signal for an agent
+    /// that only reads it once the run is over.
+    fn interrupt(&mut self) {
+        if !self.is_busy() {
+            return;
+        }
+        if self.interrupt_signal
+            && let Some(pid) = self.pid
+            && let Err(why) = signal_interrupt(pid)
+        {
+            self.push(Entry::Note(format!("Could not interrupt: {why}")));
+        }
+        self.send(Dwp::Interrupt);
+    }
+}
+
+/// Sends `SIGINT` to process `pid`.
+#[cfg(unix)]
+fn signal_interrupt(pid: u32) -> Result<(), String> {
+    use nix::sys::signal::{Signal, kill};
+    let pid = i32::try_from(pid).map_err(|e| e.to_string())?;
+    kill(nix::unistd::Pid::from_raw(pid), Signal::SIGINT).map_err(|e| e.to_string())
+}
+
+#[cfg(not(unix))]
+fn signal_interrupt(_pid: u32) -> Result<(), String> {
+    Err("signals are not available here".to_owned())
 }
 
 /// `code` with the indent all its lines share taken off, so lines from
@@ -209,12 +372,12 @@ async fn write(stdin: &mut tokio::process::ChildStdin, m: &Dwp) -> Result<(), St
 
 /// Runs the agent of `spec`, passing requests in and messages out until it
 /// ends; then says how it ended.
-async fn serve(spec: RunSpec, mut out: mpsc::Sender<PythonEvent>) {
+async fn serve(spec: RunSpec, mut out: mpsc::Sender<ConsoleEvent>) {
     let result = talk(&spec, &mut out).await;
-    let _closed = out.send(PythonEvent::Exited(result)).await;
+    let _closed = out.send(ConsoleEvent::Exited(result)).await;
 }
 
-async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<PythonEvent>) -> Result<Option<i32>, String> {
+async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<ConsoleEvent>) -> Result<Option<i32>, String> {
     let mut child = command(spec)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -227,7 +390,9 @@ async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<PythonEvent>) -> Result<Opt
     };
     let mut stderr = child.stderr.take().map(|s| BufReader::new(s).lines());
     let (tx, mut rx) = mpsc::unbounded();
-    let _closed = out.send(PythonEvent::Started(Requests(tx))).await;
+    let _closed = out
+        .send(ConsoleEvent::Started(Requests(tx), child.id()))
+        .await;
     write(&mut stdin, &hello()).await?;
     let mut decoder = FrameDecoder::new();
     let mut buf = vec![0_u8; 64 * 1024];
@@ -252,13 +417,13 @@ async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<PythonEvent>) -> Result<Opt
                 decoder.extend(&buf[..n]);
                 while let Some(frame) = decoder.next_frame().map_err(|e| e.to_string())? {
                     if let Frame::Message(m) = frame {
-                        let _closed = out.send(PythonEvent::Received(m)).await;
+                        let _closed = out.send(ConsoleEvent::Received(m)).await;
                     }
                 }
             }
             line = next_line(&mut stderr) => match line {
                 Some(text) => {
-                    let _closed = out.send(PythonEvent::Stderr(text)).await;
+                    let _closed = out.send(ConsoleEvent::Stderr(text)).await;
                 }
                 None => stderr = None,
             },
@@ -268,76 +433,82 @@ async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<PythonEvent>) -> Result<Opt
     Ok(status.code())
 }
 
-/// Writes the agent under `state` if it is missing or out of date, and
-/// returns its path.
-fn install_agent(state: &Path) -> Result<PathBuf, String> {
-    let path = state.join(AGENT_FILE);
-    if std::fs::read_to_string(&path).ok().as_deref() != Some(AGENT) {
+/// Writes the agent of `lang` under `state` if it is missing or out of
+/// date, and returns its path.
+fn install_agent(state: &Path, lang: Lang) -> Result<PathBuf, String> {
+    let (source, file) = lang.agent();
+    let path = state.join(file);
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(source) {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        std::fs::write(&path, AGENT).map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::write(&path, source).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(path)
 }
 
 impl App {
-    /// How to start the agent: the default environment's Python, in the
-    /// project folder.
-    fn python_spec(&self) -> Result<RunSpec, String> {
+    /// How to start the agent of `lang`: the default environment's
+    /// interpreter, in the project folder.
+    pub(super) fn console_spec(&self, lang: Lang) -> Result<RunSpec, String> {
+        if lang == Lang::R && cfg!(windows) {
+            return Err("The R Console does not run on Windows yet".to_owned());
+        }
         let root = self.explorer.root.as_deref().ok_or("No project open")?;
-        let agent = install_agent(&self.state_dir)?;
+        let agent = install_agent(&self.state_dir, lang)?;
         let prefix = dataworks_env::prefix(root, dataworks_env::DEFAULT_ENVIRONMENT);
-        let spec = RunSpec::python(&prefix, &agent, root);
+        let spec = lang.agent_spec(&prefix, &agent, root);
         if spec.program.is_file() {
             Ok(spec)
         } else {
-            Err(
-                "No Python in the default environment: install it from the Packages tool window"
-                    .to_owned(),
-            )
+            Err(lang.missing())
         }
     }
 
-    /// Starts the session unless one is running.
-    fn ensure_python(&mut self) -> Task<Message> {
+    /// Starts the session of `lang` unless one is running.
+    fn ensure_console(&mut self, lang: Lang) -> Task<Message> {
         if self
-            .python
-            .as_ref()
+            .consoles
+            .get(lang)
             .is_some_and(|s| s.status != SessionStatus::Exited)
         {
             return Task::none();
         }
-        let mut session = Session::new();
-        session.entries = self.python.take().map_or_else(Vec::new, |s| s.entries);
-        let spec = match self.python_spec() {
+        let mut session = Session::new(lang);
+        session.entries = self
+            .consoles
+            .slot(lang)
+            .take()
+            .map_or_else(Vec::new, |s| s.entries);
+        let spec = match self.console_spec(lang) {
             Ok(spec) => spec,
             Err(why) => {
                 session.status = SessionStatus::Exited;
                 session.push(Entry::Note(why));
-                self.python = Some(session);
+                *self.consoles.slot(lang) = Some(session);
                 return Task::none();
             }
         };
         let stream = iced::stream::channel(256, async move |out| serve(spec, out).await);
-        let (task, handle) = Task::run(stream, Message::Python).abortable();
+        let (task, handle) = Task::run(stream, move |e| Message::Console(lang, e)).abortable();
         session.handle = Some(handle.abort_on_drop());
-        self.python = Some(session);
+        *self.consoles.slot(lang) = Some(session);
         task
     }
 
     /// Runs `code` from `file`, starting on its 0-based `line`, in the
-    /// session; `title` says where it came from in the transcript.
-    pub(super) fn run_python(
+    /// session of `lang`; `title` says where it came from in the transcript.
+    pub(super) fn run_code(
         &mut self,
+        lang: Lang,
         code: String,
         file: Option<&Path>,
         line: usize,
         title: String,
     ) -> Task<Message> {
-        self.tools.show(Tool::Python);
-        let task = self.ensure_python();
-        let Some(s) = self.python.as_mut() else {
+        self.tools.show(lang.tool());
+        let task = self.ensure_console(lang);
+        let Some(s) = self.consoles.slot(lang).as_mut() else {
             return task;
         };
         if s.status == SessionStatus::Exited {
@@ -364,11 +535,12 @@ impl App {
         task
     }
 
-    /// The active tab, if it is a Python file: its id and caret line.
-    fn active_python(&self) -> Option<(TabId, usize)> {
+    /// The active tab, if it is a file of a language with a console: its
+    /// id and caret line.
+    pub(super) fn active_source(&self) -> Option<(TabId, usize)> {
         let tab = self.active_tab()?;
         match &tab.content {
-            TabContent::Document(doc) if doc.language == Language::Python => {
+            TabContent::Document(doc) if Lang::of(doc.language).is_some() => {
                 let head = doc.editor.selections().primary().head;
                 Some((tab.id, doc.editor.rope().char_to_line(head)))
             }
@@ -376,11 +548,11 @@ impl App {
         }
     }
 
-    /// Runs the cell holding the caret of the active Python file, or the
-    /// whole file when it has no cells (Run Cell); with `advance`, the
-    /// caret then moves into the next cell.
+    /// Runs the cell holding the caret of the active file, or the whole file
+    /// when it has no cells (Run Cell); with `advance`, the caret then moves
+    /// into the next cell.
     pub(super) fn run_cell(&mut self, advance: bool) -> Task<Message> {
-        match self.active_python() {
+        match self.active_source() {
             Some((id, line)) => self.run_cell_at(id, line, advance),
             None => Task::none(),
         }
@@ -396,9 +568,9 @@ impl App {
         let TabContent::Document(doc) = &mut tab.content else {
             return Task::none();
         };
-        if doc.language != Language::Python {
+        let Some(lang) = Lang::of(doc.language) else {
             return Task::none();
-        }
+        };
         doc.refresh_cells();
         let count = doc.editor.line_count();
         let cell = dataworks_editor::cell_at(&doc.cells, count, line.min(count - 1));
@@ -422,13 +594,13 @@ impl App {
             let at = doc.editor.position(target, 0);
             doc.editor.select(at..at);
         }
-        self.run_python(code, Some(&path), cell.start, title)
+        self.run_code(lang, code, Some(&path), cell.start, title)
     }
 
     /// Runs every cell of tab `id`, top to bottom.
     pub(super) fn run_all_cells(&mut self, id: TabId) -> Task<Message> {
         let starts = match self.tab_mut(id).map(|t| &mut t.content) {
-            Some(TabContent::Document(doc)) if doc.language == Language::Python => {
+            Some(TabContent::Document(doc)) if Lang::of(doc.language).is_some() => {
                 doc.refresh_cells();
                 let first = (doc.cells.first() != Some(&0)).then_some(0);
                 first.into_iter().chain(doc.cells.iter().copied()).collect()
@@ -442,8 +614,8 @@ impl App {
         )
     }
 
-    /// Runs the selection of the active Python file, or the caret's line
-    /// (Execute Selection in Python Console).
+    /// Runs the selection of the active file, or the caret's line (Execute
+    /// Selection in Console).
     pub(super) fn run_selection(&mut self) -> Task<Message> {
         let Some(tab) = self.active_tab() else {
             return Task::none();
@@ -451,9 +623,9 @@ impl App {
         let TabContent::Document(doc) = &tab.content else {
             return Task::none();
         };
-        if doc.language != Language::Python {
+        let Some(lang) = Lang::of(doc.language) else {
             return Task::none();
-        }
+        };
         let rope = doc.editor.rope();
         let range = doc.editor.selections().primary().range();
         let first = rope.char_to_line(range.start);
@@ -469,74 +641,84 @@ impl App {
             format!("{}: lines {} to {}", tab.title, first + 1, last + 1)
         };
         let path = tab.path.clone();
-        self.run_python(dedent(&code), Some(&path), first, title)
+        self.run_code(lang, dedent(&code), Some(&path), first, title)
     }
 
-    pub(super) fn python_event(&mut self, event: PythonEvent) -> Task<Message> {
+    pub(super) fn console_event(&mut self, lang: Lang, event: ConsoleEvent) -> Task<Message> {
         match event {
-            PythonEvent::Restart => {
-                let entries = self.python.take().map_or_else(Vec::new, |s| s.entries);
-                self.python = Some(Session {
+            ConsoleEvent::Restart => {
+                let entries = self
+                    .consoles
+                    .slot(lang)
+                    .take()
+                    .map_or_else(Vec::new, |s| s.entries);
+                *self.consoles.slot(lang) = Some(Session {
                     entries,
                     status: SessionStatus::Exited,
-                    ..Session::new()
+                    ..Session::new(lang)
                 });
-                let task = self.ensure_python();
-                if let Some(s) = &mut self.python {
+                let task = self.ensure_console(lang);
+                if let Some(s) = self.consoles.slot(lang) {
                     s.push(Entry::Note("Restarted".to_owned()));
                 }
                 return task;
             }
-            PythonEvent::ViewFrame(name) => return self.view_frame(name),
-            PythonEvent::RunCell(id, line) => return self.run_cell_at(id, line, false),
+            ConsoleEvent::ViewFrame(name) => return self.view_frame(lang, name),
+            ConsoleEvent::RunCell(id, line) => return self.run_cell_at(id, line, false),
             _ => {}
         }
-        let Some(s) = self.python.as_mut() else {
+        let Some(s) = self.consoles.slot(lang).as_mut() else {
             return Task::none();
         };
         match event {
-            PythonEvent::Started(requests) => {
+            ConsoleEvent::Started(requests, pid) => {
                 s.status = SessionStatus::Ready;
+                s.pid = pid;
                 for m in std::mem::take(&mut s.queued) {
                     let _closed = requests.0.unbounded_send(m);
                 }
                 s.requests = Some(requests);
             }
-            PythonEvent::Received(m) => return self.python_received(m),
-            PythonEvent::Stderr(line) => s.push(Entry::Output {
+            ConsoleEvent::Received(m) => return self.console_received(lang, m),
+            ConsoleEvent::Stderr(line) => s.push(Entry::Output {
                 text: line + "\n",
                 error: true,
             }),
-            PythonEvent::Exited(result) => {
+            ConsoleEvent::Exited(result) => {
                 s.status = SessionStatus::Exited;
                 s.requests = None;
+                s.pid = None;
                 s.running = 0;
                 s.queued.clear();
                 s.waiting.clear();
+                let name = lang.name();
                 s.push(Entry::Note(match result {
-                    Ok(Some(0) | None) => "Python exited".to_owned(),
-                    Ok(Some(code)) => format!("Python exited with code {code}"),
+                    Ok(Some(0) | None) => format!("{name} exited"),
+                    Ok(Some(code)) => format!("{name} exited with code {code}"),
                     Err(why) => why,
                 }));
                 return self.maybe_capture();
             }
-            PythonEvent::Interrupt => {
-                if s.is_busy() {
-                    s.send(Dwp::Interrupt);
-                }
-            }
-            PythonEvent::Clear => s.entries.clear(),
-            PythonEvent::Restart | PythonEvent::ViewFrame(_) | PythonEvent::RunCell(..) => {}
+            ConsoleEvent::Interrupt => s.interrupt(),
+            ConsoleEvent::Clear => s.entries.clear(),
+            ConsoleEvent::Restart | ConsoleEvent::ViewFrame(_) | ConsoleEvent::RunCell(..) => {}
         }
         Task::none()
     }
 
-    fn python_received(&mut self, m: Dwp) -> Task<Message> {
-        let Some(s) = self.python.as_mut() else {
+    fn console_received(&mut self, lang: Lang, m: Dwp) -> Task<Message> {
+        let Some(s) = self.consoles.slot(lang).as_mut() else {
             return Task::none();
         };
         match m {
-            Dwp::Welcome { agent, .. } => s.version = Some(agent.language_version),
+            Dwp::Welcome {
+                agent,
+                capabilities,
+                ..
+            } => {
+                s.version = Some(agent.language_version);
+                s.interrupt_signal = capabilities.contains(&Capability::InterruptSignal);
+            }
             Dwp::Stream { name, text, .. } => s.push(Entry::Output {
                 text,
                 error: name == StreamName::Stderr,
@@ -592,11 +774,15 @@ impl App {
         Task::none()
     }
 
-    /// Asks the agent to write `DataFrame` `name` to a file, to open as a
-    /// table once it is written.
-    fn view_frame(&mut self, name: String) -> Task<Message> {
-        let path = self.state_dir.join(FRAMES).join(format!("{name}.arrow"));
-        let Some(s) = self.python.as_mut() else {
+    /// Asks the agent of `lang` to write data frame `name` to a file, to
+    /// open as a table once it is written.
+    fn view_frame(&mut self, lang: Lang, name: String) -> Task<Message> {
+        let path = self
+            .state_dir
+            .join(FRAMES)
+            .join(lang.name().to_ascii_lowercase())
+            .join(format!("{name}.arrow"));
+        let Some(s) = self.consoles.slot(lang).as_mut() else {
             return Task::none();
         };
         let id = s.id();
@@ -609,7 +795,7 @@ impl App {
         Task::none()
     }
 
-    /// Opens the `DataFrame` written to `path` in a tab titled `name`,
+    /// Opens the data frame written to `path` in a tab titled `name`,
     /// reloading the tab if it is open.
     fn open_frame(&mut self, path: PathBuf, name: String) -> Task<Message> {
         let id = if let Some(t) = self.tabs.iter_mut().find(|t| t.path == path) {
@@ -646,25 +832,32 @@ pub(crate) mod tests {
     /// applied to the app as they come.
     pub(crate) struct Agent {
         rt: tokio::runtime::Runtime,
-        events: mpsc::Receiver<PythonEvent>,
+        events: mpsc::Receiver<ConsoleEvent>,
+        lang: Lang,
     }
 
     impl Agent {
         /// Starts the agent `a` would start; `a` must have asked for a
         /// session (its own start is not run).
         pub(crate) fn spawn(a: &App) -> Self {
+            Self::spawn_for(a, Lang::Python)
+        }
+
+        /// Starts the agent of `lang` that `a` would start.
+        pub(crate) fn spawn_for(a: &App, lang: Lang) -> Self {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .unwrap();
-            let spec = a.python_spec().unwrap();
+            let spec = a.console_spec(lang).unwrap();
             let (tx, events) = mpsc::channel(256);
             rt.spawn(serve(spec, tx));
-            Self { rt, events }
+            Self { rt, events, lang }
         }
 
         /// Applies events until `done` holds, or ten seconds pass.
         pub(crate) fn until(&mut self, a: &mut App, done: impl Fn(&App) -> bool) {
+            let lang = self.lang;
             let events = &mut self.events;
             self.rt.block_on(async {
                 while !done(a) {
@@ -673,7 +866,7 @@ pub(crate) mod tests {
                             .await;
                     match next {
                         Ok(Some(e)) => {
-                            let _task = a.update(Message::Python(e));
+                            let _task = a.update(Message::Console(lang, e));
                         }
                         _ => break,
                     }
@@ -713,7 +906,8 @@ pub(crate) mod tests {
     }
 
     fn texts(a: &App) -> Vec<Entry> {
-        a.python
+        a.consoles
+            .python
             .as_ref()
             .map_or_else(Vec::new, |s| s.entries.clone())
     }
@@ -724,7 +918,8 @@ pub(crate) mod tests {
             return;
         };
         let file = d.path().join("a.py");
-        let _task = a.run_python(
+        let _task = a.run_code(
+            Lang::Python,
             "x = 40\nprint('hi')\nx + 2".into(),
             Some(&file),
             3,
@@ -733,7 +928,8 @@ pub(crate) mod tests {
         assert!(a.tools.is_open(Tool::Python), "the console shows");
         let mut agent = Agent::spawn(&a);
         agent.until(&mut a, |a| {
-            a.python
+            a.consoles
+                .python
                 .as_ref()
                 .is_some_and(|s| !s.is_busy() && !s.variables.is_empty())
         });
@@ -746,13 +942,24 @@ pub(crate) mod tests {
             "{entries:?}"
         );
         assert!(entries.contains(&Entry::Result("42".into())), "{entries:?}");
-        let s = a.python.as_ref().unwrap();
+        let s = a.consoles.python.as_ref().unwrap();
         assert_eq!(s.variables[0].name, "x", "listed");
         assert!(s.version.is_some(), "the version");
-        assert!(d.path().join(".dataworks").join(AGENT_FILE).is_file());
+        assert!(
+            d.path()
+                .join(".dataworks")
+                .join(Lang::Python.agent().1)
+                .is_file()
+        );
 
         // The namespace lasts; errors point at the file's lines.
-        let _task = a.run_python("y = x\n1/0".into(), Some(&file), 3, "a.py".into());
+        let _task = a.run_code(
+            Lang::Python,
+            "y = x\n1/0".into(),
+            Some(&file),
+            3,
+            "a.py".into(),
+        );
         agent.until(&mut a, |a| {
             texts(a).iter().any(|e| matches!(e, Entry::Error(_)))
         });
@@ -767,15 +974,16 @@ pub(crate) mod tests {
         );
 
         // Restarting starts over.
-        let _task = a.update(Message::Python(PythonEvent::Restart));
+        let _task = a.update(Message::Console(Lang::Python, ConsoleEvent::Restart));
         let mut agent = Agent::spawn(&a);
         agent.until(&mut a, |a| {
-            a.python
+            a.consoles
+                .python
                 .as_ref()
                 .is_some_and(|s| s.status == SessionStatus::Ready)
         });
         assert!(texts(&a).contains(&Entry::Note("Restarted".into())));
-        let _task = a.update(Message::Python(PythonEvent::Clear));
+        let _task = a.update(Message::Console(Lang::Python, ConsoleEvent::Clear));
         assert!(texts(&a).is_empty(), "cleared");
     }
 
@@ -784,7 +992,8 @@ pub(crate) mod tests {
         let Some((_d, mut a)) = project_with_python() else {
             return;
         };
-        let _task = a.run_python(
+        let _task = a.run_code(
+            Lang::Python,
             "import time\nprint('go')\nwhile True: time.sleep(0.01)".into(),
             None,
             0,
@@ -797,8 +1006,10 @@ pub(crate) mod tests {
                 .iter()
                 .any(|e| matches!(e, Entry::Output { text, .. } if text == "go\n"))
         });
-        let _task = a.update(Message::Python(PythonEvent::Interrupt));
-        agent.until(&mut a, |a| a.python.as_ref().is_some_and(|s| !s.is_busy()));
+        let _task = a.update(Message::Console(Lang::Python, ConsoleEvent::Interrupt));
+        agent.until(&mut a, |a| {
+            a.consoles.python.as_ref().is_some_and(|s| !s.is_busy())
+        });
         assert!(texts(&a).contains(&Entry::Note("Interrupted".into())));
     }
 
@@ -836,20 +1047,24 @@ pub(crate) mod tests {
 
         let file = d.path().join("a.py");
         let code = "import polars\ntrips = polars.DataFrame()\n";
-        let _task = a.run_python(code.into(), Some(&file), 1, "a.py".into());
+        let _task = a.run_code(Lang::Python, code.into(), Some(&file), 1, "a.py".into());
         let mut agent = Agent::spawn(&a);
         agent.until(&mut a, |a| {
-            a.python
+            a.consoles
+                .python
                 .as_ref()
                 .is_some_and(|s| !s.is_busy() && !s.variables.is_empty())
         });
-        let s = a.python.as_ref().unwrap();
+        let s = a.consoles.python.as_ref().unwrap();
         let trips = s.variables.iter().find(|v| v.name == "trips").unwrap();
         assert!(trips.is_frame, "{:?}", s.variables);
         assert_eq!(trips.type_name, "polars.DataFrame");
         assert_eq!(trips.summary, "3 rows × 1 columns");
 
-        let _task = a.update(Message::Python(PythonEvent::ViewFrame("trips".into())));
+        let _task = a.update(Message::Console(
+            Lang::Python,
+            ConsoleEvent::ViewFrame("trips".into()),
+        ));
         agent.until(&mut a, |a| a.tabs.iter().any(|t| t.title == "trips"));
         let Some(tab) = a.tabs.iter().find(|t| t.title == "trips") else {
             panic!("{:?}", a.log.iter().map(|l| &l.text).collect::<Vec<_>>())
@@ -942,10 +1157,11 @@ pub(crate) mod tests {
                     plt.show()\n\
                     print('between')\n\
                     plt.figure()\n";
-        let _task = a.run_python(code.into(), Some(&file), 1, "a.py".into());
+        let _task = a.run_code(Lang::Python, code.into(), Some(&file), 1, "a.py".into());
         let mut agent = Agent::spawn(&a);
         agent.until(&mut a, |a| {
-            a.python
+            a.consoles
+                .python
                 .as_ref()
                 .is_some_and(|s| s.status == SessionStatus::Ready && !s.is_busy())
         });
@@ -968,8 +1184,10 @@ pub(crate) mod tests {
         assert_eq!(&plot.png[..], &png[..], "the PNG as drawn");
 
         let code = "from matplotlib.figure import Figure\nFigure()\n";
-        let _task = a.run_python(code.into(), Some(&file), 1, "a.py".into());
-        agent.until(&mut a, |a| a.python.as_ref().is_some_and(|s| !s.is_busy()));
+        let _task = a.run_code(Lang::Python, code.into(), Some(&file), 1, "a.py".into());
+        agent.until(&mut a, |a| {
+            a.consoles.python.as_ref().is_some_and(|s| !s.is_busy())
+        });
         let entries = texts(&a);
         assert!(
             matches!(entries.last(), Some(Entry::Plot(_))),
@@ -981,6 +1199,141 @@ pub(crate) mod tests {
         );
     }
 
+    /// A project whose R is a stand-in: the Python agent saying it is R and
+    /// that only a signal interrupts it, as the R agent does. That is all
+    /// the app knows of a language, so the app's side of R is tested
+    /// where R is not installed (the R agent itself is tested by
+    /// `tests/agents.rs`).
+    fn project_with_fake_r() -> Option<(tempfile::TempDir, App)> {
+        let (d, a) = project_with_python()?;
+        let python = which("python3")?;
+        let agents = Path::new(env!("CARGO_MANIFEST_DIR")).join("agent");
+        let script = format!(
+            "#!{}\n{}",
+            python.display(),
+            FAKE_R.replace("AGENTS", &format!("{:?}", agents.display().to_string()))
+        );
+        let rscript = super::super::run::r_in(&dataworks_env::prefix(
+            d.path(),
+            dataworks_env::DEFAULT_ENVIRONMENT,
+        ));
+        std::fs::write(&rscript, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&rscript, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        Some((d, a))
+    }
+
+    const FAKE_R: &str = r#"import sys
+sys.path.insert(0, AGENTS)
+import dataworks_agent as agent
+
+def hello(self, message):
+    self.send({"type": "welcome", "protocol_version": 1,
+               "agent": {"language": "r", "language_version": "4.5.2", "agent_version": "0"},
+               "capabilities": ["execute", "variables", "rich_display", "interrupt_signal"]})
+
+agent.Agent.on_hello = hello
+# Like R, it reads no interrupt while code runs: only the signal stops it.
+agent.interrupt_main = lambda: None
+assert sys.argv[1] == "--vanilla", sys.argv
+sys.argv = sys.argv[:1]
+agent.main()
+"#;
+
+    #[test]
+    fn runs_r_files_in_the_r_console() {
+        use crate::keymap::Command;
+        let Some((d, mut a)) = project_with_fake_r() else {
+            return;
+        };
+        let file = d.path().join("a.R");
+        std::fs::write(
+            &file,
+            "# %% setup\nimport time\n# %% slow\nprint('sleeping', flush=True)\ntime.sleep(60)\n",
+        )
+        .unwrap();
+        let id = crate::app::tests::open_now(&mut a, file);
+        put_caret(&mut a, id, 1);
+        let _task = a.update(Message::Command(Command::RunCellAndAdvance));
+        assert!(a.tools.is_open(Tool::R), "the R Console shows");
+        assert!(a.consoles.python.is_none(), "not Python's");
+        let mut agent = Agent::spawn_for(&a, Lang::R);
+        agent.until(&mut a, |a| {
+            a.consoles.r.as_ref().is_some_and(|s| !s.is_busy())
+        });
+        let s = a.consoles.r.as_ref().unwrap();
+        assert_eq!(s.version.as_deref(), Some("4.5.2"), "from the welcome");
+        assert!(s.interrupt_signal, "said in the welcome");
+
+        // A signal between runs is dropped; the session goes on.
+        let pid = a.consoles.r.as_ref().and_then(|s| s.pid).unwrap();
+        signal_interrupt(pid).unwrap();
+        let _task = a.update(Message::Command(Command::RunCell));
+        agent.until(&mut a, |a| {
+            a.consoles.r.as_ref().is_some_and(|s| {
+                s.entries
+                    .iter()
+                    .any(|e| matches!(e, Entry::Output { text, .. } if text.contains("sleeping")))
+            })
+        });
+        let started = std::time::Instant::now();
+        let _task = a.update(Message::Console(Lang::R, ConsoleEvent::Interrupt));
+        agent.until(&mut a, |a| {
+            a.consoles.r.as_ref().is_some_and(|s| !s.is_busy())
+        });
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "the signal stopped the sleep"
+        );
+        let s = a.consoles.r.as_ref().unwrap();
+        assert!(
+            s.entries.contains(&Entry::Note("Interrupted".into())),
+            "{:?}",
+            s.entries
+        );
+    }
+
+    #[test]
+    fn says_why_r_is_missing() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.run_code(Lang::R, "1".into(), None, 0, "x".into());
+        let s = a.consoles.r.as_ref().unwrap();
+        assert_eq!(s.status, SessionStatus::Exited);
+        let Entry::Note(n) = &s.entries[0] else {
+            unreachable!("a note");
+        };
+        let want = if cfg!(windows) { "Windows" } else { "No R" };
+        assert!(n.contains(want), "{n}");
+    }
+
+    #[test]
+    fn knows_its_languages() {
+        assert_eq!(Lang::of(Language::R), Some(Lang::R), "R");
+        assert_eq!(Lang::of(Language::Sql), None, "SQL has its own consoles");
+        assert_eq!(Lang::of_path(Path::new("a/b.R")), Lang::R, "by extension");
+        assert_eq!(Lang::of_path(Path::new("b.py")), Lang::Python, "python");
+        assert_eq!(
+            (Lang::R.tool(), Lang::R.program(), Lang::R.view_frame()),
+            (Tool::R, "Rscript", "View Table"),
+            "R"
+        );
+        let spec = Lang::R.agent_spec(Path::new("/env"), Path::new("/a.R"), Path::new("/p"));
+        assert_eq!(spec.args[0], "--vanilla", "the agent skips the profile");
+        let spec = Lang::R.file_spec(Path::new("/env"), Path::new("/a.R"), Path::new("/p"));
+        assert_eq!(spec.args.len(), 1, "a file does not");
+        let mut consoles = Consoles::default();
+        *consoles.slot(Lang::R) = Some(Session::new(Lang::R));
+        assert!(consoles.get(Lang::R).is_some() && consoles.get(Lang::Python).is_none());
+        assert_eq!(consoles.iter().count(), 1, "one session");
+    }
+
     #[test]
     fn says_why_python_is_missing() {
         let d = tempfile::tempdir().unwrap();
@@ -988,8 +1341,8 @@ pub(crate) mod tests {
             workspace: Some(d.path().into()),
             ..Args::default()
         });
-        let _task = a.run_python("1".into(), None, 0, "x".into());
-        let s = a.python.as_ref().unwrap();
+        let _task = a.run_code(Lang::Python, "1".into(), None, 0, "x".into());
+        let s = a.consoles.python.as_ref().unwrap();
         assert_eq!(s.status, SessionStatus::Exited);
         assert!(matches!(&s.entries[0], Entry::Note(n) if n.contains("No Python")));
     }
@@ -997,7 +1350,7 @@ pub(crate) mod tests {
     /// The last code sent to run, and its title.
     /// The last code sent, shown or still waiting behind a run.
     fn last_input(a: &App) -> (String, String) {
-        let s = a.python.as_ref().unwrap();
+        let s = a.consoles.python.as_ref().unwrap();
         s.entries
             .iter()
             .chain(&s.waiting)
@@ -1011,7 +1364,7 @@ pub(crate) mod tests {
     }
 
     fn caret_line(a: &App) -> usize {
-        a.active_python().unwrap().1
+        a.active_source().unwrap().1
     }
 
     fn put_caret(a: &mut App, id: TabId, line: usize) {
@@ -1052,7 +1405,7 @@ pub(crate) mod tests {
         put_caret(&mut a, id, 0);
         let _task = a.update(Message::Command(Command::RunCell));
         assert_eq!(last_input(&a), ("a.py, cell 1".into(), "import x\n".into()));
-        let _task = a.update(Message::Python(PythonEvent::RunCell(id, 1)));
+        let _task = a.update(Message::Console(Lang::Python, ConsoleEvent::RunCell(id, 1)));
         assert_eq!(last_input(&a).0, "a.py: Load", "from the gutter");
 
         // A selection, with its shared indent taken off; else the line.
@@ -1097,7 +1450,7 @@ pub(crate) mod tests {
 
     #[test]
     fn joins_printed_text_and_drops_the_oldest() {
-        let mut s = Session::new();
+        let mut s = Session::new(Lang::Python);
         s.push(Entry::Output {
             text: "a".into(),
             error: false,

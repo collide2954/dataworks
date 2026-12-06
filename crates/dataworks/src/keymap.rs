@@ -73,7 +73,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 64] = [
+    pub(crate) const ALL: [Self; 65] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -110,6 +110,7 @@ impl Command {
         Self::Tool(Tool::Results),
         Self::Tool(Tool::Run),
         Self::Tool(Tool::Python),
+        Self::Tool(Tool::R),
         Self::Tool(Tool::Problems),
         Self::Tool(Tool::Terminal),
         Self::Tool(Tool::Inspector),
@@ -171,7 +172,7 @@ impl Command {
             Self::NewConsole => "New SQL Console",
             Self::RunCell => "Run Cell",
             Self::RunCellAndAdvance => "Run Cell and Select Below",
-            Self::RunSelection => "Execute Selection in Python Console",
+            Self::RunSelection => "Execute Selection in Console",
             Self::Tool(tool) => match tool {
                 Tool::Project => "Project Tool Window",
                 Tool::Database => "Database Tool Window",
@@ -180,6 +181,7 @@ impl Command {
                 Tool::Results => "Results Tool Window",
                 Tool::Run => "Run Tool Window",
                 Tool::Python => "Python Console Tool Window",
+                Tool::R => "R Console Tool Window",
                 Tool::Problems => "Problems Tool Window",
                 Tool::Terminal => "Terminal Tool Window",
                 Tool::Inspector => "Column Inspector Tool Window",

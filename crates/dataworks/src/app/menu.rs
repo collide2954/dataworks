@@ -329,9 +329,15 @@ impl App {
                 .enabled(self.plot(id).is_some())
                 .into(),
             Entry::Separator,
-            Item::new("Clear Console", Message::Python(super::PythonEvent::Clear))
-                .icon(Icon::Trash)
-                .into(),
+            Item::new(
+                "Clear Console",
+                Message::Console(
+                    self.plot_lang(id).unwrap_or(super::Lang::Python),
+                    super::ConsoleEvent::Clear,
+                ),
+            )
+            .icon(Icon::Trash)
+            .into(),
         ]
     }
 
@@ -390,7 +396,7 @@ impl App {
             )
             .into(),
         ]);
-        if matches!(&tab.content, TabContent::Document(d) if d.language == super::Language::Python)
+        if matches!(&tab.content, TabContent::Document(d) if super::Lang::of(d.language).is_some())
         {
             e.push(Entry::Separator);
             e.push(
@@ -485,11 +491,11 @@ impl App {
     }
 
     /// The run items of the editor menu: cells, the selection and the file
-    /// for Python, the statement for SQL consoles.
+    /// for Python and R, the statement for SQL consoles.
     fn run_entries(&self, tab: &super::Tab, selected: bool) -> Vec<Entry<Message>> {
         let id = tab.id;
         let (python, sql) = match &tab.content {
-            TabContent::Document(d) => (d.language == super::Language::Python, false),
+            TabContent::Document(d) => (super::Lang::of(d.language).is_some(), false),
             TabContent::Console(_) => (false, true),
             _ => (false, false),
         };

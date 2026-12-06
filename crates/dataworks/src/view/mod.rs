@@ -7,6 +7,7 @@
 
 mod background;
 mod clean;
+mod console;
 mod editor;
 mod help;
 mod inspector;
@@ -14,7 +15,6 @@ mod menu;
 mod navigate;
 mod popup;
 mod preview;
-mod python;
 mod settings;
 mod split;
 mod switcher;
@@ -1451,7 +1451,7 @@ mod tests {
     /// lights the edge it would split the editor at.
     #[test]
     fn renders_plots_in_the_python_console() {
-        use crate::app::{Plot, PythonEntry, Session, SessionStatus};
+        use crate::app::{ConsoleEntry, Plot, Session, SessionStatus};
         let d = workspace();
         let mut a = app(Args {
             workspace: Some(d.path().into()),
@@ -1464,15 +1464,15 @@ mod tests {
         let png = crate::app::plot::tests::png_of(1200, 560, png::ColorType::Rgb, &[53, 116, 240]);
         let plot = Plot::decode(png).unwrap();
         let id = plot.handle.id();
-        let mut s = Session::new();
+        let mut s = Session::new(crate::app::Lang::Python);
         s.status = SessionStatus::Ready;
         s.version = Some("3.13.1".into());
-        s.push(PythonEntry::Input {
+        s.push(ConsoleEntry::Input {
             title: "plots.py: People per borough".into(),
             code: "fig, ax = plt.subplots()\nax.bar(boroughs, people)".into(),
         });
-        s.push(PythonEntry::Plot(plot));
-        a.python = Some(s);
+        s.push(ConsoleEntry::Plot(plot));
+        a.consoles.python = Some(s);
         render_as(&a, "python-plot");
         let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::Plot(id))));
         let labels: Vec<String> = a
@@ -1491,7 +1491,7 @@ mod tests {
     /// input, output, a traceback and variables, frames among them.
     #[test]
     fn renders_the_python_console_states() {
-        use crate::app::{PythonEntry, Session, SessionStatus};
+        use crate::app::{ConsoleEntry, Session, SessionStatus};
         use dataworks_protocol::message::Variable;
         let d = workspace();
         let mut a = app(Args {
@@ -1503,34 +1503,34 @@ mod tests {
         let _task = a.update(Message::Command(Command::Tool(Tool::Python)));
         a.layout.bottom = 420.0;
         render_as(&a, "python-none");
-        let mut s = Session::new();
+        let mut s = Session::new(crate::app::Lang::Python);
         render_as_with(&mut a, &mut s, "python-starting");
         s.status = SessionStatus::Ready;
         s.running = 1;
         let code: Vec<String> = (0..10).map(|i| format!("x{i} = {i}")).collect();
-        s.push(PythonEntry::Input {
+        s.push(ConsoleEntry::Input {
             title: "a.py: setup".into(),
             code: code.join("\n"),
         });
-        s.push(PythonEntry::Input {
+        s.push(ConsoleEntry::Input {
             title: "a.py: nine".into(),
             code: code[..9].join("\n"),
         });
-        s.push(PythonEntry::Output {
+        s.push(ConsoleEntry::Output {
             text: "hello\n".into(),
             error: false,
         });
-        s.push(PythonEntry::Output {
+        s.push(ConsoleEntry::Output {
             text: "careful\n".into(),
             error: true,
         });
-        s.push(PythonEntry::Result("42".into()));
-        s.push(PythonEntry::Error(vec![
+        s.push(ConsoleEntry::Result("42".into()));
+        s.push(ConsoleEntry::Error(vec![
             "Traceback (most recent call last):".into(),
             "  File \"a.py\", line 3, in <module>".into(),
             "ZeroDivisionError: division by zero".into(),
         ]));
-        s.push(PythonEntry::Note("Restarted".into()));
+        s.push(ConsoleEntry::Note("Restarted".into()));
         s.variables = vec![
             Variable {
                 name: "df".into(),
@@ -1591,9 +1591,12 @@ mod tests {
 
     /// Renders `s` as the console's session, then takes it back.
     fn render_as_with(a: &mut App, s: &mut crate::app::Session, name: &str) {
-        a.python = Some(std::mem::replace(s, crate::app::Session::new()));
+        a.consoles.python = Some(std::mem::replace(
+            s,
+            crate::app::Session::new(crate::app::Lang::Python),
+        ));
         render_as(a, name);
-        *s = a.python.take().unwrap();
+        *s = a.consoles.python.take().unwrap();
     }
 
     #[test]

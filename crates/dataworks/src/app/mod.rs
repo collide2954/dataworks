@@ -6,6 +6,7 @@ mod balloon;
 mod cells;
 mod chart;
 mod clean;
+mod console;
 mod document;
 mod env;
 mod export;
@@ -20,7 +21,6 @@ mod menu;
 mod navigate;
 pub(crate) mod plot;
 mod preview;
-mod python;
 mod run;
 mod settings;
 mod split;
@@ -66,6 +66,9 @@ use dataworks_sql::names::is_database;
 pub(crate) use balloon::{BalloonEvent, TICK as BALLOON_TICK};
 pub(crate) use chart::{Bars, bars};
 pub(crate) use clean::{Action, CleanEvent, CleanForm};
+pub(crate) use console::{
+    ConsoleEvent, Consoles, Entry as ConsoleEntry, Lang, Session, SessionStatus,
+};
 pub(crate) use document::{Document, Language, editor_id, selection_summary};
 pub(crate) use env::{EnvEvent, EnvInfo, EnvJob};
 pub(crate) use export::ExportEvent;
@@ -85,7 +88,6 @@ pub(crate) use plot::{Plot, PlotEvent};
 pub(crate) use preview::{DELAY as PREVIEW_DELAY, FilePreview, PreviewEvent, Previews};
 #[cfg(test)]
 pub(crate) use preview::{read as read_preview, summarize_now};
-pub(crate) use python::{Entry as PythonEntry, PythonEvent, Session, SessionStatus};
 pub(crate) use run::{Run, RunEvent, RunStatus, SourceLink, source_link};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
@@ -337,8 +339,8 @@ pub(crate) enum Message {
     Env(EnvEvent),
     /// Running a Python file.
     Run(RunEvent),
-    /// The Python session.
-    Python(PythonEvent),
+    /// A language session: Python or R.
+    Console(Lang, ConsoleEvent),
     GoTo(GoToEvent),
     Find(FindEvent),
     /// Switch a result between its grid and its chart.
@@ -406,8 +408,8 @@ pub(crate) struct App {
     pub env_job: Option<EnvJob>,
     /// The latest run of a Python file.
     pub run: Option<Run>,
-    /// The Python session, once code has been run.
-    pub python: Option<Session>,
+    /// The Python and R sessions, once code has been run in them.
+    pub consoles: Consoles,
     /// The open right-click menu and its prompt.
     pub menus: menu::Menus,
     pub branch: Option<String>,
@@ -510,7 +512,7 @@ impl App {
             env: None,
             env_job: None,
             run: None,
-            python: None,
+            consoles: Consoles::default(),
             menus: menu::Menus::asked(args.menu),
             branch: root.as_deref().and_then(workspace::git_branch),
             watcher: watch::Watcher::new(explorer.stamps()),
@@ -1170,7 +1172,7 @@ impl App {
             Message::Env(event) => self.env_event(event),
             Message::Edit(id, action) => self.edit(id, action),
             Message::Run(event) => self.run_event(event),
-            Message::Python(event) => self.python_event(event),
+            Message::Console(lang, event) => self.console_event(lang, event),
             Message::GoTo(event) => self.go_to_event(event),
             Message::Find(event) => self.find_event(event),
             Message::ToggleChart(id) => self.toggle_chart(id),

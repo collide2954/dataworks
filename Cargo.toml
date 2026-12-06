@@ -106,6 +106,8 @@ bytes = "1"
 thiserror = "2"
 anyhow = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "io-util"] }
+# Signals to language agents (SIGINT interrupts a run).
+nix = { version = "0.32", default-features = false, features = ["signal"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 png = "0.18"

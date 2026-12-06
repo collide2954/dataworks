@@ -16,8 +16,8 @@ use iced::{Alignment, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, count, empty_state, hline, label, thousands, tip};
 use crate::app::{
-    App, Completing, Console, Document, FIND_INPUT, FilterEvent, FilterField, Find, FindEvent,
-    Group, Language, MenuEvent, MenuTarget, Message, PreviewEvent, PythonEvent, REPLACE_INPUT,
+    App, Completing, Console, ConsoleEvent, Document, FIND_INPUT, FilterEvent, FilterField, Find,
+    FindEvent, Group, Language, MenuEvent, MenuTarget, Message, PreviewEvent, REPLACE_INPUT,
     SqlEvent, Suggestions, Tab, TabContent, TabEvent, TabId, Table, console_editor_id,
 };
 use crate::keymap::{Chord, Command, Keymap};
@@ -826,9 +826,9 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
                 .collect(),
         );
     }
-    if doc.language == Language::Python {
+    if let Some(lang) = crate::app::Lang::of(doc.language) {
         editor = editor.cells(doc.cells.clone(), move |line| {
-            Message::Python(PythonEvent::RunCell(id, line))
+            Message::Console(lang, ConsoleEvent::RunCell(id, line))
         });
     }
     if sql {

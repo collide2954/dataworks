@@ -18,6 +18,8 @@ use crate::theme::Appearance;
 pub enum FileType {
     /// Python source.
     Python,
+    /// R source.
+    R,
     /// A SQL script.
     Sql,
     /// A SQL console.
@@ -35,8 +37,9 @@ pub enum FileType {
 }
 
 /// Every type, in the order of [`SHAPES`].
-const ALL: [FileType; 8] = [
+const ALL: [FileType; 9] = [
     FileType::Python,
+    FileType::R,
     FileType::Sql,
     FileType::Console,
     FileType::Markdown,
@@ -51,9 +54,11 @@ const PAGE: &str = r#"<path d="M3.5 1.5h6l3 3v9.5a.5.5 0 0 1-.5.5h-8.5a.5.5 0 0 
 
 /// The shapes of each type, in the order of [`ALL`]. `{line}` is the
 /// outline color; the rest are accents.
-const SHAPES: [&str; 8] = [
+const SHAPES: [&str; 9] = [
     // Python: two rounded squares, blue and yellow, meeting at a corner.
     r#"<rect x="1.5" y="1.5" width="8" height="8" rx="2" fill="{blue}"/><rect x="6.5" y="6.5" width="8" height="8" rx="2" fill="{yellow}" stroke="{bg}"/><circle cx="4.25" cy="4.25" r="1" fill="{bg}"/><circle cx="11.75" cy="11.75" r="1" fill="{bg}"/>"#,
+    // R: a page with a blue letter R.
+    r#"{page}<rect x="0" y="6" width="10.5" height="10" fill="{bg}"/><path d="M2.5 15V8h3a2 2 0 0 1 0 4h-3M5.5 12l2.5 3" fill="none" stroke="{blue}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
     // SQL: a page with a database cylinder.
     r#"{page}<rect x="0" y="6" width="10.5" height="10" fill="{bg}"/><path d="M1.5 8.25c0-.97 1.57-1.75 3.5-1.75s3.5.78 3.5 1.75v5.5c0 .97-1.57 1.75-3.5 1.75s-3.5-.78-3.5-1.75z" fill="{blue_soft}" stroke="{blue}"/><path d="M1.5 8.25c0 .97 1.57 1.75 3.5 1.75s3.5-.78 3.5-1.75M1.5 11c0 .97 1.57 1.75 3.5 1.75s3.5-.78 3.5-1.75" fill="none" stroke="{blue}"/>"#,
     // Console: a window with a prompt.
@@ -118,7 +123,7 @@ fn document(shape: &str, p: &Palette) -> String {
 }
 
 /// Every icon, parsed once per appearance.
-static HANDLES: LazyLock<[[svg::Handle; 8]; 2]> = LazyLock::new(|| {
+static HANDLES: LazyLock<[[svg::Handle; 9]; 2]> = LazyLock::new(|| {
     [&DARK, &LIGHT]
         .map(|p| SHAPES.map(|shape| svg::Handle::from_memory(document(shape, p).into_bytes())))
 });
@@ -136,6 +141,7 @@ impl FileType {
         }
         match extension.as_str() {
             "py" | "pyi" | "pyw" => Self::Python,
+            "r" => Self::R,
             "sql" => Self::Sql,
             "md" | "markdown" => Self::Markdown,
             "toml" | "yaml" | "yml" | "ini" | "cfg" | "json" | "conf" => Self::Config,
@@ -164,6 +170,7 @@ mod tests {
     fn knows_files_by_name() {
         let of = |p: &str| FileType::of(Path::new(p));
         assert_eq!(of("analysis/fares.py"), FileType::Python);
+        assert_eq!(of("analysis/zones.R"), FileType::R);
         assert_eq!(of("q.SQL"), FileType::Sql);
         assert_eq!(of("README.md"), FileType::Markdown);
         assert_eq!(of("pixi.toml"), FileType::Config);

@@ -17,7 +17,7 @@ use iced::futures::SinkExt as _;
 use iced::task::Handle;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
-use super::{App, Language, Level, Message, Tab, TabContent, document};
+use super::{App, Lang, Language, Level, Message, Tab, TabContent, document};
 use crate::tools::Tool;
 
 /// Lines kept per run; older ones are dropped.
@@ -196,6 +196,18 @@ impl RunSpec {
         }
     }
 
+    /// Running `script` with the Rscript of the environment at `prefix`, in
+    /// `dir`.
+    pub(crate) fn r(prefix: &Path, script: &Path, dir: &Path) -> Self {
+        let prefix = absolute(prefix);
+        Self {
+            program: r_in(&prefix),
+            args: vec![absolute(script).to_string_lossy().into_owned()],
+            dir: absolute(dir),
+            prefix,
+        }
+    }
+
     /// Running shell `command` with the environment at `prefix`, in `dir`.
     pub(crate) fn shell(prefix: &Path, command: &str, dir: &Path) -> Self {
         let (shell, flag) = if cfg!(windows) {
@@ -218,6 +230,15 @@ impl RunSpec {
             dirs.extend(std::env::split_paths(&path));
         }
         std::env::join_paths(dirs).unwrap_or_default()
+    }
+}
+
+/// The Rscript of the environment at `prefix`.
+pub(crate) fn r_in(prefix: &Path) -> PathBuf {
+    if cfg!(windows) {
+        prefix.join("Scripts").join("Rscript.exe")
+    } else {
+        prefix.join("bin").join("Rscript")
     }
 }
 
@@ -320,7 +341,7 @@ impl App {
                     return self.run_console(tab.id, true);
                 }
                 let file = self.active_tab().and_then(|t| match &t.content {
-                    TabContent::Document(d) if d.language == Language::Python => {
+                    TabContent::Document(d) if Lang::of(d.language).is_some() => {
                         Some(t.path.clone())
                     }
                     _ => None,
@@ -328,7 +349,7 @@ impl App {
                 let Some(file) = file else {
                     self.log(
                         Level::Info,
-                        "Run: open a Python or SQL file to run it".to_owned(),
+                        "Run: open a Python, R or SQL file to run it".to_owned(),
                     );
                     return Task::none();
                 };
@@ -423,12 +444,13 @@ impl App {
         let prefix = dataworks_env::prefix(&root, dataworks_env::DEFAULT_ENVIRONMENT);
         let spec = match &target {
             RunTarget::File(file) => {
-                let spec = RunSpec::python(&prefix, file, &root);
+                let lang = Lang::of_path(file);
+                let spec = lang.file_spec(&prefix, file, &root);
                 if spec.program.is_file() {
                     let shown = file.strip_prefix(&root).unwrap_or(file);
-                    Ok((spec, format!("python {}", shown.display())))
+                    Ok((spec, format!("{} {}", lang.program(), shown.display())))
                 } else {
-                    Err("No Python in the default environment: install it from the Packages tool window".to_owned())
+                    Err(lang.missing())
                 }
             }
             RunTarget::Task(name) => match &self.pixi {
@@ -582,7 +604,7 @@ mod tests {
         let _task = a.update(Message::Run(RunEvent::Start));
         assert!(a.run.is_none(), "not Python");
         assert!(
-            a.log.last().unwrap().text.contains("Python or SQL file"),
+            a.log.last().unwrap().text.contains("Python, R or SQL file"),
             "hint"
         );
 
