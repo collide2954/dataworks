@@ -1433,13 +1433,7 @@ impl App {
             Command::NextTab => self.cycle_tab(true),
             Command::Switcher => self.open_switcher(false),
             Command::PreviousTab => self.cycle_tab(false),
-            Command::ToggleTheme => {
-                let settings = Settings {
-                    theme: user_settings::toggled(&self.tokens).to_owned(),
-                    ..self.settings.clone()
-                };
-                self.keep(settings)
-            }
+            Command::ToggleTheme => self.toggle_theme(),
             Command::OpenSettings => {
                 self.help = None;
                 self.settings_event(SettingsEvent::Open)
@@ -1461,6 +1455,8 @@ impl App {
             }
             Command::ReportProblem => self.help_event(HelpEvent::Open(HelpPage::Report)),
             Command::CloseProject => self.close_project(),
+            Command::UpdateLockFile => self.env_event(EnvEvent::Lock),
+            Command::InstallEnvironment => self.env_event(EnvEvent::Install),
             // Every command writes pending text; Save All asks for just that.
             Command::SaveAll => Task::none(),
             Command::Run => self.run_event(RunEvent::Start),
@@ -1485,6 +1481,15 @@ impl App {
             Command::Undo => self.edit_lines(LineEdit::Undo),
             Command::Redo => self.edit_lines(LineEdit::Redo),
         }
+    }
+
+    /// Switches between the light and dark theme, and keeps the choice.
+    fn toggle_theme(&mut self) -> Task<Message> {
+        let settings = Settings {
+            theme: user_settings::toggled(&self.tokens).to_owned(),
+            ..self.settings.clone()
+        };
+        self.keep(settings)
     }
 
     fn open_popup(&mut self, scope: Scope) -> Task<Message> {

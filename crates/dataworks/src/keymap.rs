@@ -64,6 +64,8 @@ pub(crate) enum Command {
     DecreaseFontSize,
     ResetFontSize,
     CloseProject,
+    UpdateLockFile,
+    InstallEnvironment,
     Help,
     ReportProblem,
     About,
@@ -71,7 +73,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 62] = [
+    pub(crate) const ALL: [Self; 64] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -117,6 +119,8 @@ impl Command {
         Self::SaveAll,
         Self::Run,
         Self::Stop,
+        Self::UpdateLockFile,
+        Self::InstallEnvironment,
         Self::CloseTab,
         Self::SplitRight,
         Self::SplitDown,
@@ -200,6 +204,8 @@ impl Command {
             Self::DecreaseFontSize => "Decrease Font Size",
             Self::ResetFontSize => "Reset Font Size",
             Self::CloseProject => "Close Project",
+            Self::UpdateLockFile => "Update Lock File",
+            Self::InstallEnvironment => "Install Environment",
             Self::Help => "Help",
             Self::ReportProblem => "Report a Problem…",
             Self::About => "About DataWorks",

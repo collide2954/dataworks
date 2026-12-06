@@ -10,9 +10,7 @@ use iced::Task;
 
 use super::menu::{MenuEvent, TableRef};
 use super::sql::SqlEvent;
-use super::{
-    App, EnvEvent, Language, Message, PythonEvent, RunEvent, RunStatus, TabContent, WelcomeEvent,
-};
+use super::{App, Language, Message, PythonEvent, RunEvent, RunStatus, TabContent, WelcomeEvent};
 use crate::keymap::Command;
 use crate::tools::Tool;
 
@@ -135,17 +133,23 @@ impl App {
 
     /// Update Lock File, while no environment job runs.
     fn lock_entry(&self) -> Entry<Message> {
-        Item::new("Update Lock File", Message::Env(EnvEvent::Lock))
-            .enabled(self.env_idle())
-            .into()
+        Item::new(
+            "Update Lock File",
+            Message::Command(Command::UpdateLockFile),
+        )
+        .enabled(self.env_idle())
+        .into()
     }
 
     /// Install Environment, while no environment job runs.
     fn install_entry(&self) -> Entry<Message> {
-        Item::new("Install Environment", Message::Env(EnvEvent::Install))
-            .icon(Icon::Download)
-            .enabled(self.env_idle())
-            .into()
+        Item::new(
+            "Install Environment",
+            Message::Command(Command::InstallEnvironment),
+        )
+        .icon(Icon::Download)
+        .enabled(self.env_idle())
+        .into()
     }
 
     fn env_idle(&self) -> bool {
@@ -364,6 +368,11 @@ mod tests {
         std::fs::write(d.path().join("pixi.toml"), "[workspace]\nname = \"w\"\n").unwrap();
         a.pixi = crate::workspace::PixiManifest::load(d.path());
         assert_eq!(open(&mut a)[0], "pixi: default", "the one in use first");
+        // The menu's items are commands, so Find Action finds them too.
+        for c in [Command::UpdateLockFile, Command::InstallEnvironment] {
+            assert!(Command::ALL.contains(&c), "{c:?} listed");
+            let _task = a.update(Message::Command(c));
+        }
     }
 
     #[test]
