@@ -23,7 +23,7 @@ mod profile;
 
 pub use cell::{Cell, format_float};
 pub use dataset::{Column, ColumnKind, Dataset, Page, SCHEMA_SAMPLE_ROWS};
-pub use error::DataError;
+pub use error::{DataError, reason};
 pub use format::Format;
 pub use profile::{ColumnProfile, HISTOGRAM_BINS, Histogram, Stats};
 

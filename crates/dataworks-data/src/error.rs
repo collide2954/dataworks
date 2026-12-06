@@ -29,12 +29,14 @@ pub enum DataError {
 }
 
 /// What went wrong reading a file, in words rather than an OS code.
-fn reason(e: &std::io::Error) -> String {
+#[must_use]
+pub fn reason(e: &std::io::Error) -> String {
     use std::io::ErrorKind;
     match e.kind() {
         ErrorKind::NotFound => "the file is not there".to_owned(),
         ErrorKind::PermissionDenied => "permission denied".to_owned(),
         ErrorKind::IsADirectory => "it is a folder".to_owned(),
+        ErrorKind::InvalidData => "it is not UTF-8 text".to_owned(),
         _ => e.to_string(),
     }
 }
@@ -61,6 +63,10 @@ mod tests {
         assert_eq!(
             io(ErrorKind::IsADirectory).to_string(),
             "cannot read t.csv: it is a folder"
+        );
+        assert_eq!(
+            io(ErrorKind::InvalidData).to_string(),
+            "cannot read t.csv: it is not UTF-8 text"
         );
         assert_eq!(
             io(ErrorKind::Interrupted).to_string(),

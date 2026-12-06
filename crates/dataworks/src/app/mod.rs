@@ -1906,14 +1906,21 @@ pub(super) fn load(path: &Path) -> Result<Opened, String> {
             elapsed: start.elapsed(),
         });
     }
-    let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    let cannot = |e: std::io::Error| {
+        format!(
+            "cannot open {}: {}",
+            path.display(),
+            dataworks_data::reason(&e)
+        )
+    };
+    let len = std::fs::metadata(path).map_err(cannot)?.len();
     if len > MAX_TEXT_PREVIEW {
         return Err(format!(
             "{} is too large to preview ({len} bytes)",
             path.display()
         ));
     }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(cannot)?;
     Ok(Opened::Text(text.into()))
 }
 
@@ -2049,8 +2056,17 @@ packages:
         .unwrap();
         assert!(load(&big).unwrap_err().contains("too large"), "size guard");
         assert!(
-            load(&d.path().join("nope.txt")).is_err(),
-            "missing text file"
+            load(&d.path().join("nope.txt"))
+                .unwrap_err()
+                .ends_with("nope.txt: the file is not there"),
+            "missing text file, in words"
+        );
+        fs::write(d.path().join("bin.txt"), [0xff, 0xfe, 0x00]).unwrap();
+        assert!(
+            load(&d.path().join("bin.txt"))
+                .unwrap_err()
+                .ends_with("it is not UTF-8 text"),
+            "binary text file"
         );
     }
 
