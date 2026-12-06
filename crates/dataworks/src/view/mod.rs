@@ -423,6 +423,7 @@ fn status_bar(app: &App) -> El<'_> {
         right = right.push(work);
     }
     let mut last = interpreter(app);
+    let mut sql = false;
     match app.active_tab().map(|tab| &tab.content) {
         Some(TabContent::Table(table)) => {
             if let Some(f) = table.dataset.format() {
@@ -451,6 +452,7 @@ fn status_bar(app: &App) -> El<'_> {
             right = right.push(item(indent()));
             if doc.language == Language::Sql {
                 "DuckDB".clone_into(&mut last);
+                sql = true;
             }
         }
         Some(TabContent::Console(console)) => {
@@ -462,10 +464,24 @@ fn status_bar(app: &App) -> El<'_> {
             right = right.push(item("UTF-8".to_owned()));
             right = right.push(item(indent()));
             "DuckDB".clone_into(&mut last);
+            sql = true;
         }
         _ => {}
     }
-    right = right.push(item(last));
+    right = right.push(if sql {
+        item(last)
+    } else {
+        // The interpreter opens the toolbar widget's menu, above it.
+        dataworks_ui::menu::opens_below(
+            button(label(last, TextSize::Small, t.text_dim))
+                .padding([1, 4])
+                .style(style::ghost(t, false))
+                .on_press(Message::Menu(MenuEvent::Open(
+                    MenuTarget::InterpreterWidget,
+                ))),
+            |b| Message::Menu(MenuEvent::Below(b)),
+        )
+    });
     container(
         row![left, Space::new().width(Length::Fill), right]
             .align_y(Alignment::Center)

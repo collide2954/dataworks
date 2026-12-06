@@ -179,12 +179,16 @@ pub fn size<Message>(entries: &[Entry<Message>]) -> Size {
 /// Where a menu of `size` opens under `button` in a window of `window`:
 /// its left edge under the button's, or, where it would not fit, its right
 /// edge under the button's, as JetBrains IDEs align a button's menu.
+/// Where there is no room below (a status bar button), it opens above.
 #[must_use]
 pub fn place_under(button: Rectangle, size: Size, window: Size) -> Point {
     let below = Point::new(button.x, button.y + button.height);
     let mut at = place(below, size, window);
     if at.x < below.x {
         at.x = (button.x + button.width - size.width).max(4.0);
+    }
+    if at.y < below.y {
+        at.y = (button.y - size.height).max(4.0);
     }
     at
 }
@@ -528,6 +532,12 @@ mod tests {
         );
         let button = Rectangle::new(Point::new(100.0, 10.0), Size::new(30.0, 30.0));
         assert_eq!(place_under(button, menu, window), Point::new(100.0, 40.0));
+        let low = Rectangle::new(Point::new(100.0, 570.0), Size::new(30.0, 24.0));
+        assert_eq!(
+            place_under(low, menu, window),
+            Point::new(100.0, 470.0),
+            "above, where there is no room below"
+        );
         let tall = Size::new(200.0, 700.0);
         assert_eq!(
             place(Point::new(10.0, 300.0), tall, window).y,
