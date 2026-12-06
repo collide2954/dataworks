@@ -9,3 +9,7 @@ Bundled fonts (assets/fonts):
   - JetBrains Mono, Copyright the JetBrains Mono Project Authors, SIL Open Font License 1.1
   - Lucide icons, Copyright Lucide Contributors, ISC License
 See assets/fonts/LICENSE-*.txt for the full license texts.
+
+Patched dependencies (vendor):
+  - iced_tiny_skia, Copyright 2019 Héctor Ramón, Iced contributors, MIT License
+See vendor/README.md for the changes and vendor/*/LICENSE for the license texts.

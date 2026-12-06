@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 [files]
-extend-exclude = ["assets/fonts/*", "Cargo.lock", "*.svg"]
+extend-exclude = ["assets/fonts/*", "Cargo.lock", "*.svg", "vendor/*/src"]
 
 [default.extend-words]
 # Polars / Arrow vocabulary.

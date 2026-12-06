@@ -3,6 +3,8 @@
 resolver = "3"
 members = ["crates/*", "xtask"]
 default-members = ["crates/*"]
+# Patched copies of dependencies; see vendor/README.md.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0-alpha.1"
@@ -200,3 +202,8 @@ panic = "abort"
 
 [profile.bench]
 debug = "line-tables-only"
+
+# iced's software renderer redraws box shadows unclipped, darkening dialogs
+# on every partial redraw. See vendor/README.md; drop once fixed upstream.
+[patch.crates-io]
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
