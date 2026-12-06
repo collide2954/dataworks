@@ -76,6 +76,10 @@ impl App {
             }
             return Task::none();
         }
+        // The project widget opens recent projects from a project too.
+        if let WelcomeEvent::Open(path) = event {
+            return self.open_project(path);
+        }
         let Some(w) = &mut self.welcome else {
             return Task::none();
         };

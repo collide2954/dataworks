@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A tool window's Options menu (the ⋮ in its header), as in JetBrains
 //! IDEs: what the window can do, then Hide; and the More Actions menu of
-//! the main toolbar's run widget; and the menu of a table in the Database
-//! tool window.
+//! the main toolbar's run and project widgets; and the menu of a table in
+//! the Database tool window.
 
 use dataworks_ui::Icon;
 use dataworks_ui::menu::{Entry, Item};
@@ -10,9 +10,14 @@ use iced::Task;
 
 use super::menu::{MenuEvent, TableRef};
 use super::sql::SqlEvent;
-use super::{App, EnvEvent, Language, Message, PythonEvent, RunEvent, RunStatus, TabContent};
+use super::{
+    App, EnvEvent, Language, Message, PythonEvent, RunEvent, RunStatus, TabContent, WelcomeEvent,
+};
 use crate::keymap::Command;
 use crate::tools::Tool;
+
+/// How many recent projects the project widget lists.
+const RECENT_PROJECTS: usize = 10;
 
 /// What a tool window's Options menu does beyond the app's commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +137,30 @@ impl App {
             .shortcut(self.keymap.shortcut(Command::Tool(Tool::Python)))
             .into(),
         ]
+    }
+
+    /// The project widget, as in JetBrains IDEs: the other recent
+    /// projects, newest first, then Close Project.
+    pub(super) fn project_entries(&self) -> Vec<Entry<Message>> {
+        let current = self.explorer.root.as_deref();
+        let mut e: Vec<Entry<Message>> = self
+            .recent
+            .projects
+            .iter()
+            .filter(|p| Some(p.as_path()) != current)
+            .take(RECENT_PROJECTS)
+            .map(|p| {
+                let name = p
+                    .file_name()
+                    .map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into());
+                Item::new(name, Message::Welcome(WelcomeEvent::Open(p.clone()))).into()
+            })
+            .collect();
+        e.extend([
+            Entry::Separator,
+            Item::new("Close Project", Message::Command(Command::CloseProject)).into(),
+        ]);
+        e
     }
 
     /// Show Hidden Tabs: the tabs `ids` that did not fit, by title.
@@ -259,6 +288,25 @@ mod tests {
                 "Install Environment",
                 "Python Console"
             ]
+        );
+    }
+
+    #[test]
+    fn project_widget_lists_other_projects() {
+        let (_d, mut a, _id) = ready();
+        let other = tempfile::tempdir().unwrap();
+        let here = a.explorer.root.clone().unwrap();
+        a.recent.projects = vec![here, other.path().to_path_buf()];
+        let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::ProjectWidget)));
+        let name = other.path().file_name().unwrap().to_string_lossy();
+        assert_eq!(labels(&a), [&*name, "Close Project"], "not this one");
+        let _task = a.update(Message::Welcome(WelcomeEvent::Open(
+            other.path().to_path_buf(),
+        )));
+        assert_eq!(
+            a.explorer.root.as_deref(),
+            Some(other.path()),
+            "opens from a project"
         );
     }
 

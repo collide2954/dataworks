@@ -88,8 +88,8 @@ OPTIONS:
                              results | run | python | problems | terminal | inspector |
                              clean | notifications
         --menu <WHERE>       Open a right-click menu on the first FILE: tree | tab |
-                             editor | header | cell; or a popup: recent | structure |
-                             find=TEXT
+                             editor | header | cell; the project widget's: project;
+                             or a popup: recent | structure | find=TEXT
         --size <WxH>         Start with a window of W by H pixels, e.g. 900x560
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
@@ -154,6 +154,7 @@ impl Args {
                         "cell",
                         "recent",
                         "structure",
+                        "project",
                     ];
                     if !menus.contains(&v.as_str()) && !v.starts_with("find=") {
                         return Err(format!("no menu {v:?}"));

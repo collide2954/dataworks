@@ -71,6 +71,8 @@ pub(crate) enum Target {
     HiddenTabs(Vec<TabId>),
     /// A table of the Database tool window.
     Table(TableRef),
+    /// The main toolbar's project widget.
+    ProjectWidget,
 }
 
 /// A table of the Database tool window: the database it is in when that
@@ -242,6 +244,7 @@ impl App {
             Target::RunWidget => self.run_widget_entries(),
             Target::HiddenTabs(ids) => self.hidden_tab_entries(ids),
             Target::Table(table) => Self::table_entries(table),
+            Target::ProjectWidget => self.project_entries(),
         };
         menu::tidy(entries)
     }
@@ -668,6 +671,7 @@ impl App {
             ("editor", _) => (Target::Editor(id), Point::new(560.0, 240.0)),
             ("header", _) => (Target::Header(id, 1), Point::new(470.0, 128.0)),
             ("cell", _) => (Target::Cell(id, 2, 1), Point::new(470.0, 200.0)),
+            ("project", _) => (Target::ProjectWidget, Point::new(46.0, 34.0)),
             _ => return Task::none(),
         };
         self.menus.pointer = at;
@@ -698,6 +702,7 @@ impl App {
             }
             Target::Tree(_)
             | Target::Table(_)
+            | Target::ProjectWidget
             | Target::Plot(_)
             | Target::ToolWindow(_)
             | Target::RunWidget

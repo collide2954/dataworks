@@ -9,7 +9,7 @@ use iced::widget::{Space, button, container, row, text, tooltip::Position};
 use iced::{Alignment, Border, Color, Length, Theme};
 
 use super::{El, TextSize, icon_button, interpreter, label, tip};
-use crate::app::{App, Language, MenuTarget, Message, RunEvent, RunStatus, TabContent};
+use crate::app::{App, Language, MenuEvent, MenuTarget, Message, RunEvent, RunStatus, TabContent};
 use crate::keymap::Command;
 use crate::tools::Tool;
 
@@ -154,7 +154,7 @@ fn project_widget(app: &App) -> El<'_> {
         },
         ..container::Style::default()
     });
-    widget_button(
+    let widget = widget_button(
         t,
         row![
             tile,
@@ -164,8 +164,9 @@ fn project_widget(app: &App) -> El<'_> {
                 .color(t.text),
             Icon::ChevronDown.view(10.0).color(t.text_faint),
         ],
-        Some(Message::Command(Command::Tool(Tool::Project))),
-    )
+        Some(Message::Menu(MenuEvent::Open(MenuTarget::ProjectWidget))),
+    );
+    dataworks_ui::menu::opens_below(widget, |b| Message::Menu(MenuEvent::Below(b)))
 }
 
 fn run_widget(app: &App) -> El<'_> {
