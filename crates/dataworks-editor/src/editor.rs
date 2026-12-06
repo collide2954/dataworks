@@ -499,6 +499,22 @@ impl Editor {
         (self.rope.get_char(pos).map(Class::of) == Some(Class::Word)).then(|| self.word_at(pos))
     }
 
+    /// Whether display `row` and `column` fall inside a selection: where a
+    /// right click keeps the selection rather than moving the caret.
+    #[must_use]
+    pub fn in_selection(&self, row: usize, column: usize) -> bool {
+        if row >= self.rows() {
+            return false;
+        }
+        let line = self.folds.line_of(row);
+        let slice = text::content(self.rope.line(line));
+        let pos = self.rope.line_to_char(line) + text::column_at(slice, column);
+        self.selections.all().iter().any(|s| {
+            let r = s.range();
+            !r.is_empty() && r.start <= pos && pos <= r.end
+        })
+    }
+
     /// The number of display rows.
     #[must_use]
     pub fn rows(&self) -> usize {
@@ -785,6 +801,19 @@ impl Editor {
 pub(crate) mod tests {
     use super::*;
     use crate::Tag;
+
+    #[test]
+    fn knows_what_is_selected() {
+        let mut e = Editor::new("hello world\nnext\n", Language::Plain);
+        e.select(6..11);
+        assert!(e.in_selection(0, 8), "inside");
+        assert!(e.in_selection(0, 6), "at the start");
+        assert!(!e.in_selection(0, 2), "before");
+        assert!(!e.in_selection(1, 1), "another line");
+        assert!(!e.in_selection(9, 0), "past the end");
+        e.select(3..3);
+        assert!(!e.in_selection(0, 3), "a caret selects nothing");
+    }
 
     /// An editor holding `text` with selections marked in it: `|` a caret,
     /// `[` and `]` a selection's anchor and head (`]` before `[` selects

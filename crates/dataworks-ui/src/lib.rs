@@ -12,6 +12,7 @@
 //! * [`chart`]: small, fast charts for the column inspector.
 //! * [`motion`]: short eased transitions, as pure functions of time.
 //! * [`splitter`]: draggable gaps that resize islands.
+//! * [`menu`]: right-click menus.
 #![forbid(unsafe_code)]
 
 pub mod brand;
@@ -21,6 +22,7 @@ pub mod filetype;
 pub mod fonts;
 pub mod grid;
 pub mod icon;
+pub mod menu;
 pub mod motion;
 pub mod rest;
 pub mod splitter;

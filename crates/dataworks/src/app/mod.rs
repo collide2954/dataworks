@@ -12,6 +12,7 @@ mod goto;
 mod help;
 mod lines;
 mod lint;
+mod menu;
 mod preview;
 mod python;
 mod run;
@@ -60,6 +61,7 @@ pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
 pub(crate) use help::{Help, HelpEvent, HelpPage, REPOSITORY};
 use lines::LineEdit;
 pub(crate) use lint::Lints;
+pub(crate) use menu::{MenuEvent, PROMPT_INPUT, PromptEvent, Target as MenuTarget};
 pub(crate) use preview::{DELAY as PREVIEW_DELAY, FilePreview, PreviewEvent, Previews};
 #[cfg(test)]
 pub(crate) use preview::{read as read_preview, summarize_now};
@@ -283,6 +285,10 @@ pub(crate) enum Message {
     /// Switch a result between its grid and its chart.
     ToggleChart(TabId),
     Export(ExportEvent),
+    /// Right-click menus.
+    Menu(MenuEvent),
+    /// The name prompt of a menu item.
+    Prompt(PromptEvent),
 }
 
 /// What to run once the first file opens.
@@ -324,6 +330,8 @@ pub(crate) struct App {
     pub run: Option<Run>,
     /// The Python session, once code has been run.
     pub python: Option<Session>,
+    /// The open right-click menu and its prompt.
+    pub menus: menu::Menus,
     pub branch: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: Option<TabId>,
@@ -341,7 +349,7 @@ pub(crate) struct App {
     /// Island sizes, as saved.
     pub layout: project::Layout,
     /// The window's size, for fitting the islands into it.
-    window: Size,
+    pub window: Size,
     /// The splitter being dragged, and its island's size at the press.
     drag: Option<(Side, f32)>,
     /// Project state as last saved, and where (`.dataworks/`).
@@ -417,6 +425,7 @@ impl App {
             env_job: None,
             run: None,
             python: None,
+            menus: menu::Menus::asked(args.menu),
             branch: root.as_deref().and_then(workspace::git_branch),
             explorer,
             files,
@@ -1025,6 +1034,8 @@ impl App {
             Message::Find(event) => self.find_event(event),
             Message::ToggleChart(id) => self.toggle_chart(id),
             Message::Export(event) => self.export_event(event),
+            Message::Menu(event) => self.menu_event(event),
+            Message::Prompt(event) => self.prompt_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
             Message::SearchInput(_)
@@ -1142,6 +1153,12 @@ impl App {
         };
         if chord.key == KeyCode::Escape && self.welcome.as_ref().is_some_and(|w| w.form.is_some()) {
             return self.welcome_event(WelcomeEvent::Dismiss);
+        }
+        if let Some(task) = menu::menu_key(self, chord.key) {
+            return task;
+        }
+        if chord.key == KeyCode::Escape && self.menus.prompt.is_some() {
+            return self.prompt_event(PromptEvent::Cancel);
         }
         if chord.key == KeyCode::Escape && self.go_to.is_some() {
             return self.go_to_event(GoToEvent::Close);
@@ -1423,7 +1440,8 @@ impl App {
                     None => Task::none(),
                 };
                 let line = self.go_to_pending_line();
-                Task::batch([filter, run, line, self.maybe_capture()])
+                let menu = self.open_asked_menu(id);
+                Task::batch([filter, run, line, menu, self.maybe_capture()])
             }
         }
     }

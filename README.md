@@ -123,7 +123,9 @@ pixi's package cache.
 
 The layout follows the JetBrains Islands design, with tool windows on both sides
 and the JetBrains keymap. Search Everywhere (press Shift twice) finds files,
-columns and actions. Settings (Ctrl+Alt+S, or ⌘, on macOS) are written to a
+columns and actions. Right-click menus on files, tabs, the editor and grid
+headers and cells show the same shortcuts as the keymap. A cell's menu filters
+the table by its value. Settings (Ctrl+Alt+S, or ⌘, on macOS) are written to a
 `settings.toml` you can edit by hand. Each OS gets its own title bar:
 
 | macOS | Windows | Linux |
@@ -131,6 +133,8 @@ columns and actions. Settings (Ctrl+Alt+S, or ⌘, on macOS) are written to a
 | ![macOS](docs/screenshots/macos-light.png) | ![Windows](docs/screenshots/windows-dark.png) | ![Linux](docs/screenshots/linux-dark.png) |
 
 ![Search Everywhere finds columns across every dataset in the workspace](docs/screenshots/search-everywhere.png)
+
+![The editor's right-click menu, with run, comment and find actions](docs/screenshots/context-menu.png)
 
 ![A SQL console joining two workspace files, with results in the bottom island](docs/screenshots/sql-console.png)
 

@@ -70,6 +70,7 @@ pub struct DataGrid<'a, Message> {
     sort: Option<(usize, SortOrder)>,
     on_sort: Option<Box<dyn Fn(usize) -> Message + 'a>>,
     on_hover: Option<OnHover<'a, Message>>,
+    on_context: Option<Box<dyn Fn(Hit) -> Message + 'a>>,
 }
 
 impl<'a, Message: 'a> DataGrid<'a, Message> {
@@ -100,6 +101,7 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
             sort: None,
             on_sort: None,
             on_hover: None,
+            on_context: None,
         }
     }
 
@@ -177,6 +179,14 @@ impl<'a, Message: 'a> DataGrid<'a, Message> {
     #[must_use]
     pub fn on_hover(mut self, f: impl Fn(Option<Hover>) -> Message + 'a) -> Self {
         self.on_hover = Some(Box::new(f));
+        self
+    }
+
+    /// Message produced by a right press on a header, row number or cell,
+    /// to open a context menu for it.
+    #[must_use]
+    pub fn on_context(mut self, f: impl Fn(Hit) -> Message + 'a) -> Self {
+        self.on_context = Some(Box::new(f));
         self
     }
 
@@ -343,6 +353,17 @@ impl<Message> canvas::Program<Message> for DataGrid<'_, Message> {
                         self.scrolled(next)
                     }
                     Hit::Corner | Hit::Gutter(_) | Hit::Nothing => None,
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
+                let p = local?;
+                let hit = layout.hit(p.x, p.y, self.view);
+                match hit {
+                    Hit::Header(_) | Hit::Cell(..) | Hit::Gutter(_) => self
+                        .on_context
+                        .as_ref()
+                        .map(|f| Action::publish(f(hit)).and_capture()),
+                    _ => None,
                 }
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {

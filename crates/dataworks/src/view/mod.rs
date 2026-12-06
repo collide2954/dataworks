@@ -9,6 +9,7 @@ mod clean;
 mod editor;
 mod help;
 mod inspector;
+mod menu;
 mod popup;
 mod preview;
 mod python;
@@ -23,7 +24,7 @@ use iced::widget::{Space, button, column, container, mouse_area, row, stack, tex
 use iced::window::Direction;
 use iced::{Alignment, Color, Element, Length, mouse};
 
-use crate::app::{App, Language, Message, TabContent};
+use crate::app::{App, Language, MenuEvent, MenuTarget, Message, TabContent};
 use crate::tools::Side;
 
 /// Horizontal inset of text inside islands: headers, trees, lists and toolbars
@@ -52,10 +53,23 @@ pub(crate) fn view(app: &App) -> El<'_> {
     if app.help.is_some() {
         layers = layers.push(help::window(app));
     }
+    if app.menus.prompt.is_some() {
+        layers = layers.push(menu::prompt(app));
+    }
+    if app.menus.open.is_some() {
+        layers = layers.push(menu::overlay(app));
+    }
     if !(app.chrome.native_buttons || app.maximized) {
         layers = layers.push(resize_edges());
     }
-    layers.into()
+    dataworks_ui::menu::right_clicks(layers, |at| Message::Menu(MenuEvent::Pointer(at)))
+}
+
+/// `content`, opening the menu for `target` on a right press.
+fn with_menu<'a>(content: impl Into<El<'a>>, target: MenuTarget) -> El<'a> {
+    mouse_area(content)
+        .on_right_press(Message::Menu(MenuEvent::Open(target)))
+        .into()
 }
 
 /// The main window with a project open: toolbar, islands and status bar.

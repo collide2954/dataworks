@@ -91,7 +91,7 @@ impl App {
     }
 
     /// Scans the folder in the background, unless a scan is running.
-    fn poll(&mut self) -> Task<Message> {
+    pub(super) fn poll(&mut self) -> Task<Message> {
         let Some(root) = self.explorer.root.clone() else {
             return Task::none();
         };

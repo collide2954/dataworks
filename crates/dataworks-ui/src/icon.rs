@@ -83,6 +83,9 @@ pub enum Icon {
     Copy,
     Eye,
     EyeOff,
+    FilePlus,
+    FolderPlus,
+    ClipboardPaste,
 }
 
 impl Icon {
@@ -163,6 +166,9 @@ impl Icon {
             Self::CopyX => '\u{e3ff}',
             Self::Eye => '\u{e0ba}',
             Self::EyeOff => '\u{e0bb}',
+            Self::FilePlus => '\u{e0c9}',
+            Self::FolderPlus => '\u{e0d9}',
+            Self::ClipboardPaste => '\u{e3e8}',
         }
     }
 

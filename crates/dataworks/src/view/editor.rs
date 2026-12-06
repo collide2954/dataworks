@@ -5,7 +5,7 @@ use dataworks_editor::Editor;
 use dataworks_platform::Platform;
 use dataworks_sql::complete::ItemKind;
 use dataworks_ui::code::{Binding, CodeEditor, Metrics, Palette, Press, cell_origin};
-use dataworks_ui::grid::DataGrid;
+use dataworks_ui::grid::{DataGrid, Hit};
 use dataworks_ui::rest::Rest;
 use dataworks_ui::{Icon, Tokens, fonts, style};
 use iced::keyboard::{Key, key::Named};
@@ -15,8 +15,8 @@ use iced::{Alignment, Color, Length, Padding, Theme};
 use super::{El, INSET, TextSize, count, empty_state, hline, label, thousands, tip};
 use crate::app::{
     App, Completing, Console, Document, FIND_INPUT, FilterEvent, FilterField, Find, FindEvent,
-    Language, Message, PreviewEvent, PythonEvent, REPLACE_INPUT, SqlEvent, Suggestions, Tab,
-    TabContent, TabId, Table, console_editor_id,
+    Language, MenuEvent, MenuTarget, Message, PreviewEvent, PythonEvent, REPLACE_INPUT, SqlEvent,
+    Suggestions, Tab, TabContent, TabId, Table, console_editor_id,
 };
 use crate::keymap::{Chord, Command, Keymap};
 use crate::tools::Tool;
@@ -44,10 +44,10 @@ pub(super) fn editor(app: &App) -> El<'_> {
             Some(find) => column![
                 find_bar(app, find),
                 hline(t),
-                document_view(app, tab.id, doc)
+                super::with_menu(document_view(app, tab.id, doc), MenuTarget::Editor(tab.id))
             ]
             .into(),
-            None => document_view(app, tab.id, doc),
+            None => super::with_menu(document_view(app, tab.id, doc), MenuTarget::Editor(tab.id)),
         },
         TabContent::Table(table) => column![
             filter_bar(t, tab.id, table),
@@ -55,7 +55,9 @@ pub(super) fn editor(app: &App) -> El<'_> {
             grid(app, tab.id, table)
         ]
         .into(),
-        TabContent::Console(c) => console_view(app, tab.id, c),
+        TabContent::Console(c) => {
+            super::with_menu(console_view(app, tab.id, c), MenuTarget::Editor(tab.id))
+        }
     };
     column![tab_strip(app), body].width(Length::Fill).into()
 }
@@ -69,6 +71,9 @@ fn tab_strip(app: &App) -> El<'_> {
             Message::SelectTab(tab.id),
             Message::CloseTab(tab.id),
         );
+        let button = iced::widget::mouse_area(button)
+            .on_right_press(Message::Menu(MenuEvent::Open(MenuTarget::Tab(tab.id))))
+            .on_middle_press(Message::CloseTab(tab.id));
         super::preview::hover(
             app,
             button,
@@ -125,6 +130,15 @@ pub(super) fn grid<'a>(app: &'a App, id: TabId, table: &'a Table) -> El<'a> {
     .on_wheel(move |v| Message::Wheel(id, v))
     .scroll_target(Some(table.scroll.target()))
     .on_select(move |c| Message::SelectColumn(id, c))
+    .on_context(move |hit| {
+        let target = match hit {
+            Hit::Header(c) => MenuTarget::Header(id, c),
+            Hit::Cell(r, c) => MenuTarget::Cell(id, r, c),
+            Hit::Gutter(r) => MenuTarget::Cell(id, r, table.selected.unwrap_or(0)),
+            _ => return Message::Menu(MenuEvent::Close),
+        };
+        Message::Menu(MenuEvent::Open(target))
+    })
     .rounded_bottom(style::RADIUS_ISLAND, t.bg_canvas);
     let grid = if table.filter.is_available() {
         grid.on_sort(move |c| Message::Filter(FilterEvent::Sort(id, c)))

@@ -111,6 +111,16 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [ ] Tabs and tool windows dragged out into windows of their own
 - [ ] Copy or save a chart as PNG or SVG
 
+## IDE polish
+
+- [x] Right-click menus on the Project tree, tabs, the editor and grid headers and cells, with the keymap's shortcuts; New File, Rename and Delete from the tree
+- [x] Middle-click closes a tab
+- [ ] One motion system: hover and press fades, tool windows that slide, menus, dialogs and popups that fade and scale, notifications that slide in, smooth editor scrolling, a caret that fades, folds and tree nodes that expand
+- [ ] Recent Files (Ctrl+E), Back and Forward (Ctrl+Alt+Left/Right), Find in Files (Ctrl+Shift+F), File Structure (Ctrl+F12)
+- [ ] Tabs: drag to reorder, preview tabs (italic until edited), pinned tabs, double-click to maximize the editor
+- [ ] Split the editor right or down, or by dragging a tab to an edge
+- [ ] Ctrl+wheel zoom; a tooltip with name and shortcut on every toolbar and stripe button
+
 ## M4: Language agents
 
 - [x] Python agent (runs code and reports live objects) started with the pixi environment's Python

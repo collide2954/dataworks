@@ -42,6 +42,9 @@ pub(crate) struct Args {
     pub task: Option<String>,
     /// Open this tool window at startup.
     pub tool: Option<Tool>,
+    /// Open a right-click menu once the first file opens, for screenshots:
+    /// `tree`, `tab`, `editor`, `header` or `cell`.
+    pub menu: Option<String>,
     /// Initial window size in logical pixels.
     pub size: Option<(f32, f32)>,
     /// Save a PNG screenshot here once loaded, then exit.
@@ -83,6 +86,8 @@ OPTIONS:
         --tool <NAME>        Open a tool window: project | database | packages | console |
                              results | run | python | problems | terminal | inspector |
                              clean | notifications
+        --menu <WHERE>       Open a right-click menu on the first FILE: tree | tab |
+                             editor | header | cell
         --size <WxH>         Start with a window of W by H pixels, e.g. 900x560
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
@@ -136,6 +141,13 @@ impl Args {
                 "--line" => {
                     let v = value(&arg)?;
                     out.line = Some(v.parse().map_err(|_| format!("bad line number {v:?}"))?);
+                }
+                "--menu" => {
+                    let v = value(&arg)?;
+                    if !["tree", "tab", "editor", "header", "cell"].contains(&v.as_str()) {
+                        return Err(format!("no menu {v:?}"));
+                    }
+                    out.menu = Some(v);
                 }
                 "--tool" => {
                     let v = value(&arg)?;

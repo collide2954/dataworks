@@ -288,7 +288,9 @@ mod tests {
         );
         assert_eq!(idle.border.color, control_border(t), "outlined");
         assert!(
-            segment(t, true)(&theme, button::Status::Active).background.is_some()
+            segment(t, true)(&theme, button::Status::Active)
+                .background
+                .is_some()
                 && segment(t, false)(&theme, button::Status::Active)
                     .background
                     .is_none(),

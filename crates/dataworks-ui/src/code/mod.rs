@@ -514,6 +514,24 @@ impl<'a, Message> CodeEditor<'a, Message> {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
                 self.pressed(state, &grid, bounds, cursor, shell);
             }
+            // As in JetBrains IDEs: a right click outside the selection
+            // moves the caret there first; the menu is opened above.
+            mouse::Event::ButtonPressed(mouse::Button::Right) => {
+                let Some(p) = cursor.position_over(bounds) else {
+                    return;
+                };
+                state.focus = Some(Focus::now());
+                let (row, column) = grid.at(p, view.top(), view.left());
+                if !grid.in_gutter(p) && !self.editor.in_selection(row, column) {
+                    shell.publish((self.on_action)(Action::Click {
+                        row,
+                        column,
+                        kind: Click::Caret,
+                        extend: false,
+                        add: false,
+                    }));
+                }
+            }
             mouse::Event::CursorMoved { position } if state.dragging => {
                 let (row, column) = grid.at(*position, view.top(), view.left());
                 shell.publish((self.on_action)(Action::Drag { row, column }));

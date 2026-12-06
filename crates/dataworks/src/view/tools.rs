@@ -15,8 +15,8 @@ use super::{
     label, thousands, tip,
 };
 use crate::app::{
-    App, EnvEvent, EnvJob, ExportEvent, Level, Message, PreviewEvent, Run, RunEvent, RunStatus,
-    TabContent,
+    App, EnvEvent, EnvJob, ExportEvent, Level, MenuEvent, MenuTarget, Message, PreviewEvent, Run,
+    RunEvent, RunStatus, TabContent,
 };
 use crate::explorer::Node;
 use crate::keymap::Command;
@@ -262,7 +262,7 @@ fn root_row<'a>(app: &'a App, root: &'a Path) -> El<'a> {
     } else {
         (Icon::ChevronRight, Icon::Folder)
     };
-    tree_button(
+    let row = tree_button(
         t,
         0,
         row![
@@ -278,7 +278,8 @@ fn root_row<'a>(app: &'a App, root: &'a Path) -> El<'a> {
         ],
         false,
         Message::ToggleFolder(root.to_path_buf()),
-    )
+    );
+    super::with_menu(row, MenuTarget::Tree(root.to_path_buf()))
 }
 
 fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
@@ -317,11 +318,14 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
         is_active,
         msg,
     );
+    let menu = Message::Menu(MenuEvent::Open(MenuTarget::Tree(n.path.clone())));
     if n.is_dir || n.format.is_none() {
-        return row;
+        return mouse_area(row).on_right_press(menu).into();
     }
     // A data file: a card with its columns and first rows.
-    let row = mouse_area(row).on_enter(Message::Preview(PreviewEvent::Hover(n.path.clone())));
+    let row = mouse_area(row)
+        .on_enter(Message::Preview(PreviewEvent::Hover(n.path.clone())))
+        .on_right_press(menu);
     super::preview::hover(
         app,
         row,
