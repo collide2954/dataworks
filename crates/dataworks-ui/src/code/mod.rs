@@ -25,6 +25,7 @@ use iced::window;
 use iced::{Color, Element, Event, Font, Length, Point, Rectangle, Size, Vector};
 
 use crate::fonts;
+use crate::motion::{self, Tween};
 use crate::theme::{Syntax, Tokens, mix, with_alpha};
 pub use keys::{Command, Press};
 
@@ -349,6 +350,45 @@ struct State {
     /// The word under the pointer.
     hover: Option<Range<usize>>,
     modifiers: keyboard::Modifiers,
+    /// The text gliding to where a wheel scroll put it.
+    glide: Option<Glide>,
+}
+
+/// A wheel scroll in motion: the view's top row has already moved, and the
+/// text is drawn `offset` rows from it, easing to zero.
+#[derive(Debug, Clone, Copy)]
+struct Glide {
+    offset: Tween,
+    /// The top row the glide ends at; if the view moved some other way, the
+    /// glide is dropped.
+    top: usize,
+}
+
+impl State {
+    /// How many rows from the view's `top` the text is drawn at `now`.
+    #[allow(clippy::cast_possible_truncation, reason = "a few rows")]
+    fn glide_offset(&self, top: usize, now: Instant) -> f32 {
+        self.glide
+            .filter(|g| g.top == top)
+            .map_or(0.0, |g| g.offset.value(now) as f32)
+    }
+
+    /// Glides from where the text is drawn now, as the view's top row
+    /// moves from `before` to `after`.
+    #[allow(clippy::cast_precision_loss, reason = "screen rows")]
+    fn glide(&mut self, before: usize, after: usize, now: Instant) {
+        if before == after {
+            return;
+        }
+        let from = f64::from(self.glide_offset(before, now)) + before as f64 - after as f64;
+        let mut offset = Tween::settled(from, now);
+        offset.go(0.0, now, motion::STANDARD);
+        self.glide = Some(Glide { offset, top: after });
+    }
+
+    fn is_gliding(&self, now: Instant) -> bool {
+        self.glide.is_some_and(|g| g.offset.is_animating(now))
+    }
 }
 
 impl operation::Focusable for State {
@@ -390,7 +430,7 @@ pub struct CodeEditor<'a, Message> {
     font: Font,
     width: Length,
     height: Length,
-    smooth_caret: bool,
+    motion: bool,
 }
 
 impl<'a, Message> CodeEditor<'a, Message> {
@@ -408,7 +448,7 @@ impl<'a, Message> CodeEditor<'a, Message> {
             palette: Palette::new(Tokens::DARK),
             metrics: Metrics::default(),
             font: fonts::MONO,
-            smooth_caret: true,
+            motion: true,
             width: Length::Fill,
             height: Length::Fill,
         }
@@ -466,10 +506,11 @@ impl<'a, Message> CodeEditor<'a, Message> {
         self
     }
 
-    /// Whether the caret fades as it blinks; off under reduced motion.
+    /// Whether the caret fades as it blinks and the wheel glides; off under
+    /// reduced motion.
     #[must_use]
     pub const fn motion(mut self, on: bool) -> Self {
-        self.smooth_caret = on;
+        self.motion = on;
         self
     }
 
@@ -604,10 +645,14 @@ impl<'a, Message> CodeEditor<'a, Message> {
                 state.partial += Vector::new(x, y);
                 let whole = Vector::new(state.partial.x.trunc(), state.partial.y.trunc());
                 state.partial -= whole;
+                let before = view.top();
                 #[allow(clippy::cast_possible_truncation, reason = "a few rows")]
                 {
                     view.scroll(whole.y as isize, self.editor.rows());
                     view.scroll_columns(whole.x as isize);
+                }
+                if self.motion {
+                    state.glide(before, view.top(), Instant::now());
                 }
                 shell.request_redraw();
                 shell.capture_event();
@@ -821,8 +866,11 @@ where
         let bounds = layout.bounds();
         match event {
             Event::Window(event) => {
-                Self::window(state, event, self.smooth_caret, shell);
-                if matches!(event, window::Event::RedrawRequested(_)) {
+                Self::window(state, event, self.motion, shell);
+                if let window::Event::RedrawRequested(now) = event {
+                    if state.is_gliding(*now) {
+                        shell.request_redraw();
+                    }
                     shell.request_input_method(&self.input_method(state, bounds));
                     // A big file's parse goes on a slice per frame.
                     if self.editor.is_parsing() {
@@ -868,9 +916,7 @@ where
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
         self.fit(bounds);
-        let caret = state
-            .focus
-            .map_or(0.0, |f| f.caret_alpha(self.smooth_caret));
+        let caret = state.focus.map_or(0.0, |f| f.caret_alpha(self.motion));
         let hover_gutter = cursor
             .position_over(bounds)
             .is_some_and(|p| self.grid(bounds).in_gutter(p));
@@ -883,6 +929,7 @@ where
                 metrics: self.metrics,
                 font: self.font,
                 caret,
+                offset: state.glide_offset(self.editor.view.top(), Instant::now()),
                 hover_gutter,
                 problems: &self.problems,
                 cells: &self.cells,
@@ -934,6 +981,30 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wheel_scrolls_glide_into_place() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut s = State::default();
+        assert!(s.glide_offset(0, t0).abs() < f32::EPSILON, "still");
+        s.glide(10, 13, t0);
+        assert!(
+            (s.glide_offset(13, t0) + 3.0).abs() < 1e-4,
+            "starts where it was"
+        );
+        assert!(s.is_gliding(ms(50)));
+        let mid = s.glide_offset(13, ms(50));
+        assert!(mid > -3.0 && mid < 0.0, "part way: {mid}");
+        // Another notch mid-glide carries on from where the text is.
+        s.glide(13, 16, ms(50));
+        assert!((s.glide_offset(16, ms(50)) - (mid - 3.0)).abs() < 1e-4);
+        assert!(s.glide_offset(16, ms(400)).abs() < f32::EPSILON, "lands");
+        assert!(!s.is_gliding(ms(400)));
+        // The view moving some other way (a jump to a line) drops the glide.
+        s.glide(16, 12, ms(400));
+        assert!(s.glide_offset(40, ms(410)).abs() < f32::EPSILON);
+    }
 
     #[test]
     fn carets_blink_and_fade() {

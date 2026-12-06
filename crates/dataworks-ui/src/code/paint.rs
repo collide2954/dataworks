@@ -27,6 +27,9 @@ pub(super) struct Scene<'a> {
     /// How opaque the carets are: `0` hidden, `1` shown, in between while
     /// a smooth blink fades.
     pub caret: f32,
+    /// How many rows from the view's top the text is drawn, while a wheel
+    /// scroll glides.
+    pub offset: f32,
     /// Whether the pointer is over the gutter, which shows fold markers.
     pub hover_gutter: bool,
     /// Code to underline, characters in order of start.
@@ -35,11 +38,25 @@ pub(super) struct Scene<'a> {
     pub cells: &'a [usize],
 }
 
-/// The lines on screen, a row each.
-fn lines_on_screen(editor: &Editor, rows: usize) -> Vec<usize> {
-    let top = editor.view.top();
-    let end = (top + rows + 1).min(editor.rows());
-    (top..end).map(|row| editor.folds().line_of(row)).collect()
+/// The lines on screen, a row each, from the row drawn `offset` rows from
+/// the view's top; and how far that first row is above the top edge, in
+/// rows.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "screen rows, clamped to non-negative"
+)]
+fn lines_on_screen(editor: &Editor, rows: usize, offset: f32) -> (Vec<usize>, f32) {
+    let at = (editor.view.top() as f32 + offset).max(0.0);
+    let first = at.floor();
+    let above = at - first;
+    let first = first as usize;
+    let end = (first + rows + 2).min(editor.rows());
+    let lines = (first..end)
+        .map(|row| editor.folds().line_of(row))
+        .collect();
+    (lines, above)
 }
 
 /// The highlights of `lines`, asking once per run of consecutive lines.
@@ -60,7 +77,7 @@ fn highlights(editor: &Editor, lines: &[usize]) -> Vec<Vec<Span>> {
 /// Paints the editor.
 pub(super) fn paint<R: text::Renderer<Font = Font>>(r: &mut R, s: &Scene<'_>) {
     let (rows, _) = s.grid.fits();
-    let lines = lines_on_screen(s.editor, rows);
+    let (lines, above) = lines_on_screen(s.editor, rows, s.offset);
     let spans = highlights(s.editor, &lines);
     let caret_line = s
         .editor
@@ -70,7 +87,7 @@ pub(super) fn paint<R: text::Renderer<Font = Font>>(r: &mut R, s: &Scene<'_>) {
     r.with_layer(s.grid.bounds, |r| {
         #[allow(clippy::cast_precision_loss, reason = "screen rows")]
         for (i, (&line, spans)) in lines.iter().zip(&spans).enumerate() {
-            let y = s.grid.top + i as f32 * s.grid.line;
+            let y = s.grid.top + (i as f32 - above) * s.grid.line;
             Row {
                 scene: s,
                 line,
