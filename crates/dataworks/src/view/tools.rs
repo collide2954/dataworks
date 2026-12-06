@@ -993,7 +993,7 @@ fn result_actions(t: Tokens, id: crate::app::TabId, table: &crate::app::Table) -
     };
     let mut actions = row![
         action(
-            Icon::Restore,
+            Icon::Copy,
             t.text_dim,
             false,
             Message::Export(ExportEvent::Copy(id)),
