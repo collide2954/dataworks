@@ -66,6 +66,10 @@ pub struct Palette {
     pub guide_active: Color,
     /// The wavy line under problems.
     pub problem: Color,
+    /// Cell run markers.
+    pub run: Color,
+    /// The line between cells.
+    pub separator: Color,
 }
 
 impl Palette {
@@ -85,6 +89,8 @@ impl Palette {
             guide: with_alpha(t.text, 0.08),
             guide_active: with_alpha(t.text, 0.24),
             problem: t.warning,
+            run: t.success,
+            separator: t.border,
         }
     }
 
@@ -321,6 +327,9 @@ impl operation::Focusable for State {
 /// The app's look at key presses before the editor's own handling.
 type KeyBinding<'a, Message> = Box<dyn Fn(Press<'_>) -> Binding<Message> + 'a>;
 
+/// Makes a message from the line of a cell whose run marker was clicked.
+type OnRunCell<'a, Message> = Box<dyn Fn(usize) -> Message + 'a>;
+
 /// Makes a message from the word under the pointer.
 type OnHover<'a, Message> = Box<dyn Fn(Option<Range<usize>>) -> Message + 'a>;
 
@@ -331,6 +340,8 @@ pub struct CodeEditor<'a, Message> {
     key_binding: Option<KeyBinding<'a, Message>>,
     on_hover: Option<OnHover<'a, Message>>,
     problems: Vec<Range<usize>>,
+    cells: Vec<usize>,
+    on_run_cell: Option<OnRunCell<'a, Message>>,
     id: Option<widget::Id>,
     palette: Palette,
     metrics: Metrics,
@@ -348,6 +359,8 @@ impl<'a, Message> CodeEditor<'a, Message> {
             key_binding: None,
             on_hover: None,
             problems: Vec::new(),
+            cells: Vec::new(),
+            on_run_cell: None,
             id: None,
             palette: Palette::new(Tokens::DARK),
             metrics: Metrics::default(),
@@ -386,6 +399,15 @@ impl<'a, Message> CodeEditor<'a, Message> {
         self
     }
 
+    /// Marks cells starting on `lines` (in order): a run marker in the
+    /// gutter that sends `on_run` with the line, and a line above each.
+    #[must_use]
+    pub fn cells(mut self, lines: Vec<usize>, on_run: impl Fn(usize) -> Message + 'a) -> Self {
+        self.cells = lines;
+        self.on_run_cell = Some(Box::new(on_run));
+        self
+    }
+
     /// Sets the colors.
     #[must_use]
     pub const fn palette(mut self, palette: &Palette) -> Self {
@@ -418,6 +440,66 @@ impl<'a, Message> CodeEditor<'a, Message> {
         self.editor.follow();
     }
 
+    /// A left press: runs a cell from its gutter mark, folds, or places the
+    /// caret.
+    fn pressed(
+        &self,
+        state: &mut State,
+        grid: &Grid,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let Some(p) = cursor.position_over(bounds) else {
+            if state.focus.is_some() {
+                state.focus = None;
+                shell.request_redraw();
+            }
+            return;
+        };
+        state.focus = Some(Focus::now());
+        let (row, column) = grid.at(p, self.editor.view.top(), self.editor.view.left());
+        let row = row.min(self.editor.rows().saturating_sub(1));
+        let line = self.editor.folds().line_of(row);
+        if grid.in_fold_column(p)
+            && self.cells.binary_search(&line).is_ok()
+            && let Some(on_run) = &self.on_run_cell
+        {
+            shell.publish(on_run(line));
+            shell.capture_event();
+            return;
+        }
+        let click = mouse::Click::new(p, mouse::Button::Left, state.last_click);
+        state.last_click = Some(click);
+        let action = if grid.in_fold_column(p)
+            && (self.editor.folds().is_folded(line)
+                || dataworks_editor::foldable(self.editor.rope(), line))
+        {
+            Action::ToggleFold(line)
+        } else {
+            state.dragging = true;
+            let kind = if grid.in_gutter(p) {
+                Click::Line
+            } else {
+                match click.kind() {
+                    mouse::click::Kind::Single => Click::Caret,
+                    mouse::click::Kind::Double => Click::Word,
+                    mouse::click::Kind::Triple => Click::Line,
+                }
+            };
+            let modifiers = state.modifiers;
+            Action::Click {
+                row,
+                column,
+                kind,
+                extend: modifiers.shift() && !modifiers.alt(),
+                add: modifiers.shift() && modifiers.alt(),
+            }
+        };
+        shell.publish((self.on_action)(action));
+        shell.capture_event();
+    }
+
     fn mouse(
         &self,
         state: &mut State,
@@ -430,46 +512,7 @@ impl<'a, Message> CodeEditor<'a, Message> {
         let view = &self.editor.view;
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
-                let Some(p) = cursor.position_over(bounds) else {
-                    if state.focus.is_some() {
-                        state.focus = None;
-                        shell.request_redraw();
-                    }
-                    return;
-                };
-                state.focus = Some(Focus::now());
-                let (row, column) = grid.at(p, view.top(), view.left());
-                let row = row.min(self.editor.rows().saturating_sub(1));
-                let line = self.editor.folds().line_of(row);
-                let click = mouse::Click::new(p, mouse::Button::Left, state.last_click);
-                state.last_click = Some(click);
-                let action = if grid.in_fold_column(p)
-                    && (self.editor.folds().is_folded(line)
-                        || dataworks_editor::foldable(self.editor.rope(), line))
-                {
-                    Action::ToggleFold(line)
-                } else {
-                    state.dragging = true;
-                    let kind = if grid.in_gutter(p) {
-                        Click::Line
-                    } else {
-                        match click.kind() {
-                            mouse::click::Kind::Single => Click::Caret,
-                            mouse::click::Kind::Double => Click::Word,
-                            mouse::click::Kind::Triple => Click::Line,
-                        }
-                    };
-                    let modifiers = state.modifiers;
-                    Action::Click {
-                        row,
-                        column,
-                        kind,
-                        extend: modifiers.shift() && !modifiers.alt(),
-                        add: modifiers.shift() && modifiers.alt(),
-                    }
-                };
-                shell.publish((self.on_action)(action));
-                shell.capture_event();
+                self.pressed(state, &grid, bounds, cursor, shell);
             }
             mouse::Event::CursorMoved { position } if state.dragging => {
                 let (row, column) = grid.at(*position, view.top(), view.left());
@@ -765,6 +808,7 @@ where
                 caret,
                 hover_gutter,
                 problems: &self.problems,
+                cells: &self.cells,
             },
         );
     }

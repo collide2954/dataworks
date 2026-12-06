@@ -11,6 +11,7 @@ mod help;
 mod inspector;
 mod popup;
 mod preview;
+mod python;
 mod settings;
 mod toolbar;
 mod tools;

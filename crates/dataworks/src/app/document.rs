@@ -33,6 +33,10 @@ pub(crate) struct Document {
     pub dirty: bool,
     /// Whether the file uses Windows line endings, kept when saving.
     crlf: bool,
+    /// The lines `# %%` cells start on, for Python files.
+    pub cells: Vec<usize>,
+    /// The editor revision `cells` was found at.
+    cells_at: Option<u64>,
 }
 
 /// The widget id of the editor showing tab `id`, for focusing it.
@@ -132,7 +136,19 @@ impl Document {
             saved: text.to_owned(),
             dirty: false,
             crlf: text.contains("\r\n"),
+            cells: Vec::new(),
+            cells_at: None,
         }
+    }
+
+    /// Finds the cells again if the text changed since they were found.
+    pub(crate) fn refresh_cells(&mut self) {
+        let revision = self.editor.revision();
+        if self.language != Language::Python || self.cells_at == Some(revision) {
+            return;
+        }
+        self.cells = dataworks_editor::cell_markers(self.editor.rope());
+        self.cells_at = Some(revision);
     }
 
     /// The text to write, with the file's own line endings.

@@ -222,6 +222,21 @@ fn env_dirs(prefix: &Path) -> Vec<PathBuf> {
     }
 }
 
+/// The process `spec` describes, in the activated environment, without
+/// its standard streams set.
+pub(crate) fn command(spec: &RunSpec) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new(&spec.program);
+    c.args(&spec.args)
+        .current_dir(&spec.dir)
+        .env("PATH", spec.path_var())
+        .env("CONDA_PREFIX", &spec.prefix)
+        .env("PYTHONUNBUFFERED", "1")
+        .env("PYTHONIOENCODING", "utf-8")
+        // Plots are drawn off screen; DataWorks shows them.
+        .env("MPLBACKEND", "Agg");
+    c
+}
+
 /// Runs `spec`, calling `emit` for each line of output as it arrives, and
 /// returns the exit code.
 ///
@@ -232,13 +247,7 @@ pub(crate) async fn execute(
     spec: &RunSpec,
     mut emit: impl FnMut(RunLine),
 ) -> Result<Option<i32>, String> {
-    let mut child = tokio::process::Command::new(&spec.program)
-        .args(&spec.args)
-        .current_dir(&spec.dir)
-        .env("PATH", spec.path_var())
-        .env("CONDA_PREFIX", &spec.prefix)
-        .env("PYTHONUNBUFFERED", "1")
-        .env("PYTHONIOENCODING", "utf-8")
+    let mut child = command(spec)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -249,11 +258,11 @@ pub(crate) async fn execute(
     let mut err = child.stderr.take().map(|s| BufReader::new(s).lines());
     while out.is_some() || err.is_some() {
         tokio::select! {
-            line = next(&mut out) => match line {
+            line = next_line(&mut out) => match line {
                 Some(text) => emit(RunLine::new(text, false)),
                 None => out = None,
             },
-            line = next(&mut err) => match line {
+            line = next_line(&mut err) => match line {
                 Some(text) => emit(RunLine::new(text, true)),
                 None => err = None,
             },
@@ -265,7 +274,7 @@ pub(crate) async fn execute(
 
 /// The next line of a stream that may be closed; pends forever once it is,
 /// so `select!` waits on the other one.
-async fn next<R: tokio::io::AsyncBufRead + Unpin>(
+pub(crate) async fn next_line<R: tokio::io::AsyncBufRead + Unpin>(
     lines: &mut Option<tokio::io::Lines<R>>,
 ) -> Option<String> {
     match lines {

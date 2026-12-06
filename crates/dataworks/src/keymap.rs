@@ -35,6 +35,9 @@ pub(crate) enum Command {
     Redo,
     FindAction,
     NewConsole,
+    RunCell,
+    RunCellAndAdvance,
+    RunSelection,
     Tool(Tool),
     HideAllTools,
     SaveAll,
@@ -53,7 +56,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 43] = [
+    pub(crate) const ALL: [Self; 47] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -73,12 +76,16 @@ impl Command {
         Self::Redo,
         Self::FindAction,
         Self::NewConsole,
+        Self::RunCell,
+        Self::RunCellAndAdvance,
+        Self::RunSelection,
         Self::Tool(Tool::Project),
         Self::Tool(Tool::Database),
         Self::Tool(Tool::Packages),
         Self::Tool(Tool::Console),
         Self::Tool(Tool::Results),
         Self::Tool(Tool::Run),
+        Self::Tool(Tool::Python),
         Self::Tool(Tool::Problems),
         Self::Tool(Tool::Terminal),
         Self::Tool(Tool::Inspector),
@@ -121,6 +128,9 @@ impl Command {
             Self::Redo => "Redo",
             Self::FindAction => "Find Action…",
             Self::NewConsole => "New SQL Console",
+            Self::RunCell => "Run Cell",
+            Self::RunCellAndAdvance => "Run Cell and Select Below",
+            Self::RunSelection => "Execute Selection in Python Console",
             Self::Tool(tool) => match tool {
                 Tool::Project => "Project Tool Window",
                 Tool::Database => "Database Tool Window",
@@ -128,6 +138,7 @@ impl Command {
                 Tool::Console => "Console Tool Window",
                 Tool::Results => "Results Tool Window",
                 Tool::Run => "Run Tool Window",
+                Tool::Python => "Python Console Tool Window",
                 Tool::Problems => "Problems Tool Window",
                 Tool::Terminal => "Terminal Tool Window",
                 Tool::Inspector => "Column Inspector Tool Window",
@@ -338,9 +349,9 @@ pub(crate) struct Keymap {
 impl Keymap {
     /// The default JetBrains keymap ("macOS" variant on macOS).
     pub(crate) fn jetbrains(platform: Platform) -> Self {
-        use KeyCode::{Char, Down, F, Left, Right, Up};
+        use KeyCode::{Char, Down, Enter, F, Left, Right, Up};
         let c = Chord::new;
-        let bindings = if platform == Platform::MacOs {
+        let mut bindings = if platform == Platform::MacOs {
             vec![
                 (c(Char('o')).shift().logo(), Command::GoToFile),
                 (c(Char('o')).alt().logo(), Command::GoToColumn),
@@ -353,11 +364,8 @@ impl Keymap {
                 (c(Char('d')).logo(), Command::DuplicateLine),
                 (c(Char('z')).logo(), Command::Undo),
                 (c(Char('z')).shift().logo(), Command::Redo),
-                (c(Up).alt().shift(), Command::MoveLineUp),
-                (c(Down).alt().shift(), Command::MoveLineDown),
                 (c(Char('l')).alt().logo(), Command::ReformatCode),
-                (c(F(2)), Command::NextProblem),
-                (c(F(2)).shift(), Command::PreviousProblem),
+                (c(Enter).logo(), Command::RunCell),
                 (c(Char('a')).shift().logo(), Command::FindAction),
                 (c(Char('1')).logo(), Command::Tool(Tool::Project)),
                 (c(Char('4')).logo(), Command::Tool(Tool::Console)),
@@ -365,7 +373,6 @@ impl Keymap {
                 (c(Char('7')).logo(), Command::Tool(Tool::Inspector)),
                 (c(Char('8')).logo(), Command::Tool(Tool::Results)),
                 (c(F(10)).shift().logo(), Command::NewConsole),
-                (c(F(12)).alt(), Command::Tool(Tool::Terminal)),
                 (c(F(12)).shift().logo(), Command::HideAllTools),
                 (c(Char('w')).logo(), Command::CloseTab),
                 (c(Char('s')).logo(), Command::SaveAll),
@@ -373,9 +380,7 @@ impl Keymap {
                 (c(F(2)).logo(), Command::Stop),
                 (c(Right).ctrl(), Command::NextTab),
                 (c(Left).ctrl(), Command::PreviousTab),
-                (c(Char('`')).ctrl(), Command::ToggleTheme),
                 (c(Char(',')).logo(), Command::OpenSettings),
-                (c(F(1)), Command::Help),
             ]
         } else {
             vec![
@@ -390,11 +395,8 @@ impl Keymap {
                 (c(Char('d')).ctrl(), Command::DuplicateLine),
                 (c(Char('z')).ctrl(), Command::Undo),
                 (c(Char('z')).ctrl().shift(), Command::Redo),
-                (c(Up).alt().shift(), Command::MoveLineUp),
-                (c(Down).alt().shift(), Command::MoveLineDown),
                 (c(Char('l')).ctrl().alt(), Command::ReformatCode),
-                (c(F(2)), Command::NextProblem),
-                (c(F(2)).shift(), Command::PreviousProblem),
+                (c(Enter).ctrl(), Command::RunCell),
                 (c(Char('a')).ctrl().shift(), Command::FindAction),
                 (c(Char('1')).alt(), Command::Tool(Tool::Project)),
                 (c(Char('4')).alt(), Command::Tool(Tool::Console)),
@@ -402,7 +404,6 @@ impl Keymap {
                 (c(Char('7')).alt(), Command::Tool(Tool::Inspector)),
                 (c(Char('8')).alt(), Command::Tool(Tool::Results)),
                 (c(F(10)).ctrl().shift(), Command::NewConsole),
-                (c(F(12)).alt(), Command::Tool(Tool::Terminal)),
                 (c(F(12)).ctrl().shift(), Command::HideAllTools),
                 (c(F(4)).ctrl(), Command::CloseTab),
                 (c(Char('s')).ctrl(), Command::SaveAll),
@@ -410,11 +411,21 @@ impl Keymap {
                 (c(F(2)).ctrl(), Command::Stop),
                 (c(Right).alt(), Command::NextTab),
                 (c(Left).alt(), Command::PreviousTab),
-                (c(Char('`')).ctrl(), Command::ToggleTheme),
                 (c(Char('s')).ctrl().alt(), Command::OpenSettings),
-                (c(F(1)), Command::Help),
             ]
         };
+        // The same everywhere.
+        bindings.extend([
+            (c(Up).alt().shift(), Command::MoveLineUp),
+            (c(Down).alt().shift(), Command::MoveLineDown),
+            (c(F(2)), Command::NextProblem),
+            (c(F(2)).shift(), Command::PreviousProblem),
+            (c(Enter).shift(), Command::RunCellAndAdvance),
+            (c(Char('e')).alt().shift(), Command::RunSelection),
+            (c(F(12)).alt(), Command::Tool(Tool::Terminal)),
+            (c(Char('`')).ctrl(), Command::ToggleTheme),
+            (c(F(1)), Command::Help),
+        ]);
         Self { platform, bindings }
     }
 

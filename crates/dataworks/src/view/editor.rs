@@ -15,8 +15,8 @@ use iced::{Alignment, Color, Length, Padding, Theme};
 use super::{El, INSET, TextSize, count, empty_state, hline, label, thousands, tip};
 use crate::app::{
     App, Completing, Console, Document, FIND_INPUT, FilterEvent, FilterField, Find, FindEvent,
-    Language, Message, PreviewEvent, REPLACE_INPUT, SqlEvent, Suggestions, Tab, TabContent, TabId,
-    Table, console_editor_id,
+    Language, Message, PreviewEvent, PythonEvent, REPLACE_INPUT, SqlEvent, Suggestions, Tab,
+    TabContent, TabId, Table, console_editor_id,
 };
 use crate::keymap::{Chord, Command, Keymap};
 use crate::tools::Tool;
@@ -527,8 +527,10 @@ fn is_global(keymap: &Keymap, press: Press<'_>) -> bool {
 /// An open text file, highlighted by language.
 fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
     let sql = doc.language == Language::Sql;
+    // Shift+Enter runs a cell only in files that have cells.
+    let cells = !doc.cells.is_empty();
     let keymap = &app.keymap;
-    let editor = CodeEditor::new(&doc.editor, move |a| Message::Edit(id, a))
+    let mut editor = CodeEditor::new(&doc.editor, move |a| Message::Edit(id, a))
         .id(crate::app::editor_id(id))
         .palette(&palette(app.tokens, doc.language))
         .height(Length::Fill)
@@ -536,9 +538,19 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
             Key::Named(Named::Enter) if sql && press.modifiers.command() => {
                 Binding::Custom(Message::Sql(SqlEvent::Run(id)))
             }
+            Key::Named(Named::Enter)
+                if cells && press.modifiers.shift() && !press.modifiers.command() =>
+            {
+                Binding::Custom(Message::Command(Command::RunCellAndAdvance))
+            }
             _ if is_global(keymap, press) => Binding::Ignore,
             _ => Binding::Default,
         });
+    if doc.language == Language::Python {
+        editor = editor.cells(doc.cells.clone(), move |line| {
+            Message::Python(PythonEvent::RunCell(id, line))
+        });
+    }
     if sql {
         sql_code(app, id, editor)
     } else {

@@ -225,6 +225,12 @@ pub enum Message {
         code: String,
         /// When true the agent does not echo results or record history.
         silent: bool,
+        /// The file the code is from, for tracebacks.
+        #[serde(default)]
+        file: Option<String>,
+        /// The 0-based line of `file` the code starts on.
+        #[serde(default)]
+        line: u32,
     },
     /// Agent → client: a chunk of stdout/stderr produced by a request.
     Stream {
@@ -328,6 +334,28 @@ pub enum Message {
         /// Maximum number of rows.
         len: u64,
     },
+    /// Client → agent: write frame variable `name` to an Arrow IPC file at
+    /// `path`, for the IDE to open as a table. The agent replies with
+    /// [`Message::FrameExported`], or [`Message::Error`].
+    ExportFrame {
+        /// Request id.
+        id: RequestId,
+        /// Variable name.
+        name: String,
+        /// Where to write the file.
+        path: String,
+    },
+    /// Agent → client: the frame is written.
+    FrameExported {
+        /// Originating request.
+        id: RequestId,
+        /// The file written.
+        path: String,
+        /// Rows written.
+        rows: u64,
+        /// Columns written.
+        columns: u64,
+    },
     /// Agent → client: announces an Arrow payload for `id`.
     FrameChunk {
         /// Originating request.
@@ -358,7 +386,9 @@ impl Message {
             | Self::ListVariables { id }
             | Self::Variables { id, .. }
             | Self::FetchFrame { id, .. }
-            | Self::FrameChunk { id, .. } => Some(*id),
+            | Self::FrameChunk { id, .. }
+            | Self::ExportFrame { id, .. }
+            | Self::FrameExported { id, .. } => Some(*id),
             Self::Hello { .. } | Self::Welcome { .. } | Self::Interrupt | Self::Shutdown => None,
         }
     }
@@ -486,8 +516,15 @@ mod tests {
                 id,
                 code: "1".into(),
                 silent: false,
+                file: None,
+                line: 0,
             },
             Message::ListVariables { id },
+            Message::ExportFrame {
+                id,
+                name: "df".into(),
+                path: "df.arrow".into(),
+            },
             Message::FrameChunk { id, total_rows: 1 },
         ];
         for m in msgs {

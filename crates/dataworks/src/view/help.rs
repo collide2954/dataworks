@@ -138,8 +138,10 @@ fn getting_started(app: &App) -> El<'_> {
             "Run Python",
             format!(
                 "{} runs the current file in the folder's pixi environment. \
-                 Errors link back to the line.",
-                key(Command::Run)
+                 Errors link back to the line. In a file split by # %% lines, \
+                 {} runs the cell at the caret in the Python Console.",
+                key(Command::Run),
+                key(Command::RunCell)
             ),
         ),
         (

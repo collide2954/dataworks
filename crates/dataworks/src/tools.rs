@@ -23,6 +23,7 @@ pub(crate) enum Tool {
     Console,
     Results,
     Run,
+    Python,
     Problems,
     Terminal,
     Inspector,
@@ -32,13 +33,14 @@ pub(crate) enum Tool {
 
 impl Tool {
     /// Every tool window, in stripe order.
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::Project,
         Self::Database,
         Self::Packages,
         Self::Console,
         Self::Results,
         Self::Run,
+        Self::Python,
         Self::Problems,
         Self::Terminal,
         Self::Inspector,
@@ -50,9 +52,12 @@ impl Tool {
     pub(crate) const fn side(self) -> Side {
         match self {
             Self::Project | Self::Database | Self::Packages => Side::Left,
-            Self::Console | Self::Results | Self::Run | Self::Problems | Self::Terminal => {
-                Side::Bottom
-            }
+            Self::Console
+            | Self::Results
+            | Self::Run
+            | Self::Python
+            | Self::Problems
+            | Self::Terminal => Side::Bottom,
             Self::Inspector | Self::Clean | Self::Notifications => Side::Right,
         }
     }
@@ -66,6 +71,7 @@ impl Tool {
             Self::Console => "console",
             Self::Results => "results",
             Self::Run => "run",
+            Self::Python => "python",
             Self::Problems => "problems",
             Self::Terminal => "terminal",
             Self::Inspector => "inspector",
@@ -88,6 +94,7 @@ impl Tool {
             Self::Console => "Console",
             Self::Results => "Results",
             Self::Run => "Run",
+            Self::Python => "Python Console",
             Self::Problems => "Problems",
             Self::Terminal => "Terminal",
             Self::Inspector => "Column Inspector",
@@ -105,6 +112,7 @@ impl Tool {
             Self::Console => Icon::SquareTerminal,
             Self::Results => Icon::Table,
             Self::Run => Icon::Play,
+            Self::Python => Icon::SquareCode,
             Self::Problems => Icon::AlertTriangle,
             Self::Terminal => Icon::Terminal,
             Self::Inspector => Icon::ChartColumn,
@@ -199,7 +207,7 @@ mod tests {
         }
         let on = |side| Tool::ALL.iter().filter(|t| t.side() == side).count();
         assert_eq!(on(Side::Left), 3, "left stripe");
-        assert_eq!(on(Side::Bottom), 5, "bottom group");
+        assert_eq!(on(Side::Bottom), 6, "bottom group");
         assert_eq!(on(Side::Right), 3, "right stripe");
     }
 

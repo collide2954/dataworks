@@ -1786,6 +1786,7 @@ dependencies = [
  "dataworks-editor",
  "dataworks-env",
  "dataworks-platform",
+ "dataworks-protocol",
  "dataworks-sql",
  "dataworks-ui",
  "embed-resource",

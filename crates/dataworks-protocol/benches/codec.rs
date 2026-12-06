@@ -12,6 +12,8 @@ fn bench(c: &mut Criterion) {
         id: RequestId(1),
         code: "x = 1\n".repeat(64),
         silent: false,
+        file: None,
+        line: 0,
     };
     let mut g = c.benchmark_group("dwp");
     g.bench_function("encode_execute", |b| {

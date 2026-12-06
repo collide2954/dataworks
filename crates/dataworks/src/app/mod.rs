@@ -13,6 +13,7 @@ mod help;
 mod lines;
 mod lint;
 mod preview;
+mod python;
 mod run;
 mod settings;
 mod sql;
@@ -62,7 +63,8 @@ pub(crate) use lint::Lints;
 pub(crate) use preview::{DELAY as PREVIEW_DELAY, FilePreview, PreviewEvent, Previews};
 #[cfg(test)]
 pub(crate) use preview::{read as read_preview, summarize_now};
-pub(crate) use run::{Run, RunEvent, RunStatus};
+pub(crate) use python::{Entry as PythonEntry, PythonEvent, Session, SessionStatus};
+pub(crate) use run::{Run, RunEvent, RunStatus, SourceLink, source_link};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
 };
@@ -274,11 +276,32 @@ pub(crate) enum Message {
     Env(EnvEvent),
     /// Running a Python file.
     Run(RunEvent),
+    /// The Python session.
+    Python(PythonEvent),
     GoTo(GoToEvent),
     Find(FindEvent),
     /// Switch a result between its grid and its chart.
     ToggleChart(TabId),
     Export(ExportEvent),
+}
+
+/// What to run once the first file opens.
+enum FirstRun {
+    /// The file, in the Run tool window (`--run`).
+    File,
+    /// Every cell, in the Python Console (`--run-cells`).
+    Cells,
+}
+
+impl FirstRun {
+    /// What the command line asked to run; cells win over the file.
+    fn asked(run: bool, cells: bool) -> Option<Self> {
+        if cells {
+            Some(Self::Cells)
+        } else {
+            run.then_some(Self::File)
+        }
+    }
 }
 
 /// The whole application state.
@@ -299,6 +322,8 @@ pub(crate) struct App {
     pub env_job: Option<EnvJob>,
     /// The latest run of a Python file.
     pub run: Option<Run>,
+    /// The Python session, once code has been run.
+    pub python: Option<Session>,
     pub branch: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: Option<TabId>,
@@ -361,8 +386,8 @@ pub(crate) struct App {
     indexing: bool,
     next_id: TabId,
     pending_select: Option<usize>,
-    /// `--run`: the run to start once the first file opens.
-    pending_run: Option<RunEvent>,
+    /// `--run` or `--run-cells`: what to run once the first file opens.
+    pending_run: Option<FirstRun>,
     /// A tab and the 1-based line to select once it opens.
     pending_line: Option<(TabId, usize)>,
     /// Documents closed with edits not yet written.
@@ -391,6 +416,7 @@ impl App {
             env: None,
             env_job: None,
             run: None,
+            python: None,
             branch: root.as_deref().and_then(workspace::git_branch),
             explorer,
             files,
@@ -439,7 +465,7 @@ impl App {
             next_id: 0,
             pending_select: args.select_column,
             closed_documents: Vec::new(),
-            pending_run: args.run.then_some(RunEvent::Start),
+            pending_run: FirstRun::asked(args.run, args.run_cells),
             pending_line: None,
             pending_filter: args.filter,
             screenshot: args.screenshot,
@@ -450,9 +476,8 @@ impl App {
             app.tools.show(tool);
         }
         app.load_settings(args.theme);
-        let line = args.line;
         let task = app.start(args.open, root.as_deref(), args.dialog, args.sql.as_deref());
-        let run = app.go_to(line, args.task);
+        let run = app.go_to(args.line, args.task);
         (app, Task::batch(restored.into_iter().chain([task, run])))
     }
 
@@ -739,6 +764,11 @@ impl App {
         );
         let task = self.handle(message);
         self.relint();
+        for tab in &mut self.tabs {
+            if let TabContent::Document(doc) = &mut tab.content {
+                doc.refresh_cells();
+            }
+        }
         match self.save_project(flush) {
             Some(save) => Task::batch([task, save]),
             None => task,
@@ -990,6 +1020,7 @@ impl App {
             Message::Env(event) => self.env_event(event),
             Message::Edit(id, action) => self.edit(id, action),
             Message::Run(event) => self.run_event(event),
+            Message::Python(event) => self.python_event(event),
             Message::GoTo(event) => self.go_to_event(event),
             Message::Find(event) => self.find_event(event),
             Message::ToggleChart(id) => self.toggle_chart(id),
@@ -1243,6 +1274,9 @@ impl App {
             Command::MoveLineUp => self.edit_lines(LineEdit::MoveUp),
             Command::MoveLineDown => self.edit_lines(LineEdit::MoveDown),
             Command::ReformatCode => self.reformat(),
+            Command::RunCell => self.run_cell(false),
+            Command::RunCellAndAdvance => self.run_cell(true),
+            Command::RunSelection => self.run_selection(),
             Command::NextProblem => self.next_problem(true),
             Command::PreviousProblem => self.next_problem(false),
             Command::Undo => self.edit_lines(LineEdit::Undo),
@@ -1384,7 +1418,8 @@ impl App {
             _ => {
                 let filter = Task::batch([self.filter_when_ready(), self.clean_when_ready()]);
                 let run = match self.pending_run.take() {
-                    Some(start) => self.run_event(start),
+                    Some(FirstRun::File) => self.run_event(RunEvent::Start),
+                    Some(FirstRun::Cells) => self.run_all_cells(id),
                     None => Task::none(),
                 };
                 let line = self.go_to_pending_line();
@@ -1561,6 +1596,10 @@ impl App {
                 .run
                 .as_ref()
                 .is_some_and(|r| r.status == RunStatus::Running)
+            || self
+                .python
+                .as_ref()
+                .is_some_and(|s| s.status == SessionStatus::Starting || s.is_busy())
             || self.sql.is_waiting()
             || self
                 .results

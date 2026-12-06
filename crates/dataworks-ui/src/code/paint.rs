@@ -30,6 +30,8 @@ pub(super) struct Scene<'a> {
     pub hover_gutter: bool,
     /// Code to underline, characters in order of start.
     pub problems: &'a [Range<usize>],
+    /// Lines cells start on, in order.
+    pub cells: &'a [usize],
 }
 
 /// The lines on screen, a row each.
@@ -78,6 +80,11 @@ pub(super) fn paint<R: text::Renderer<Font = Font>>(r: &mut R, s: &Scene<'_>) {
             .paint(r, spans);
         }
     });
+}
+
+/// Whether sorted `lines` holds `line`.
+fn holds(lines: &[usize], line: usize) -> bool {
+    lines.binary_search(&line).is_ok()
 }
 
 /// One row on screen.
@@ -184,8 +191,19 @@ impl Row<'_, '_> {
                 }
             }
         });
+        let cell = holds(self.scene.cells, self.line);
+        if cell && self.line > 0 {
+            Self::fill(
+                r,
+                Rectangle::new(
+                    Point::new(grid.bounds.x, self.y),
+                    Size::new(grid.bounds.width, 1.0),
+                ),
+                palette.separator,
+            );
+        }
         if grid.gutter {
-            self.gutter(r, has_caret);
+            self.gutter(r, has_caret, cell);
         }
     }
 
@@ -339,7 +357,7 @@ impl Row<'_, '_> {
         self.draw_text(r, "...".into(), x, s.palette.fold, false);
     }
 
-    fn gutter<R: text::Renderer<Font = Font>>(&self, r: &mut R, current: bool) {
+    fn gutter<R: text::Renderer<Font = Font>>(&self, r: &mut R, current: bool, cell: bool) {
         let s = self.scene;
         let g = &s.grid;
         let number = format!("{:>width$}", self.line + 1, width = g.digits);
@@ -350,6 +368,12 @@ impl Row<'_, '_> {
         };
         self.draw_text(r, number, g.numbers_x, color, false);
         let folded = s.editor.folds().is_folded(self.line);
+        if cell && !folded {
+            let x = g.fold_x + f32::midpoint(super::FOLD_WIDTH - s.metrics.size, 1.0);
+            let play = Icon::Play.codepoint().to_string();
+            self.draw_text(r, play, x, s.palette.run, true);
+            return;
+        }
         let marker = if folded {
             Some(Icon::ChevronRight)
         } else if s.hover_gutter && foldable(s.editor.rope(), self.line) {

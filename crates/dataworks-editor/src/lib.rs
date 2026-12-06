@@ -17,6 +17,7 @@
 //! character takes two.
 #![forbid(unsafe_code)]
 
+mod cells;
 mod editor;
 mod fold;
 mod guides;
@@ -31,6 +32,7 @@ mod syntax;
 pub mod text;
 mod view;
 
+pub use cells::{cell_at, cell_markers, cell_title};
 pub use editor::{Action, Click, Editor, Motion};
 pub use fold::{Folds, foldable, region_at};
 pub use guides::{Guides, guides};

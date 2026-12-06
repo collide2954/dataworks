@@ -1,0 +1,524 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The DataWorks Python agent.
+
+DataWorks starts this script with the Python of the project's environment
+and talks to it over the DataWorks Engine Protocol (docs/protocol.md) on
+its standard input and output. It runs code in one namespace that lasts as
+long as the session, reports printed output, results and errors, lists the
+variables, and writes DataFrames to Arrow files the IDE opens.
+
+It needs nothing but the standard library: MessagePack is coded here.
+"""
+
+import ast
+import os
+import struct
+import sys
+import threading
+import time
+import traceback
+import types
+import _thread
+import queue
+
+PROTOCOL_VERSION = 1
+AGENT_VERSION = "0.1.0"
+MAGIC = b"DW"
+HEADER = struct.Struct("<2sBBI")
+MAX_PAYLOAD = 256 * 1024 * 1024
+# The longest value shown in the variables list.
+SUMMARY_CHARS = 120
+THIS_FILE = os.path.abspath(__file__)
+
+
+# ------------------------------------------------------------- MessagePack
+
+
+def pack(value, out):
+    """Appends the MessagePack encoding of `value` to bytearray `out`."""
+    if value is None:
+        out.append(0xC0)
+    elif value is True:
+        out.append(0xC3)
+    elif value is False:
+        out.append(0xC2)
+    elif isinstance(value, int):
+        if 0 <= value < 0x80:
+            out.append(value)
+        elif -32 <= value < 0:
+            out.append(value & 0xFF)
+        elif 0 <= value <= 0xFFFFFFFFFFFFFFFF:
+            out += b"\xcf" + struct.pack(">Q", value)
+        else:
+            out += b"\xd3" + struct.pack(">q", value)
+    elif isinstance(value, float):
+        out += b"\xcb" + struct.pack(">d", value)
+    elif isinstance(value, str):
+        data = value.encode("utf-8", "replace")
+        n = len(data)
+        if n < 32:
+            out.append(0xA0 | n)
+        else:
+            out += b"\xdb" + struct.pack(">I", n)
+        out += data
+    elif isinstance(value, (bytes, bytearray, memoryview)):
+        data = bytes(value)
+        out += b"\xc6" + struct.pack(">I", len(data)) + data
+    elif isinstance(value, (list, tuple)):
+        out += b"\xdd" + struct.pack(">I", len(value))
+        for item in value:
+            pack(item, out)
+    elif isinstance(value, dict):
+        out += b"\xdf" + struct.pack(">I", len(value))
+        for key, item in value.items():
+            pack(key, out)
+            pack(item, out)
+    else:
+        raise TypeError("cannot encode %r" % type(value))
+
+
+class Unpacker:
+    """Reads one MessagePack value at a time from a bytes object."""
+
+    def __init__(self, data):
+        self.data = data
+        self.at = 0
+
+    def take(self, n):
+        chunk = self.data[self.at : self.at + n]
+        if len(chunk) < n:
+            raise ValueError("truncated MessagePack value")
+        self.at += n
+        return chunk
+
+    def unpack(self):
+        b = self.take(1)[0]
+        if b < 0x80:
+            return b
+        if b >= 0xE0:
+            return b - 0x100
+        if 0x80 <= b <= 0x8F:
+            return self.map(b & 0x0F)
+        if 0x90 <= b <= 0x9F:
+            return [self.unpack() for _ in range(b & 0x0F)]
+        if 0xA0 <= b <= 0xBF:
+            return self.take(b & 0x1F).decode("utf-8", "replace")
+        fixed = {
+            0xC0: lambda: None,
+            0xC2: lambda: False,
+            0xC3: lambda: True,
+            0xC4: lambda: self.take(self.uint(1)),
+            0xC5: lambda: self.take(self.uint(2)),
+            0xC6: lambda: self.take(self.uint(4)),
+            0xCA: lambda: struct.unpack(">f", self.take(4))[0],
+            0xCB: lambda: struct.unpack(">d", self.take(8))[0],
+            0xCC: lambda: self.uint(1),
+            0xCD: lambda: self.uint(2),
+            0xCE: lambda: self.uint(4),
+            0xCF: lambda: self.uint(8),
+            0xD0: lambda: struct.unpack(">b", self.take(1))[0],
+            0xD1: lambda: struct.unpack(">h", self.take(2))[0],
+            0xD2: lambda: struct.unpack(">i", self.take(4))[0],
+            0xD3: lambda: struct.unpack(">q", self.take(8))[0],
+            0xD9: lambda: self.take(self.uint(1)).decode("utf-8", "replace"),
+            0xDA: lambda: self.take(self.uint(2)).decode("utf-8", "replace"),
+            0xDB: lambda: self.take(self.uint(4)).decode("utf-8", "replace"),
+            0xDC: lambda: [self.unpack() for _ in range(self.uint(2))],
+            0xDD: lambda: [self.unpack() for _ in range(self.uint(4))],
+            0xDE: lambda: self.map(self.uint(2)),
+            0xDF: lambda: self.map(self.uint(4)),
+        }
+        if b not in fixed:
+            raise ValueError("unsupported MessagePack type 0x%02x" % b)
+        return fixed[b]()
+
+    def uint(self, n):
+        return int.from_bytes(self.take(n), "big")
+
+    def map(self, n):
+        out = {}
+        for _ in range(n):
+            key = self.unpack()
+            out[key] = self.unpack()
+        return out
+
+
+def unpack(data):
+    """The value MessagePack bytes `data` encode."""
+    return Unpacker(data).unpack()
+
+
+# ---------------------------------------------------------------- framing
+
+
+class Channel:
+    """Protocol frames over a pair of binary files."""
+
+    def __init__(self, reader, writer):
+        self.reader = reader
+        self.writer = writer
+        self.lock = threading.Lock()
+
+    def send(self, message):
+        payload = bytearray()
+        pack(message, payload)
+        frame = HEADER.pack(MAGIC, PROTOCOL_VERSION, 0, len(payload)) + bytes(payload)
+        with self.lock:
+            self.writer.write(frame)
+            self.writer.flush()
+
+    def read_exact(self, n):
+        chunks = []
+        while n > 0:
+            chunk = self.reader.read(n)
+            if not chunk:
+                return None
+            chunks.append(chunk)
+            n -= len(chunk)
+        return b"".join(chunks)
+
+    def receive(self):
+        """The next control message, or None when the IDE has gone."""
+        while True:
+            head = self.read_exact(HEADER.size)
+            if head is None:
+                return None
+            magic, version, kind, length = HEADER.unpack(head)
+            if magic != MAGIC or version != PROTOCOL_VERSION or length > MAX_PAYLOAD:
+                return None
+            payload = self.read_exact(length)
+            if payload is None:
+                return None
+            if kind == 0:
+                return unpack(payload)
+
+
+# ------------------------------------------------------------ output
+
+
+class Output:
+    """A text stream that sends what is written as `stream` messages."""
+
+    encoding = "utf-8"
+    errors = "replace"
+
+    def __init__(self, agent, name):
+        self.agent = agent
+        self.name = name
+
+    def write(self, text):
+        if not isinstance(text, str):
+            text = str(text)
+        if text:
+            self.agent.send(
+                {"type": "stream", "id": self.agent.current, "name": self.name, "text": text}
+            )
+        return len(text)
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+    def readable(self):
+        return False
+
+    def writable(self):
+        return True
+
+    def fileno(self):
+        raise OSError("DataWorks output has no file descriptor")
+
+
+# ------------------------------------------------------------ frames
+
+
+def type_name(value):
+    t = type(value)
+    module = t.__module__
+    if module == "builtins":
+        return t.__qualname__
+    root = module.split(".")[0]
+    if root in ("polars", "pandas", "numpy", "pyarrow"):
+        module = root
+    return "%s.%s" % (module, t.__qualname__)
+
+
+def frame_kind(value):
+    """'polars' or 'pandas' for values the IDE can open as a table."""
+    name = type_name(value)
+    if name in ("polars.DataFrame", "polars.Series"):
+        return "polars"
+    if name in ("pandas.DataFrame", "pandas.Series"):
+        return "pandas"
+    return None
+
+
+def shape_of(value):
+    shape = getattr(value, "shape", None)
+    if isinstance(shape, tuple) and all(isinstance(n, int) for n in shape):
+        return [int(n) for n in shape]
+    return []
+
+
+def summary(value):
+    """A short description: the size of collections, else the repr."""
+    shape = shape_of(value)
+    if frame_kind(value) and shape:
+        if len(shape) == 1:
+            return "{:,} rows".format(shape[0])
+        return "{:,} rows × {:,} columns".format(shape[0], shape[1])
+    if shape:
+        return " × ".join("{:,}".format(n) for n in shape)
+    if isinstance(value, (list, tuple, set, frozenset, dict)):
+        return "{:,} items".format(len(value))
+    try:
+        text = repr(value)
+    except Exception as e:  # noqa: BLE001 - a broken __repr__ is the user's
+        text = "<repr failed: %s>" % type(e).__name__
+    text = " ".join(text.split())
+    if len(text) > SUMMARY_CHARS:
+        text = text[: SUMMARY_CHARS - 1] + "…"
+    return text
+
+
+def export_frame(value, path):
+    """Writes `value` to an Arrow IPC file at `path`; returns (rows, columns)."""
+    kind = frame_kind(value)
+    if kind == "polars":
+        import polars as pl
+
+        frame = value.to_frame() if isinstance(value, pl.Series) else value
+        frame.write_ipc(path)
+        return frame.height, frame.width
+    if kind == "pandas":
+        import pandas as pd
+
+        frame = value.to_frame() if isinstance(value, pd.Series) else value
+        if not isinstance(frame.index, pd.RangeIndex):
+            frame = frame.reset_index()
+        frame.columns = [str(c) for c in frame.columns]
+        try:
+            import polars as pl
+
+            pl.from_pandas(frame).write_ipc(path)
+        except ImportError:
+            frame.reset_index(drop=True).to_feather(path)
+        return len(frame), len(frame.columns)
+    raise TypeError("%s is not a DataFrame" % type_name(value))
+
+
+# ---------------------------------------------------------------- agent
+
+
+def hidden(name, value):
+    """Whether the variables list leaves `name` out."""
+    if name.startswith("_"):
+        return True
+    return isinstance(
+        value,
+        (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, type, types.MethodType),
+    )
+
+
+class Agent:
+    def __init__(self, channel):
+        self.channel = channel
+        self.current = 0
+        self.busy = False
+        self.requests = queue.Queue()
+        self.namespace = {"__name__": "__main__", "__builtins__": __builtins__}
+
+    def send(self, message):
+        self.channel.send(message)
+
+    # -- the reader thread: requests are queued, interrupts act at once
+
+    def read(self):
+        while True:
+            message = self.channel.receive()
+            if message is None:
+                self.requests.put({"type": "shutdown"})
+                return
+            if message.get("type") == "interrupt":
+                if self.busy:
+                    _thread.interrupt_main()
+                continue
+            self.requests.put(message)
+
+    def serve(self):
+        threading.Thread(target=self.read, name="dataworks-reader", daemon=True).start()
+        while True:
+            message = self.requests.get()
+            kind = message.get("type")
+            if kind == "shutdown":
+                return
+            handler = getattr(self, "on_" + str(kind), None)
+            if handler is not None:
+                try:
+                    handler(message)
+                except KeyboardInterrupt:
+                    pass
+
+    # -- requests
+
+    def on_hello(self, message):
+        self.send(
+            {
+                "type": "welcome",
+                "protocol_version": PROTOCOL_VERSION,
+                "agent": {
+                    "language": "python",
+                    "language_version": "%d.%d.%d" % sys.version_info[:3],
+                    "agent_version": AGENT_VERSION,
+                },
+                "capabilities": ["execute", "variables"],
+            }
+        )
+
+    def on_execute(self, message):
+        rid = message["id"]
+        code = message.get("code", "")
+        filename = message.get("file") or "<cell>"
+        # Blank lines first, so line numbers match the file.
+        source = "\n" * int(message.get("line") or 0) + code
+        started = time.perf_counter()
+        self.current = rid
+        self.busy = True
+        status = "ok"
+        try:
+            self.run(source, filename)
+        except KeyboardInterrupt:
+            status = "interrupted"
+            self.send_error(rid, sys.exc_info()[1])
+        except BaseException as e:  # noqa: BLE001 - report everything the code raises
+            if isinstance(e, SystemExit):
+                status = "ok" if e.code in (None, 0) else "error"
+            else:
+                status = "error"
+            if status == "error":
+                self.send_error(rid, e)
+        finally:
+            self.busy = False
+            sys.stdout.flush()
+            sys.stderr.flush()
+        self.send(
+            {
+                "type": "execute_done",
+                "id": rid,
+                "status": status,
+                "duration_us": int((time.perf_counter() - started) * 1e6),
+            }
+        )
+
+    def run(self, source, filename):
+        tree = ast.parse(source, filename=filename, mode="exec")
+        last = None
+        if tree.body and isinstance(tree.body[-1], ast.Expr):
+            value = tree.body[-1].value
+            docstring = (
+                len(tree.body) == 1
+                and isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+            )
+            if not docstring:
+                last = ast.Expression(tree.body.pop().value)
+        exec(compile(tree, filename, "exec"), self.namespace)
+        if last is not None:
+            value = eval(compile(last, filename, "eval"), self.namespace)
+            if value is not None:
+                self.namespace["_"] = value
+                self.show(value)
+
+    def show(self, value):
+        try:
+            text = repr(value)
+        except Exception as e:  # noqa: BLE001 - a broken __repr__ is the user's
+            text = "<repr failed: %s: %s>" % (type(e).__name__, e)
+        self.send(
+            {
+                "type": "display",
+                "id": self.current,
+                "mime": "text/plain",
+                "data": text.encode("utf-8", "replace"),
+            }
+        )
+
+    def send_error(self, rid, error):
+        tb = traceback.TracebackException.from_exception(error)
+        # The agent's own frames say nothing about the user's code.
+        tb.stack = traceback.StackSummary.from_list(
+            [f for f in tb.stack if os.path.abspath(f.filename) != THIS_FILE]
+        )
+        self.send(
+            {
+                "type": "error",
+                "id": rid,
+                "name": type(error).__name__,
+                "value": str(error),
+                "traceback": "".join(tb.format()).splitlines(),
+            }
+        )
+
+    def on_list_variables(self, message):
+        items = []
+        for name, value in sorted(self.namespace.items()):
+            if hidden(name, value):
+                continue
+            items.append(
+                {
+                    "name": name,
+                    "type_name": type_name(value),
+                    "summary": summary(value),
+                    "shape": shape_of(value),
+                    "is_frame": frame_kind(value) is not None,
+                }
+            )
+        self.send({"type": "variables", "id": message["id"], "items": items})
+
+    def on_export_frame(self, message):
+        rid = message["id"]
+        name = message.get("name", "")
+        path = message.get("path", "")
+        try:
+            if name not in self.namespace:
+                raise NameError("name %r is not defined" % name)
+            folder = os.path.dirname(path)
+            if folder:
+                os.makedirs(folder, exist_ok=True)
+            rows, columns = export_frame(self.namespace[name], path)
+        except Exception as e:  # noqa: BLE001 - reported to the IDE
+            self.send_error(rid, e)
+            return
+        self.send(
+            {"type": "frame_exported", "id": rid, "path": path, "rows": rows, "columns": columns}
+        )
+
+
+def main():
+    # The protocol keeps the process's own stdin and stdout; the code run
+    # gets an empty stdin, and output written below Python goes to stderr.
+    reader = os.fdopen(os.dup(0), "rb", buffering=0)
+    writer = os.fdopen(os.dup(1), "wb", buffering=0)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+    os.dup2(2, 1)
+    agent = Agent(Channel(reader, writer))
+    sys.stdout = Output(agent, "stdout")
+    sys.stderr = Output(agent, "stderr")
+    sys.stdin = open(os.devnull, "r")
+    sys.argv = [""]
+    # As in an interactive console, modules next to the code are found:
+    # the project folder, not this file's, comes first.
+    sys.path[0] = os.getcwd()
+    agent.serve()
+
+
+if __name__ == "__main__":
+    main()

@@ -112,13 +112,14 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [ ] Copy or save a chart as PNG or SVG
 
 ## M4: Language agents
-Next up, ahead of the rest of M3: Python cells and the variables window.
 
-- [ ] Python agent (executes code and reports live objects) installed into the pixi env
+- [x] Python agent (runs code and reports live objects) started with the pixi environment's Python
 - [ ] Rust-side language intelligence: completion and diagnostics from our own parsers + live runtime state
-- [ ] Console, variable explorer, rich display (PNG/SVG plots)
+- [x] Python Console and variables, with DataFrames opened as tables
+- [ ] Rich display in the console (PNG and SVG plots)
 - [ ] Terminal tool window (a shell in the project folder with the pixi environment active)
-- [ ] Notebooks as `# %%` / `-- %%` cells in plain `.py` / `.sql` files; outputs cached in `.dataworks/`
+- [x] `# %%` cells in `.py` files, run one at a time in the Python Console
+- [ ] `-- %%` cells in `.sql` files; cell outputs cached in `.dataworks/`
 - [ ] R agent
 - [ ] Remote data through DuckDB: S3, GCS, HTTP(S), Postgres; credentials in the OS keychain
 - [ ] Plugin system, with every IDE action exposed as a typed, replayable command

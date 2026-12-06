@@ -21,6 +21,7 @@ dataworks-lang = { path = "crates/dataworks-lang" }
 dataworks-platform = { path = "crates/dataworks-platform" }
 dataworks-sql = { path = "crates/dataworks-sql" }
 dataworks-editor = { path = "crates/dataworks-editor" }
+dataworks-protocol = { path = "crates/dataworks-protocol" }
 dataworks-ui = { path = "crates/dataworks-ui" }
 
 # UI

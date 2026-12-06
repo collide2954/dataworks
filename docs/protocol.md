@@ -1,8 +1,10 @@
 # DataWorks Engine Protocol (DWP), version 1
 
 DWP connects the IDE (client) to a language agent running inside a pixi environment.
-Transport: a Unix domain socket (macOS/Linux) or a named pipe (Windows), created by
-the IDE and passed to the agent on launch.
+Transport: the agent's standard input and output. The agent keeps them for the
+protocol: the code it runs gets an empty standard input, its `print` output is
+sent as `stream` messages, and output written below the language (from C code)
+goes to the agent's standard error, which the IDE shows as such.
 
 ## Framing
 
@@ -24,7 +26,7 @@ the IDE and passed to the agent on launch.
 |---|---|---|
 | C→A | `hello` | Protocol version, client info, capabilities |
 | A→C | `welcome` | Language, versions, capabilities |
-| C→A | `execute` | Run code (`id`, `code`, `silent`) |
+| C→A | `execute` | Run code (`id`, `code`, `silent`, and optionally the `file` and 0-based `line` it is from, for tracebacks) |
 | A→C | `stream` | stdout/stderr chunk for `id` |
 | A→C | `display` | Rich output (`mime`, binary `data`), e.g. a PNG plot |
 | A→C | `error` | Exception name, value, traceback |
@@ -34,6 +36,7 @@ the IDE and passed to the agent on launch.
 | C→A | `diagnose` / A→C `diagnostics` | Runtime diagnostics |
 | C→A | `list_variables` / A→C `variables` | Variable explorer |
 | C→A | `fetch_frame` / A→C `frame_chunk` + Arrow frame | Stream rows of a dataframe |
+| C→A | `export_frame` / A→C `frame_exported` | Write a dataframe to an Arrow IPC file the IDE opens as a table |
 | C→A | `shutdown` | Exit cleanly |
 
 The Rust definitions in `crates/dataworks-protocol` are normative; agents in

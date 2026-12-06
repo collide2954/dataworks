@@ -34,6 +34,8 @@ pub(crate) struct Args {
     pub filter: Option<String>,
     /// Run the first file (Python) once it opens.
     pub run: bool,
+    /// Run every cell of the first file in the Python Console once it opens.
+    pub run_cells: bool,
     /// Select this line (1-based) of the first file once it opens.
     pub line: Option<usize>,
     /// Run this pixi task at startup.
@@ -75,11 +77,12 @@ OPTIONS:
         --sql <QUERY>        Open a SQL console with QUERY and run it
         --where <CONDITION>  Filter the first table with CONDITION
         --run                Run the first FILE (Python) once it opens
+        --run-cells          Run every cell of the first FILE in the Python Console
         --line <N>           Select line N of the first FILE
         --task <NAME>        Run the pixi task NAME
         --tool <NAME>        Open a tool window: project | database | packages | console |
-                             results | run | problems | terminal | inspector | clean |
-                             notifications
+                             results | run | python | problems | terminal | inspector |
+                             clean | notifications
         --size <WxH>         Start with a window of W by H pixels, e.g. 900x560
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
@@ -128,6 +131,7 @@ impl Args {
                     out.dialog = Some(StartDialog::Help(page));
                 }
                 "--run" => out.run = true,
+                "--run-cells" => out.run_cells = true,
                 "--task" => out.task = Some(value(&arg)?),
                 "--line" => {
                     let v = value(&arg)?;
@@ -207,6 +211,7 @@ mod tests {
             "--tool",
             "packages",
             "--run",
+            "--run-cells",
             "--task",
             "fares",
             "--line",
@@ -219,6 +224,7 @@ mod tests {
         .unwrap();
         assert_eq!(a.workspace, Some("/ws".into()), "workspace");
         assert_eq!(a.select_column, Some(3), "select");
+        assert!(a.run && a.run_cells, "run");
         assert_eq!(a.chrome, Some(Platform::Windows), "chrome");
         assert_eq!(a.theme.as_deref(), Some("light"), "light");
         assert_eq!(a.config, Some("/cfg".into()), "config");

@@ -241,6 +241,14 @@ mod tests {
                 id,
                 code: "import polars as pl".into(),
                 silent: false,
+                file: Some("analysis/fares.py".into()),
+                line: 12,
+            },
+            Message::FrameExported {
+                id,
+                path: "df.arrow".into(),
+                rows: 3,
+                columns: 2,
             },
             Message::Stream {
                 id,
@@ -467,7 +475,7 @@ mod tests {
             cuts in proptest::collection::vec(1_usize..17, 1..64),
         ) {
             let id = RequestId(3);
-            let mut stream = encode_message(&Message::Execute { id, code: code.clone(), silent: true }).unwrap().to_vec();
+            let mut stream = encode_message(&Message::Execute { id, code: code.clone(), silent: true, file: None, line: 0 }).unwrap().to_vec();
             stream.extend_from_slice(&encode_arrow(id, &ipc).unwrap());
 
             let mut dec = FrameDecoder::new();
@@ -483,7 +491,7 @@ mod tests {
                 }
             }
             prop_assert_eq!(frames, vec![
-                Frame::Message(Message::Execute { id, code, silent: true }),
+                Frame::Message(Message::Execute { id, code, silent: true, file: None, line: 0 }),
                 Frame::Arrow { id, ipc: Bytes::from(ipc) },
             ]);
         }
