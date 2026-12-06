@@ -19,6 +19,7 @@ pub(crate) enum Overlay {
     Menu,
     Prompt,
     GoTo,
+    Navigate,
     Dialog,
     Help,
 }
@@ -86,6 +87,8 @@ impl App {
             Some(Overlay::Prompt)
         } else if self.go_to.is_some() {
             Some(Overlay::GoTo)
+        } else if self.nav.popup.is_some() {
+            Some(Overlay::Navigate)
         } else if self.dialog.is_some() {
             Some(Overlay::Dialog)
         } else if self.help.is_some() {

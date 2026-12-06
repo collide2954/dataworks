@@ -20,7 +20,12 @@ pub(crate) enum Command {
     GoToFile,
     GoToColumn,
     GoToLine,
+    RecentFiles,
+    FileStructure,
+    Back,
+    Forward,
     Find,
+    FindInFiles,
     FindNext,
     FindPrevious,
     Replace,
@@ -56,12 +61,17 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 47] = [
+    pub(crate) const ALL: [Self; 52] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
         Self::GoToLine,
+        Self::RecentFiles,
+        Self::FileStructure,
+        Self::Back,
+        Self::Forward,
         Self::Find,
+        Self::FindInFiles,
         Self::FindNext,
         Self::FindPrevious,
         Self::Replace,
@@ -113,6 +123,11 @@ impl Command {
             Self::GoToFile => "Go to File…",
             Self::GoToColumn => "Go to Column…",
             Self::GoToLine => "Go to Line:Column…",
+            Self::RecentFiles => "Recent Files",
+            Self::FileStructure => "File Structure",
+            Self::Back => "Back",
+            Self::Forward => "Forward",
+            Self::FindInFiles => "Find in Files…",
             Self::Find => "Find…",
             Self::FindNext => "Find Next",
             Self::FindPrevious => "Find Previous",
@@ -339,6 +354,88 @@ const fn physical_char(physical: Physical) -> Option<char> {
     })
 }
 
+/// The macOS bindings.
+fn mac_bindings() -> Vec<(Chord, Command)> {
+    use KeyCode::{Char, Enter, F, Left, Right};
+    let c = Chord::new;
+    vec![
+        (c(Char('o')).shift().logo(), Command::GoToFile),
+        (c(Char('o')).alt().logo(), Command::GoToColumn),
+        (c(Char('l')).logo(), Command::GoToLine),
+        (c(Char('e')).logo(), Command::RecentFiles),
+        (c(F(12)).logo(), Command::FileStructure),
+        (c(Char('[')).logo(), Command::Back),
+        (c(Char(']')).logo(), Command::Forward),
+        (c(Char('f')).shift().logo(), Command::FindInFiles),
+        (c(Char('f')).logo(), Command::Find),
+        (c(Char('g')).logo(), Command::FindNext),
+        (c(Char('g')).shift().logo(), Command::FindPrevious),
+        (c(Char('r')).logo(), Command::Replace),
+        (c(Char('/')).logo(), Command::CommentLine),
+        (c(Char('d')).logo(), Command::DuplicateLine),
+        (c(Char('z')).logo(), Command::Undo),
+        (c(Char('z')).shift().logo(), Command::Redo),
+        (c(Char('l')).alt().logo(), Command::ReformatCode),
+        (c(Enter).logo(), Command::RunCell),
+        (c(Char('a')).shift().logo(), Command::FindAction),
+        (c(Char('1')).logo(), Command::Tool(Tool::Project)),
+        (c(Char('4')).logo(), Command::Tool(Tool::Console)),
+        (c(Char('6')).logo(), Command::Tool(Tool::Problems)),
+        (c(Char('7')).logo(), Command::Tool(Tool::Inspector)),
+        (c(Char('8')).logo(), Command::Tool(Tool::Results)),
+        (c(F(10)).shift().logo(), Command::NewConsole),
+        (c(F(12)).shift().logo(), Command::HideAllTools),
+        (c(Char('w')).logo(), Command::CloseTab),
+        (c(Char('s')).logo(), Command::SaveAll),
+        (c(Char('r')).ctrl(), Command::Run),
+        (c(F(2)).logo(), Command::Stop),
+        (c(Right).ctrl(), Command::NextTab),
+        (c(Left).ctrl(), Command::PreviousTab),
+        (c(Char(',')).logo(), Command::OpenSettings),
+    ]
+}
+
+/// The Windows and Linux bindings.
+fn other_bindings() -> Vec<(Chord, Command)> {
+    use KeyCode::{Char, Enter, F, Left, Right};
+    let c = Chord::new;
+    vec![
+        (c(Char('n')).ctrl().shift(), Command::GoToFile),
+        (c(Char('n')).ctrl().alt().shift(), Command::GoToColumn),
+        (c(Char('g')).ctrl(), Command::GoToLine),
+        (c(Char('e')).ctrl(), Command::RecentFiles),
+        (c(F(12)).ctrl(), Command::FileStructure),
+        (c(Left).ctrl().alt(), Command::Back),
+        (c(Right).ctrl().alt(), Command::Forward),
+        (c(Char('f')).ctrl().shift(), Command::FindInFiles),
+        (c(Char('f')).ctrl(), Command::Find),
+        (c(F(3)), Command::FindNext),
+        (c(F(3)).shift(), Command::FindPrevious),
+        (c(Char('r')).ctrl(), Command::Replace),
+        (c(Char('/')).ctrl(), Command::CommentLine),
+        (c(Char('d')).ctrl(), Command::DuplicateLine),
+        (c(Char('z')).ctrl(), Command::Undo),
+        (c(Char('z')).ctrl().shift(), Command::Redo),
+        (c(Char('l')).ctrl().alt(), Command::ReformatCode),
+        (c(Enter).ctrl(), Command::RunCell),
+        (c(Char('a')).ctrl().shift(), Command::FindAction),
+        (c(Char('1')).alt(), Command::Tool(Tool::Project)),
+        (c(Char('4')).alt(), Command::Tool(Tool::Console)),
+        (c(Char('6')).alt(), Command::Tool(Tool::Problems)),
+        (c(Char('7')).alt(), Command::Tool(Tool::Inspector)),
+        (c(Char('8')).alt(), Command::Tool(Tool::Results)),
+        (c(F(10)).ctrl().shift(), Command::NewConsole),
+        (c(F(12)).ctrl().shift(), Command::HideAllTools),
+        (c(F(4)).ctrl(), Command::CloseTab),
+        (c(Char('s')).ctrl(), Command::SaveAll),
+        (c(F(10)).shift(), Command::Run),
+        (c(F(2)).ctrl(), Command::Stop),
+        (c(Right).alt(), Command::NextTab),
+        (c(Left).alt(), Command::PreviousTab),
+        (c(Char('s')).ctrl().alt(), Command::OpenSettings),
+    ]
+}
+
 /// Maps chords to commands.
 #[derive(Debug, Clone)]
 pub(crate) struct Keymap {
@@ -349,70 +446,12 @@ pub(crate) struct Keymap {
 impl Keymap {
     /// The default JetBrains keymap ("macOS" variant on macOS).
     pub(crate) fn jetbrains(platform: Platform) -> Self {
-        use KeyCode::{Char, Down, Enter, F, Left, Right, Up};
+        use KeyCode::{Char, Down, Enter, F, Up};
         let c = Chord::new;
         let mut bindings = if platform == Platform::MacOs {
-            vec![
-                (c(Char('o')).shift().logo(), Command::GoToFile),
-                (c(Char('o')).alt().logo(), Command::GoToColumn),
-                (c(Char('l')).logo(), Command::GoToLine),
-                (c(Char('f')).logo(), Command::Find),
-                (c(Char('g')).logo(), Command::FindNext),
-                (c(Char('g')).shift().logo(), Command::FindPrevious),
-                (c(Char('r')).logo(), Command::Replace),
-                (c(Char('/')).logo(), Command::CommentLine),
-                (c(Char('d')).logo(), Command::DuplicateLine),
-                (c(Char('z')).logo(), Command::Undo),
-                (c(Char('z')).shift().logo(), Command::Redo),
-                (c(Char('l')).alt().logo(), Command::ReformatCode),
-                (c(Enter).logo(), Command::RunCell),
-                (c(Char('a')).shift().logo(), Command::FindAction),
-                (c(Char('1')).logo(), Command::Tool(Tool::Project)),
-                (c(Char('4')).logo(), Command::Tool(Tool::Console)),
-                (c(Char('6')).logo(), Command::Tool(Tool::Problems)),
-                (c(Char('7')).logo(), Command::Tool(Tool::Inspector)),
-                (c(Char('8')).logo(), Command::Tool(Tool::Results)),
-                (c(F(10)).shift().logo(), Command::NewConsole),
-                (c(F(12)).shift().logo(), Command::HideAllTools),
-                (c(Char('w')).logo(), Command::CloseTab),
-                (c(Char('s')).logo(), Command::SaveAll),
-                (c(Char('r')).ctrl(), Command::Run),
-                (c(F(2)).logo(), Command::Stop),
-                (c(Right).ctrl(), Command::NextTab),
-                (c(Left).ctrl(), Command::PreviousTab),
-                (c(Char(',')).logo(), Command::OpenSettings),
-            ]
+            mac_bindings()
         } else {
-            vec![
-                (c(Char('n')).ctrl().shift(), Command::GoToFile),
-                (c(Char('n')).ctrl().alt().shift(), Command::GoToColumn),
-                (c(Char('g')).ctrl(), Command::GoToLine),
-                (c(Char('f')).ctrl(), Command::Find),
-                (c(F(3)), Command::FindNext),
-                (c(F(3)).shift(), Command::FindPrevious),
-                (c(Char('r')).ctrl(), Command::Replace),
-                (c(Char('/')).ctrl(), Command::CommentLine),
-                (c(Char('d')).ctrl(), Command::DuplicateLine),
-                (c(Char('z')).ctrl(), Command::Undo),
-                (c(Char('z')).ctrl().shift(), Command::Redo),
-                (c(Char('l')).ctrl().alt(), Command::ReformatCode),
-                (c(Enter).ctrl(), Command::RunCell),
-                (c(Char('a')).ctrl().shift(), Command::FindAction),
-                (c(Char('1')).alt(), Command::Tool(Tool::Project)),
-                (c(Char('4')).alt(), Command::Tool(Tool::Console)),
-                (c(Char('6')).alt(), Command::Tool(Tool::Problems)),
-                (c(Char('7')).alt(), Command::Tool(Tool::Inspector)),
-                (c(Char('8')).alt(), Command::Tool(Tool::Results)),
-                (c(F(10)).ctrl().shift(), Command::NewConsole),
-                (c(F(12)).ctrl().shift(), Command::HideAllTools),
-                (c(F(4)).ctrl(), Command::CloseTab),
-                (c(Char('s')).ctrl(), Command::SaveAll),
-                (c(F(10)).shift(), Command::Run),
-                (c(F(2)).ctrl(), Command::Stop),
-                (c(Right).alt(), Command::NextTab),
-                (c(Left).alt(), Command::PreviousTab),
-                (c(Char('s')).ctrl().alt(), Command::OpenSettings),
-            ]
+            other_bindings()
         };
         // The same everywhere.
         bindings.extend([

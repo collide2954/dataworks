@@ -115,6 +115,9 @@ pub(crate) struct ProjectState {
     pub tabs: Vec<PathBuf>,
     /// Which of `tabs` is active.
     pub active: Option<usize>,
+    /// Recent Files, the latest first, relative to the project folder
+    /// where possible.
+    pub recent: Vec<PathBuf>,
     /// Cleaning steps by file (relative to the project folder where
     /// possible), each on or off, sorted by file.
     pub cleaning: Cleaning,
@@ -175,6 +178,14 @@ impl ProjectState {
                 .filter_map(toml::Value::as_str)
                 .map(PathBuf::from)
                 .collect();
+            out.recent = tabs
+                .get("recent")
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(toml::Value::as_str)
+                .map(PathBuf::from)
+                .collect();
             out.active = tabs
                 .get("active")
                 .and_then(toml::Value::as_integer)
@@ -213,6 +224,16 @@ impl ProjectState {
         let active = self
             .active
             .map_or_else(String::new, |i| format!("active = {i}\n"));
+        let mut recent = String::new();
+        if !self.recent.is_empty() {
+            recent.push_str("recent = [\n");
+            for p in &self.recent {
+                recent.push_str("    ");
+                recent.push_str(&quoted(&p.to_string_lossy().replace('\\', "/")));
+                recent.push_str(",\n");
+            }
+            recent.push_str("]\n");
+        }
         let mut cleaning = String::new();
         for (file, steps) in &self.cleaning {
             cleaning.push_str("\n[[cleaning]]\nfile = ");
@@ -240,7 +261,8 @@ impl ProjectState {
              \n\
              [tabs]\n\
              open = [\n{tabs}]\n\
-             {active}",
+             {active}\
+             {recent}",
             self.layout.left,
             self.layout.right,
             self.layout.bottom,
@@ -482,6 +504,7 @@ mod tests {
             ".dataworks/consoles/console.sql".into(),
         ];
         state.active = Some(1);
+        state.recent = vec!["analysis/fares.py".into(), "data/a \"b\".csv".into()];
         state.cleaning = sample_cleaning();
         state.save(&dir).unwrap();
         assert_eq!(

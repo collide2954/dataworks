@@ -15,6 +15,8 @@ mod project;
 mod recent;
 mod search;
 mod settings;
+mod structure;
+mod textsearch;
 mod tools;
 mod view;
 mod workspace;
@@ -109,8 +111,17 @@ fn subscription(app: &App) -> Subscription<Message> {
     ])
 }
 
-/// Forwards key presses, noting whether a widget already handled them.
+/// Forwards key presses, noting whether a widget already handled them, and
+/// the mouse's Back and Forward buttons.
 fn key_event(event: iced::Event, status: iced::event::Status, _: window::Id) -> Option<Message> {
+    // A mouse's side buttons go Back and Forward, as in JetBrains IDEs.
+    if let iced::Event::Mouse(iced::mouse::Event::ButtonPressed(button)) = event {
+        return match button {
+            iced::mouse::Button::Back => Some(Message::Command(keymap::Command::Back)),
+            iced::mouse::Button::Forward => Some(Message::Command(keymap::Command::Forward)),
+            _ => None,
+        };
+    }
     let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
         key,
         physical_key,

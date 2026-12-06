@@ -303,6 +303,11 @@ fn result_row<'a>(app: &'a App, t: Tokens, hit: &Hit, index: usize, selected: bo
 fn command_icon(c: Command, app: &App) -> Icon {
     match c {
         Command::SearchEverywhere | Command::Find => Icon::Search,
+        Command::FindInFiles => Icon::TextSearch,
+        Command::RecentFiles => Icon::History,
+        Command::FileStructure => Icon::ListTree,
+        Command::Back => Icon::ArrowLeft,
+        Command::Forward => Icon::ArrowRight,
         Command::GoToFile => Icon::File,
         Command::GoToColumn => Icon::Table,
         Command::GoToLine => Icon::Hash,

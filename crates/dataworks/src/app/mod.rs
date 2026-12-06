@@ -14,6 +14,7 @@ mod help;
 mod lines;
 mod lint;
 mod menu;
+mod navigate;
 mod preview;
 mod python;
 mod run;
@@ -65,6 +66,10 @@ pub(crate) use help::{Help, HelpEvent, HelpPage, REPOSITORY};
 use lines::LineEdit;
 pub(crate) use lint::Lints;
 pub(crate) use menu::{MenuEvent, PROMPT_INPUT, PromptEvent, Target as MenuTarget};
+pub(crate) use navigate::{
+    LIST_HEIGHT as NAV_LIST_HEIGHT, LIST_PAD as NAV_LIST_PAD, NAV_INPUT, NAV_LIST, NavEvent,
+    NavIcon, NavItem, Navigator, Preview, ROW as NAV_ROW,
+};
 pub(crate) use preview::{DELAY as PREVIEW_DELAY, FilePreview, PreviewEvent, Previews};
 #[cfg(test)]
 pub(crate) use preview::{read as read_preview, summarize_now};
@@ -290,6 +295,8 @@ pub(crate) enum Message {
     Export(ExportEvent),
     /// Right-click menus.
     Menu(MenuEvent),
+    /// Recent Files, File Structure, Find in Files.
+    Nav(NavEvent),
     /// The notification balloon.
     Balloon(BalloonEvent),
     /// The name prompt of a menu item.
@@ -361,6 +368,8 @@ pub(crate) struct App {
     saved: ProjectState,
     state_dir: PathBuf,
     pub popup: Option<SearchPopup>,
+    /// Recent Files, File Structure, Find in Files, Back and Forward.
+    pub nav: navigate::Navigation,
     /// The Welcome screen, shown when no project is open.
     pub welcome: Option<Welcome>,
     /// Recently opened projects.
@@ -418,7 +427,6 @@ impl App {
         let root = args.workspace_root();
         let explorer = root.as_deref().map_or_default(Explorer::scan);
         let files = watch::indexed_files(&explorer);
-        let stamps = explorer.stamps();
         let now = Instant::now();
         let mut app = Self {
             tokens: Tokens::DARK,
@@ -432,9 +440,9 @@ impl App {
             python: None,
             menus: menu::Menus::asked(args.menu),
             branch: root.as_deref().and_then(workspace::git_branch),
+            watcher: watch::Watcher::new(explorer.stamps()),
             explorer,
             files,
-            watcher: watch::Watcher::new(stamps),
             columns: Vec::new(),
             tabs: Vec::new(),
             active: None,
@@ -448,6 +456,7 @@ impl App {
             drag: None,
             saved: ProjectState::default(),
             state_dir: state_dir(root.as_deref()),
+            nav: navigate::Navigation::default(),
             popup: args.search.map(|query| SearchPopup {
                 query,
                 ..SearchPopup::default()
@@ -780,6 +789,7 @@ impl App {
         let task = self.handle(message);
         self.animate_changes();
         self.announce(notified);
+        self.track_place();
         self.relint();
         for tab in &mut self.tabs {
             if let TabContent::Document(doc) = &mut tab.content {
@@ -835,6 +845,14 @@ impl App {
                 self.layout = state.layout;
                 self.tools = state.tools;
                 self.motions.open_already(self.tools);
+                if let Some(root) = self.state_dir.parent() {
+                    self.nav.recent = state
+                        .recent
+                        .iter()
+                        .map(|p| root.join(p))
+                        .filter(|p| p.is_file())
+                        .collect();
+                }
                 let tasks = self.reopen(&state);
                 self.saved = state;
                 tasks
@@ -916,11 +934,22 @@ impl App {
             return None;
         }
         let (tabs, active) = self.tab_state();
+        let root = self.state_dir.parent();
+        let recent = self
+            .nav
+            .recent
+            .iter()
+            .map(|p| {
+                root.and_then(|r| p.strip_prefix(r).ok())
+                    .map_or_else(|| p.clone(), Path::to_path_buf)
+            })
+            .collect();
         let state = ProjectState {
             layout: self.layout,
             tools: self.tools,
             tabs,
             active,
+            recent,
             cleaning: self.cleaning_state(),
         };
         let (consoles, documents) = if flush {
@@ -1045,6 +1074,7 @@ impl App {
             Message::Export(event) => self.export_event(event),
             Message::Menu(event) => self.menu_event(event),
             Message::Balloon(event) => self.balloon_event(event),
+            Message::Nav(event) => self.nav_event(event),
             Message::Prompt(event) => self.prompt_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
@@ -1200,6 +1230,11 @@ impl App {
         {
             return task;
         }
+        if self.nav.popup.is_some()
+            && let Some(task) = self.nav_key(chord)
+        {
+            return task;
+        }
         if press.captured && !chord.is_global() {
             return Task::none();
         }
@@ -1255,6 +1290,11 @@ impl App {
             Command::GoToFile => self.open_popup(Scope::Files),
             Command::GoToColumn => self.open_popup(Scope::Columns),
             Command::FindAction => self.open_popup(Scope::Actions),
+            Command::RecentFiles => self.nav_event(NavEvent::Open(Navigator::Recent)),
+            Command::FileStructure => self.nav_event(NavEvent::Open(Navigator::Structure)),
+            Command::FindInFiles => self.nav_event(NavEvent::Open(Navigator::FindInFiles)),
+            Command::Back => self.travel(true),
+            Command::Forward => self.travel(false),
             Command::NewConsole => self.new_console(),
             Command::Tool(tool) => {
                 self.tools.toggle(tool);
@@ -1450,8 +1490,9 @@ impl App {
                     None => Task::none(),
                 };
                 let line = self.go_to_pending_line();
+                let place = self.go_to_pending_place(id);
                 let menu = self.open_asked_menu(id);
-                Task::batch([filter, run, line, menu, self.maybe_capture()])
+                Task::batch([filter, run, line, place, menu, self.maybe_capture()])
             }
         }
     }
@@ -1622,6 +1663,7 @@ impl App {
             || self.pending_filter.is_some()
             || self.tables().any(|t| t.filter.running)
             || self.indexing
+            || self.nav.is_reading()
             || self
                 .run
                 .as_ref()
@@ -1722,7 +1764,7 @@ fn index_schemas(paths: &[PathBuf]) -> Vec<IndexedColumn> {
 /// Largest text file previewed in a tab (bytes).
 const MAX_TEXT_PREVIEW: u64 = 2 * 1024 * 1024;
 
-fn load(path: &Path) -> Result<Opened, String> {
+pub(super) fn load(path: &Path) -> Result<Opened, String> {
     if Format::from_path(path).is_some() {
         let start = Instant::now();
         let dataset = Dataset::open(path).map_err(|e| e.to_string())?;

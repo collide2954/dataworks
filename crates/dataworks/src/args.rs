@@ -43,7 +43,8 @@ pub(crate) struct Args {
     /// Open this tool window at startup.
     pub tool: Option<Tool>,
     /// Open a right-click menu once the first file opens, for screenshots:
-    /// `tree`, `tab`, `editor`, `header` or `cell`.
+    /// `tree`, `tab`, `editor`, `header` or `cell`; or a navigation popup:
+    /// `recent`, `structure` or `find=TEXT`.
     pub menu: Option<String>,
     /// Initial window size in logical pixels.
     pub size: Option<(f32, f32)>,
@@ -87,7 +88,8 @@ OPTIONS:
                              results | run | python | problems | terminal | inspector |
                              clean | notifications
         --menu <WHERE>       Open a right-click menu on the first FILE: tree | tab |
-                             editor | header | cell
+                             editor | header | cell; or a popup: recent | structure |
+                             find=TEXT
         --size <WxH>         Start with a window of W by H pixels, e.g. 900x560
         --screenshot <PNG>   Save a screenshot when loaded, then exit
     -h, --help               Print this help
@@ -144,7 +146,16 @@ impl Args {
                 }
                 "--menu" => {
                     let v = value(&arg)?;
-                    if !["tree", "tab", "editor", "header", "cell"].contains(&v.as_str()) {
+                    let menus = [
+                        "tree",
+                        "tab",
+                        "editor",
+                        "header",
+                        "cell",
+                        "recent",
+                        "structure",
+                    ];
+                    if !menus.contains(&v.as_str()) && !v.starts_with("find=") {
                         return Err(format!("no menu {v:?}"));
                     }
                     out.menu = Some(v);

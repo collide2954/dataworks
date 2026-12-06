@@ -227,6 +227,10 @@ common ones are:
 | Find Action | Ctrl+Shift+A | ⇧⌘A |
 | Go to File | Ctrl+Shift+N | ⇧⌘O |
 | Go to Line:Column | Ctrl+G | ⌘L |
+| Recent Files | Ctrl+E | ⌘E |
+| File Structure | Ctrl+F12 | ⌘F12 |
+| Back, Forward | Ctrl+Alt+Left, Ctrl+Alt+Right | ⌘[, ⌘] |
+| Find in Files | Ctrl+Shift+F | ⇧⌘F |
 | Find, Replace | Ctrl+F, Ctrl+R | ⌘F, ⌘R |
 | Add Next Occurrence | Alt+J | ⌃G |
 | Comment Line | Ctrl+/ | ⌘/ |

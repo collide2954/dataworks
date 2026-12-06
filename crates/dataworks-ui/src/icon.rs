@@ -86,11 +86,19 @@ pub enum Icon {
     FilePlus,
     FolderPlus,
     ClipboardPaste,
+    ArrowLeft,
+    ArrowRight,
+    History,
+    ListTree,
+    TextSearch,
+    Heading,
+    CaseSensitive,
 }
 
 impl Icon {
     /// The glyph's code point in the Lucide font.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "a table, one line per icon")]
     pub const fn codepoint(self) -> char {
         match self {
             Self::Folder => '\u{e0d7}',
@@ -169,6 +177,13 @@ impl Icon {
             Self::FilePlus => '\u{e0c9}',
             Self::FolderPlus => '\u{e0d9}',
             Self::ClipboardPaste => '\u{e3e8}',
+            Self::ArrowLeft => '\u{e048}',
+            Self::ArrowRight => '\u{e049}',
+            Self::History => '\u{e1f5}',
+            Self::ListTree => '\u{e408}',
+            Self::TextSearch => '\u{e5ad}',
+            Self::Heading => '\u{e384}',
+            Self::CaseSensitive => '\u{e3d9}',
         }
     }
 
@@ -274,6 +289,13 @@ mod tests {
             Icon::CornerDownLeft,
             Icon::FolderTree,
             Icon::CircleX,
+            Icon::ArrowLeft,
+            Icon::ArrowRight,
+            Icon::History,
+            Icon::ListTree,
+            Icon::TextSearch,
+            Icon::Heading,
+            Icon::CaseSensitive,
         ];
         let mut seen = std::collections::HashSet::new();
         for icon in all {

@@ -515,6 +515,9 @@ impl App {
             .iter()
             .find(|t| t.id == id)
             .map(|t| t.path.clone());
+        if let Some(task) = self.open_asked_navigator(&asked) {
+            return task;
+        }
         let (target, at) = match (asked.as_str(), path) {
             ("tree", Some(p)) => (Target::Tree(p), Point::new(150.0, 172.0)),
             ("tab", _) => (Target::Tab(id), Point::new(390.0, 60.0)),

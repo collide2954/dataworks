@@ -10,6 +10,7 @@ mod editor;
 mod help;
 mod inspector;
 mod menu;
+mod navigate;
 mod popup;
 mod preview;
 mod python;
@@ -46,6 +47,9 @@ pub(crate) fn view(app: &App) -> El<'_> {
     }
     if app.go_to.is_some() {
         layers = layers.push(popup::go_to_line(app));
+    }
+    if app.nav.popup.is_some() {
+        layers = layers.push(navigate::popup(app));
     }
     if app.dialog.is_some() {
         layers = layers.push(settings::dialog(app));
