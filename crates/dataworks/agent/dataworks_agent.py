@@ -22,6 +22,7 @@ import traceback
 import types
 import _thread
 import queue
+import signal
 
 PROTOCOL_VERSION = 1
 AGENT_VERSION = "0.1.0"
@@ -379,6 +380,15 @@ def hidden(name, value):
     )
 
 
+def interrupt_main():
+    """Raises KeyboardInterrupt in the main thread, waking it from a sleep
+    or a blocking call: a real signal does, `interrupt_main` alone does not."""
+    if hasattr(signal, "pthread_kill"):
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+    else:
+        _thread.interrupt_main()
+
+
 class Agent:
     def __init__(self, channel):
         self.channel = channel
@@ -402,7 +412,7 @@ class Agent:
                 return
             if message.get("type") == "interrupt":
                 if self.busy:
-                    _thread.interrupt_main()
+                    interrupt_main()
                 continue
             self.requests.put(message)
 

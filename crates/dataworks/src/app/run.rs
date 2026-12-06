@@ -51,11 +51,38 @@ pub(crate) struct SourceLink {
     pub line: usize,
 }
 
-/// The source line a Python traceback frame names, as in
-/// `  File "analysis/fares.py", line 12, in by_borough`, and the span of
-/// `"analysis/fares.py", line 12` in `text`. Relative paths are taken from
-/// `dir`; `<string>`-style pseudo files are not links.
+/// The source line a traceback frame names, and its span in `text`: a
+/// Python frame, `  File "analysis/fares.py", line 12, in by_borough`, or
+/// an R one, `2: by_borough(trips) at analysis/fares.R#12`. Relative paths
+/// are taken from `dir`; `<string>`-style pseudo files are not links.
 pub(crate) fn source_link(text: &str, dir: &Path) -> Option<(Range<usize>, SourceLink)> {
+    python_frame(text, dir).or_else(|| r_frame(text, dir))
+}
+
+/// `N: call at path#line`, as the R agent and R's `traceback()` write it;
+/// the span is `path#line`.
+fn r_frame(text: &str, dir: &Path) -> Option<(Range<usize>, SourceLink)> {
+    const AT: &str = " at ";
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || !text[digits..].starts_with(": ") {
+        return None;
+    }
+    let start = text.rfind(AT)? + AT.len();
+    let (path, number) = text[start..].rsplit_once('#')?;
+    if path.is_empty() || number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let line: usize = number.parse().ok().filter(|n| *n > 0)?;
+    Some((
+        start..text.len(),
+        SourceLink {
+            path: dir.join(path),
+            line,
+        },
+    ))
+}
+
+fn python_frame(text: &str, dir: &Path) -> Option<(Range<usize>, SourceLink)> {
     const OPEN: &str = "File \"";
     let start = text.find(OPEN)? + OPEN.len();
     if !text[..start - OPEN.len()].trim().is_empty() {
@@ -708,6 +735,39 @@ mod tests {
             r#"  File "x.py", line"#,
             r#"  File "x.py""#,
             "plain output",
+        ] {
+            assert!(source_link(not, dir).is_none(), "{not}");
+        }
+    }
+
+    #[test]
+    fn finds_r_frames() {
+        let dir = Path::new("/p");
+        let text = "2: by_borough(trips) at analysis/fares.R#12";
+        let (range, link) = source_link(text, dir).unwrap();
+        assert_eq!(&text[range], "analysis/fares.R#12", "span");
+        assert_eq!(
+            link,
+            SourceLink {
+                path: "/p/analysis/fares.R".into(),
+                line: 12
+            },
+            "relative to the project"
+        );
+        let abs = source_link("1: f() at /home/a b/x.R#3", dir).unwrap().1;
+        assert_eq!(
+            abs.path,
+            Path::new("/home/a b/x.R"),
+            "absolute, with a space"
+        );
+        for not in [
+            "Error in f() : boom",
+            "f() at x.R#3",
+            "1: f() at x.R#",
+            "1: f() at x.R#0",
+            "1: f() at x.R#3a",
+            "1: f() at #3",
+            "12 at x.R#3",
         ] {
             assert!(source_link(not, dir).is_none(), "{not}");
         }

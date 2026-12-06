@@ -1,10 +1,14 @@
 # DataWorks Engine Protocol (DWP), version 1
 
 DWP connects the IDE (client) to a language agent running inside a pixi environment.
+Two agents speak it: Python (`crates/dataworks/agent/dataworks_agent.py`) and
+R (`crates/dataworks/agent/dataworks_agent.R`). Both need nothing beyond the
+language's standard library.
+
 Transport: the agent's standard input and output. The agent keeps them for the
-protocol: the code it runs gets an empty standard input, its `print` output is
-sent as `stream` messages, and output written below the language (from C code)
-goes to the agent's standard error, which the IDE shows as such.
+protocol: the code it runs does not read them, its printed output is sent as
+`stream` messages, and output written below the language (from C code) goes to
+the agent's standard error, which the IDE shows as such.
 
 ## Framing
 
@@ -39,6 +43,35 @@ goes to the agent's standard error, which the IDE shows as such.
 | C→A | `export_frame` / A→C `frame_exported` | Write a dataframe to an Arrow IPC file the IDE opens as a table |
 | C→A | `shutdown` | Exit cleanly |
 
+A peer ignores message types it does not know, and a capability it does not
+know decodes as `unknown`, so a newer agent still works with an older IDE.
+
+## Capabilities
+
+| Capability | Meaning |
+|---|---|
+| `execute` | Runs code, streams its output and reports its end |
+| `variables` | Answers `list_variables` |
+| `rich_display` | Sends values as `text/plain` and plots as `image/png` `display` messages |
+| `arrow_frames` | Answers `fetch_frame` with Arrow frames |
+| `complete`, `diagnostics` | Answers `complete` and `diagnose` |
+| `interrupt_signal` | Reads no requests while code runs: the client interrupts a run with `SIGINT` to the agent's process, and still sends `interrupt`, which the agent ignores when it reads it later |
+
+## Execution
+
+Code runs one top-level statement or expression at a time. Printed output
+is sent as `stream` messages in the order it was written; the value of an
+expression statement that the language would echo at its prompt is sent as a
+`text/plain` `display`. An error ends the run: the agent sends `error`, whose
+`traceback` reads outermost frame first and ends with the language's own error
+line, then `execute_done` with status `error`. Frames name their source the
+language's way, and the IDE links both: Python's `File "a.py", line 3` and R's
+`f() at a.R#3`. Every run ends with exactly one `execute_done`.
+
+`export_frame` writes an Arrow IPC file at `path`. An agent that cannot
+write Arrow (R without the `arrow` package) writes CSV next to it instead;
+`frame_exported.path` names the file written, which the IDE opens.
+
 An agent with the `rich_display` capability sends plots as `image/png`
 `display` messages, drawn at twice their size; the IDE shows them at half
 their pixel size, so they stay sharp on high-density screens. The Python agent
@@ -47,5 +80,12 @@ stands in as matplotlib's backend (`MPLBACKEND=module://dataworks_inline`):
 ends are sent then, and a `Figure` as a cell's last value is drawn instead of
 printed.
 
-The Rust definitions in `crates/dataworks-protocol` are normative; agents in
-other languages are validated against conformance fixtures generated from them.
+The R agent draws plots with the `png` device R opens when something is
+drawn (the `device` option), one per run, closed and sent when the run ends.
+
+The Rust definitions in `crates/dataworks-protocol` are normative. Every
+agent is driven through the same conversation by the conformance suite in
+`crates/dataworks/tests/agents.rs`: handshake, output, values, errors and
+their line numbers, variables, long and non-ASCII text, unknown messages,
+interrupts, plots, exports and shutdown; every reply must decode as those
+types. CI runs it against both agents.

@@ -29,6 +29,14 @@ pub enum Capability {
     ArrowFrames,
     /// Rich display output (PNG, SVG).
     RichDisplay,
+    /// The agent cannot read requests while code runs, so an `interrupt`
+    /// message waits until the run ends: the client interrupts it with a
+    /// signal instead (`SIGINT` on Unix).
+    InterruptSignal,
+    /// A capability this version does not know, from a newer peer; it is
+    /// ignored rather than failing the handshake.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Identifies the IDE in the handshake.
@@ -505,6 +513,41 @@ mod tests {
         assert!(
             err.to_string().contains("byte buffer"),
             "descriptive error: {err}"
+        );
+    }
+
+    /// A newer agent's capabilities do not break the handshake.
+    #[test]
+    fn unknown_capabilities_are_kept_apart() {
+        #[derive(Serialize)]
+        struct Welcome<'a> {
+            r#type: &'a str,
+            protocol_version: u8,
+            agent: AgentInfo,
+            capabilities: Vec<&'a str>,
+        }
+        let bytes = rmp_serde::to_vec_named(&Welcome {
+            r#type: "welcome",
+            protocol_version: 1,
+            agent: AgentInfo {
+                language: "r".into(),
+                language_version: "4.5.1".into(),
+                agent_version: "0.1.0".into(),
+            },
+            capabilities: vec!["execute", "teleport", "interrupt_signal"],
+        })
+        .unwrap();
+        let Message::Welcome { capabilities, .. } = rmp_serde::from_slice(&bytes).unwrap() else {
+            panic!("a welcome");
+        };
+        assert_eq!(
+            capabilities,
+            [
+                Capability::Execute,
+                Capability::Unknown,
+                Capability::InterruptSignal
+            ],
+            "unknown names decode as Unknown"
         );
     }
 
