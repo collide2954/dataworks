@@ -412,6 +412,7 @@ async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<ConsoleEvent>) -> Result<Op
         .await;
     write(&mut stdin, &hello()).await?;
     let mut decoder = FrameDecoder::new();
+    let mut stray = Vec::new();
     let mut buf = vec![0_u8; 64 * 1024];
     let mut asking = true;
     loop {
@@ -433,9 +434,24 @@ async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<ConsoleEvent>) -> Result<Op
                 }
                 decoder.extend(&buf[..n]);
                 while let Some(frame) = decoder.next_frame().map_err(|e| e.to_string())? {
-                    if let Frame::Message(m) = frame {
-                        let _closed = out.send(ConsoleEvent::Received(m)).await;
-                    }
+                    let m = match frame {
+                        Frame::Message(m) => m,
+                        // A child process of the agent printed: its text
+                        // shows as output, where it came in the stream.
+                        Frame::Stray(bytes) => {
+                            stray.extend_from_slice(&bytes);
+                            let Some(text) = whole_text(&mut stray) else {
+                                continue;
+                            };
+                            Dwp::Stream {
+                                id: RequestId(0),
+                                name: StreamName::Stdout,
+                                text,
+                            }
+                        }
+                        Frame::Arrow { .. } => continue,
+                    };
+                    let _closed = out.send(ConsoleEvent::Received(m)).await;
                 }
             }
             line = next_line(&mut stderr) => match line {
@@ -867,6 +883,22 @@ impl App {
     }
 }
 
+/// The text in `bytes` up to a character cut off at its end, which stays
+/// for the bytes that complete it; `None` if there is none yet.
+fn whole_text(bytes: &mut Vec<u8>) -> Option<String> {
+    // Only a sequence cut off at the end waits; invalid bytes are replaced.
+    let whole = match std::str::from_utf8(bytes) {
+        Err(e) if e.error_len().is_none() => e.valid_up_to(),
+        _ => bytes.len(),
+    };
+    (whole > 0).then(|| {
+        let rest = bytes.split_off(whole);
+        let text = String::from_utf8_lossy(bytes).into_owned();
+        *bytes = rest;
+        text
+    })
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -1279,6 +1311,11 @@ def hello(self, message):
     self.send({"type": "welcome", "protocol_version": 1,
                "agent": {"language": "r", "language_version": "4.5.2", "agent_version": "0"},
                "capabilities": ["execute", "variables", "rich_display", "interrupt_signal"]})
+    # As a child process of R would: text outside the protocol, a
+    # character cut in two.
+    for part in (b"from-child \xc3", b"\xbc\n"):
+        self.channel.writer.write(part)
+        self.channel.writer.flush()
 
 agent.Agent.on_hello = hello
 # Like R, it reads no interrupt while code runs: only the signal stops it.
@@ -1287,6 +1324,23 @@ assert sys.argv[1] == "--vanilla", sys.argv
 sys.argv = sys.argv[:1]
 agent.main()
 "#;
+
+    #[test]
+    fn keeps_a_cut_character_for_the_next_bytes() {
+        let mut b = b"ab\xc3".to_vec();
+        assert_eq!(whole_text(&mut b).as_deref(), Some("ab"));
+        assert_eq!(b, b"\xc3", "kept");
+        assert_eq!(whole_text(&mut b), None, "nothing whole yet");
+        b.extend(b"\xbc!");
+        assert_eq!(whole_text(&mut b).as_deref(), Some("ü!"));
+        assert!(b.is_empty(), "all used");
+        let mut bad = b"x\xff".to_vec();
+        assert_eq!(
+            whole_text(&mut bad).as_deref(),
+            Some("x\u{fffd}"),
+            "invalid: replaced"
+        );
+    }
 
     #[test]
     fn opens_the_frames_code_views() {
@@ -1341,6 +1395,13 @@ agent.main()
         });
         let s = a.consoles.r.as_ref().unwrap();
         assert_eq!(s.version.as_deref(), Some("4.5.2"), "from the welcome");
+        assert!(
+            s.entries
+                .iter()
+                .any(|e| matches!(e, Entry::Output { text, error: false } if text.contains("from-child ü\n"))),
+            "text outside the protocol shows: {:?}",
+            s.entries
+        );
         assert!(s.interrupt_signal, "said in the welcome");
 
         // A signal between runs is dropped; the session goes on.

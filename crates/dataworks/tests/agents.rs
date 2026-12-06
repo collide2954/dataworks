@@ -17,6 +17,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dataworks_protocol::{
@@ -59,6 +60,8 @@ struct Profile {
     broken: &'static str,
     /// Valid code that binds `never`.
     binds_never: &'static str,
+    /// Starts a child process that prints `from-child`.
+    child: &'static str,
 }
 
 const PYTHON: Profile = Profile {
@@ -79,6 +82,7 @@ const PYTHON: Profile = Profile {
     column: "trips['fa",
     broken: "x = 1\ny = )\n",
     binds_never: "never = 1",
+    child: "import os\nos.system('echo from-child')",
 };
 
 const R: Profile = Profile {
@@ -99,6 +103,7 @@ const R: Profile = Profile {
     column: "trips$fa",
     broken: "x <- 1\ny <- )\n",
     binds_never: "never <- 1",
+    child: "system('echo from-child')",
 };
 
 /// A running agent.
@@ -109,6 +114,8 @@ struct Agent {
     next: u64,
     capabilities: Vec<Capability>,
     language: String,
+    /// What the agent's process wrote outside the protocol.
+    stray: Arc<Mutex<Vec<u8>>>,
 }
 
 fn which(program: &str) -> Option<PathBuf> {
@@ -147,6 +154,8 @@ impl Agent {
         let stdin = child.stdin.take().unwrap();
         let mut stdout = child.stdout.take().unwrap();
         let (tx, replies) = mpsc::channel();
+        let stray = Arc::new(Mutex::new(Vec::new()));
+        let strays = Arc::clone(&stray);
         std::thread::spawn(move || {
             let mut decoder = FrameDecoder::new();
             let mut buf = vec![0_u8; 64 * 1024];
@@ -163,6 +172,7 @@ impl Agent {
                             }
                         }
                         Ok(Some(Frame::Arrow { .. })) => {}
+                        Ok(Some(Frame::Stray(bytes))) => strays.lock().unwrap().extend(bytes),
                         Ok(None) => break,
                         Err(e) => panic!("the agent broke the framing: {e}"),
                     }
@@ -173,6 +183,7 @@ impl Agent {
             child,
             stdin,
             replies,
+            stray,
             next: 1,
             capabilities: Vec::new(),
             language: String::new(),
@@ -886,5 +897,32 @@ fn shows_frames_the_code_asks_to_view() {
             "not a table: {replies:?}"
         );
         assert!(shown(&replies).is_empty(), "nothing shown");
+    });
+}
+
+#[test]
+fn child_processes_do_not_break_the_protocol() {
+    each(|p, a| {
+        if cfg!(windows) {
+            return; // `echo` is a shell builtin there.
+        }
+        assert_eq!(
+            status(&a.execute(p.child)),
+            ExecStatus::Ok,
+            "{}",
+            p.language
+        );
+        assert_eq!(
+            status(&a.execute(p.value)),
+            ExecStatus::Ok,
+            "{}: goes on",
+            p.language
+        );
+        // Python points the process's own output at standard error; R
+        // cannot, so what the child prints comes between the frames.
+        if p.language == "r" {
+            let stray = String::from_utf8(a.stray.lock().unwrap().clone()).unwrap();
+            assert_eq!(stray, "from-child\n", "shown as it came");
+        }
     });
 }

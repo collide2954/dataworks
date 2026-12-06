@@ -24,6 +24,16 @@ the agent's standard error, which the IDE shows as such.
 - `kind = 1`: an **Arrow frame**: an 8-byte little-endian request id, then an Arrow IPC stream.
 - Payloads larger than 256 MiB are a protocol error. Any framing error closes the connection.
 
+Until the first frame arrives, anything else is a framing error: the peer
+does not speak DWP, or speaks another version of it. After that, bytes that
+cannot start a frame are text written to the channel outside the protocol,
+which the client shows as standard output where it came, picking up at the
+next frame header. They come from child processes, which inherit the
+agent's standard output: R cannot point its own elsewhere, so what
+`system("ls")`, the help pager or a compiler run by `install.packages`
+prints arrives this way. (The Python agent sends its process's output to
+standard error instead.)
+
 ## Messages
 
 | Direction | `type` | Purpose |

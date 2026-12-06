@@ -62,6 +62,10 @@ pub enum Frame {
         /// Raw Arrow IPC stream bytes (zero-copy slice of the read buffer).
         ipc: Bytes,
     },
+    /// Bytes between frames that are not a frame: text a process wrote to
+    /// the channel outside the protocol, such as a child process the agent
+    /// started, which inherits its standard output.
+    Stray(Bytes),
 }
 
 /// Errors produced while encoding or decoding frames.
@@ -137,11 +141,31 @@ pub fn encode_arrow(id: RequestId, ipc: &[u8]) -> Result<Bytes, FrameError> {
 /// Incremental, allocation-conscious frame decoder.
 ///
 /// Feed it arbitrary byte chunks with [`FrameDecoder::extend`] and pull
-/// complete frames with [`FrameDecoder::next_frame`]. A decode error is
-/// fatal for the connection: the stream position is no longer trustworthy.
+/// complete frames with [`FrameDecoder::next_frame`].
+///
+/// Until the first frame decodes, anything but a frame is an error: the
+/// peer does not speak this protocol (or this version of it). After that,
+/// bytes that cannot start a frame come out as [`Frame::Stray`] and decoding
+/// picks up at the next frame header. A payload that does not decode is
+/// always an error, fatal for the connection.
 #[derive(Debug, Default)]
 pub struct FrameDecoder {
     buf: BytesMut,
+    /// A frame has decoded: the peer speaks the protocol.
+    synced: bool,
+}
+
+/// Whether `bytes` can be the start of a frame header: as many of its bytes
+/// as there are agree with one.
+fn could_start_frame(bytes: &[u8]) -> bool {
+    let fits = |i: usize, ok: &dyn Fn(u8) -> bool| bytes.get(i).is_none_or(|b| ok(*b));
+    fits(0, &|b| b == MAGIC[0])
+        && fits(1, &|b| b == MAGIC[1])
+        && fits(2, &|b| b == PROTOCOL_VERSION)
+        && fits(3, &|b| FrameKind::try_from(b).is_ok())
+        && bytes
+            .get(4..HEADER_LEN)
+            .is_none_or(|l| u32::from_le_bytes([l[0], l[1], l[2], l[3]]) <= MAX_PAYLOAD_LEN)
 }
 
 impl FrameDecoder {
@@ -169,6 +193,19 @@ impl FrameDecoder {
     /// Returns an error if the header is malformed, the payload is too large,
     /// or a control payload fails to decode.
     pub fn next_frame(&mut self) -> Result<Option<Frame>, FrameError> {
+        if self.synced && !self.buf.is_empty() && !could_start_frame(&self.buf) {
+            // Up to where a frame could start, or the end.
+            let end = (1..self.buf.len())
+                .find(|&i| could_start_frame(&self.buf[i..]))
+                .unwrap_or(self.buf.len());
+            return Ok(Some(Frame::Stray(self.buf.split_to(end).freeze())));
+        }
+        let frame = self.decode()?;
+        self.synced |= frame.is_some();
+        Ok(frame)
+    }
+
+    fn decode(&mut self) -> Result<Option<Frame>, FrameError> {
         let Some(h) = self.buf.get(..HEADER_LEN) else {
             return Ok(None);
         };
@@ -341,6 +378,58 @@ mod tests {
             );
         }
         assert_eq!(dec.buffered(), 0, "decoder drained");
+    }
+
+    fn message() -> Bytes {
+        encode_message(&Message::Interrupt).unwrap()
+    }
+
+    /// Everything `dec` has decoded so far, strays as text.
+    fn drain(dec: &mut FrameDecoder) -> Vec<String> {
+        let mut out = Vec::new();
+        while let Some(f) = dec.next_frame().unwrap() {
+            out.push(match f {
+                Frame::Stray(b) => String::from_utf8_lossy(&b).into_owned(),
+                Frame::Message(m) => format!("{m:?}"),
+                Frame::Arrow { .. } => "arrow".to_owned(),
+            });
+        }
+        out
+    }
+
+    #[test]
+    fn text_between_frames_comes_out_as_strays() {
+        let mut dec = FrameDecoder::new();
+        dec.extend(b"not a frame");
+        assert!(
+            dec.next_frame().is_err(),
+            "before the first frame: an error"
+        );
+
+        let mut dec = FrameDecoder::new();
+        let mut bytes = message().to_vec();
+        bytes.extend(b"hello DWARF\n");
+        bytes.extend(message());
+        dec.extend(&bytes);
+        assert_eq!(drain(&mut dec), ["Interrupt", "hello DWARF\n", "Interrupt"]);
+        assert_eq!(dec.buffered(), 0, "drained");
+
+        // Text ending in what could start a frame waits for more bytes.
+        dec.extend(b"abcD");
+        assert_eq!(drain(&mut dec), ["abc"]);
+        assert_eq!(dec.buffered(), 1, "the D waits");
+        dec.extend(b"x");
+        assert_eq!(drain(&mut dec), ["Dx"], "it was text");
+        dec.extend(b"D");
+        dec.extend(&message());
+        assert_eq!(drain(&mut dec), ["D", "Interrupt"], "then a frame");
+
+        // A header that cannot be one: an unknown kind, a huge length.
+        let mut bad = b"DW\x01\x07".to_vec();
+        bad.extend(b"DW\x01\x00\xff\xff\xff\xff");
+        dec.extend(&bad);
+        let text: usize = drain(&mut dec).iter().map(|s| s.chars().count()).sum();
+        assert_eq!((text, dec.buffered()), (bad.len(), 0), "all text");
     }
 
     #[test]
