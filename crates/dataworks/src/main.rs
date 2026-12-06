@@ -255,6 +255,43 @@ mod tests {
         }
     }
 
+    /// A tab drag and a tree press listen for the pointer only while they
+    /// last; a release ends a tab drag.
+    #[test]
+    fn subscribes_while_dragging() {
+        let (_d, mut a, id) = app::tests::ready();
+        let _quiet = subscription(&a);
+        let _task = a.update(Message::Tab(app::TabEvent::Press(id)));
+        assert!(a.dragging_tab());
+        let root = a.explorer.root.clone().unwrap();
+        let _task = a.update(Message::TreeDrag(app::TreeDragEvent::Enter(root)));
+        let _task = a.update(Message::TreeDrag(app::TreeDragEvent::Press));
+        assert!(a.tree_pressed());
+        let _busy = subscription(&a);
+        let w = window::Id::unique();
+        let up = iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left,
+        ));
+        assert!(matches!(
+            tab_released(up, iced::event::Status::Ignored, w),
+            Some(Message::Tab(app::TabEvent::Release))
+        ));
+        let other = iced::Event::Mouse(iced::mouse::Event::CursorLeft);
+        assert!(tab_released(other.clone(), iced::event::Status::Ignored, w).is_none());
+        assert!(tree_pointer(other, iced::event::Status::Ignored, w).is_none());
+        for button in [iced::mouse::Button::Back, iced::mouse::Button::Forward] {
+            let side = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(button));
+            assert!(matches!(
+                key_event(side, iced::event::Status::Ignored, w),
+                Some(Message::Command(_))
+            ));
+        }
+        let right = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Right,
+        ));
+        assert!(key_event(right, iced::event::Status::Ignored, w).is_none());
+    }
+
     #[test]
     fn forwards_key_presses() {
         use iced::keyboard::{Event, Key, Location, Modifiers, key};

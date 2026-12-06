@@ -1131,6 +1131,42 @@ mod tests {
         let _task = a.update(Message::Prompt(PromptEvent::Submit));
     }
 
+    /// `--menu` opens its menu once the file loads; the arrows wrap from
+    /// nothing chosen, Enter on nothing does nothing, another key closes.
+    #[test]
+    fn asked_menus_open_and_keys_wrap() {
+        for asked in ["tree", "tab", "editor", "header", "cell", "bogus"] {
+            let d = workspace();
+            let mut a = app(Args {
+                workspace: Some(d.path().into()),
+                menu: Some(asked.to_owned()),
+                ..Args::default()
+            });
+            open_now(&mut a, d.path().join("t.csv"));
+            assert_eq!(a.menus.open.is_some(), asked != "bogus", "{asked}");
+            let id = a.active.unwrap();
+            assert!(a.open_asked_menu(id).units() == 0, "asked once");
+        }
+        let d = workspace();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let id = open_now(&mut a, d.path().join("t.csv"));
+        open(&mut a, Point::ORIGIN, Target::Tab(id));
+        let _task = menu_key(&mut a, KeyCode::Up);
+        let last = a.menus.open.as_ref().unwrap().selected;
+        let _task = menu_key(&mut a, KeyCode::Down);
+        assert_ne!(a.menus.open.as_ref().unwrap().selected, last, "wraps");
+        a.menus.open.as_mut().unwrap().selected = None;
+        assert!(menu_key(&mut a, KeyCode::Enter).is_some());
+        assert!(a.menus.open.is_none(), "Enter on nothing closes");
+        open(&mut a, Point::ORIGIN, Target::Tab(id));
+        assert!(menu_key(&mut a, KeyCode::Char('x')).is_none());
+        assert!(a.menus.open.is_none(), "another key closes");
+        assert!(menu_key(&mut a, KeyCode::Down).is_none(), "no menu");
+    }
+
     #[test]
     fn opens_where_the_pointer_was_and_works_with_keys() {
         let d = workspace();

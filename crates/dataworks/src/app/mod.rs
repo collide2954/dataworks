@@ -1952,6 +1952,7 @@ pub(crate) mod tests {
     use std::fs;
 
     pub(crate) use super::filter::tests::{finish, ready};
+    pub(crate) use super::menu::Prompt;
 
     /// A `pixi.lock` with one package, for `PLATFORM`.
     pub(crate) const LOCK: &str = r"version: 6

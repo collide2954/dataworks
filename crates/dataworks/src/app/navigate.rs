@@ -969,6 +969,61 @@ mod app_tests {
         )
     }
 
+    /// Events with no popup do nothing; File Structure needs a document;
+    /// the arrows wrap; `--menu` opens each popup; going to a file that is
+    /// loading waits for it.
+    #[test]
+    fn navigators_take_odd_cases_in_stride() {
+        let (d, pa, pb) = project();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        for event in [
+            NavEvent::Input("x".into()),
+            NavEvent::MatchCase,
+            NavEvent::Scrolled(3.0),
+            NavEvent::Read(Arc::from(Vec::new())),
+            NavEvent::Pick(0),
+            NavEvent::Close,
+        ] {
+            let _task = a.update(Message::Nav(event));
+        }
+        assert!(a.nav.popup.is_none());
+        assert_eq!(a.nav_items().len(), 0);
+        let _task = a.update(Message::Command(Command::FileStructure));
+        assert!(a.nav.popup.is_none(), "no file open");
+        let _task = a.update(Message::Command(Command::NewConsole));
+        let _task = a.update(Message::Command(Command::FileStructure));
+        assert!(a.nav.popup.is_none(), "not a document");
+        for asked in ["recent", "structure", "find=fare"] {
+            assert!(a.open_asked_navigator(asked).is_some(), "{asked}");
+        }
+        assert_eq!(a.nav.popup.as_ref().unwrap().query, "fare");
+        assert!(a.open_asked_navigator("nothing").is_none());
+        let _task = a.update(Message::Nav(NavEvent::Scrolled(12.0)));
+        assert!((a.nav.popup.as_ref().unwrap().scroll - 12.0).abs() < f32::EPSILON);
+        let _task = a.update(Message::Nav(NavEvent::Close));
+        open_now(&mut a, pa);
+        open_now(&mut a, pb);
+        let _task = a.update(Message::Command(Command::RecentFiles));
+        let _task = a.update(named(Named::ArrowUp));
+        let _task = a.update(named(Named::ArrowUp));
+        assert_eq!(a.nav.popup.as_ref().unwrap().selected, 1, "up wraps");
+        let _task = a.update(named(Named::Tab));
+        let _task = a.update(Message::Nav(NavEvent::Close));
+        // A place in a file not yet loaded waits for it.
+        let pc = d.path().join("c.py");
+        fs::write(&pc, "x = 1\ny = 2\n").unwrap();
+        let _task = a.go_to_place(Place::at(pc.clone(), 2, 1));
+        let id = a.active.unwrap();
+        let _task = a.go_to_pending_place(u64::MAX);
+        assert!(a.nav.pending.is_some(), "another tab loading");
+        let _task = a.update(Message::Opened(id, load(&pc)));
+        assert!(a.nav.pending.is_none());
+        assert_eq!(line(&a), 2);
+    }
+
     #[test]
     fn rows_stay_in_view() {
         assert_eq!(reveal(0, 0.0), None);

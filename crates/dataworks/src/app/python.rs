@@ -685,6 +685,11 @@ pub(crate) mod tests {
     /// A project whose default environment's Python is the system's, or
     /// `None` where there is no `python3`.
     pub(crate) fn project_with_python() -> Option<(tempfile::TempDir, App)> {
+        // Windows keeps Python elsewhere in an environment; these tests
+        // run where a symlink can stand in for it.
+        if !cfg!(unix) {
+            return None;
+        }
         let system = which("python3")?;
         let d = tempfile::tempdir().unwrap();
         let prefix = dataworks_env::prefix(d.path(), dataworks_env::DEFAULT_ENVIRONMENT);
@@ -692,7 +697,7 @@ pub(crate) mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(system, prefix.join("bin/python")).unwrap();
         #[cfg(not(unix))]
-        return None;
+        drop(system);
         let a = app(Args {
             workspace: Some(d.path().into()),
             ..Args::default()

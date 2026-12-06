@@ -1226,6 +1226,160 @@ mod tests {
         assert!(ui.find("Open Tabs").is_ok() && ui.find("Alt+1").is_ok());
     }
 
+    /// Opens the menu for `target`, renders it, then chooses each item it
+    /// offers in turn (reopening the menu first), rendering what follows.
+    /// Items that start other programs are left out.
+    fn choose_every_item(a: &mut App, target: &MenuTarget, name: &str) {
+        use crate::app::MenuEvent;
+        use dataworks_ui::menu::Entry;
+        let open = |a: &mut App| {
+            let _task = a.update(Message::Menu(MenuEvent::Pointer(iced::Point::new(
+                400.0, 200.0,
+            ))));
+            let _task = a.update(Message::Menu(MenuEvent::Open(target.clone())));
+        };
+        open(a);
+        render_as(a, name);
+        let messages: Vec<Message> = a
+            .menu_entries()
+            .into_iter()
+            .filter_map(|e| match e {
+                Entry::Item(i) => i.on_press,
+                Entry::Separator => None,
+            })
+            .filter(|m| {
+                !matches!(
+                    m,
+                    Message::Menu(MenuEvent::Reveal(_))
+                        | Message::Command(
+                            Command::Run
+                                | Command::RunCell
+                                | Command::RunCellAndAdvance
+                                | Command::RunSelection
+                        )
+                )
+            })
+            .collect();
+        assert!(!messages.is_empty(), "{name} offers something");
+        for m in messages {
+            open(a);
+            let _task = a.update(m);
+            render(a);
+            // Leave any prompt or popup the item opened.
+            let _task = a.update(Message::Prompt(crate::app::PromptEvent::Cancel));
+            let _task = a.update(Message::Menu(MenuEvent::Close));
+        }
+    }
+
+    /// Every menu: the Project tree's, a tab's, the editor's and a grid's
+    /// header and cell menus, each item chosen.
+    #[test]
+    fn every_menu_item_does_its_part() {
+        use crate::app::tests::Prompt;
+        use crate::app::{MenuEvent, PromptEvent};
+        let (d, mut a, table) = crate::app::tests::ready();
+        a.motion = false;
+        std::fs::create_dir(d.path().join("sub")).unwrap();
+        std::fs::write(d.path().join("a.py"), "# %% One\nx = 1\n# %% Two\ny = 2\n").unwrap();
+        std::fs::write(d.path().join("q.sql"), "SELECT 1;\n").unwrap();
+        let py = open_now(&mut a, d.path().join("a.py"));
+        let sql = open_now(&mut a, d.path().join("q.sql"));
+        let root = d.path().to_path_buf();
+        // The grid's first: the tab menu closes tabs.
+        for (target, name) in [
+            (MenuTarget::Header(table, 1), "menu-header"),
+            (MenuTarget::Cell(table, 2, 1), "menu-cell"),
+            (MenuTarget::Tree(root.join("a.py")), "menu-tree-file"),
+            (MenuTarget::Tree(root.join("sub")), "menu-tree-folder"),
+            (MenuTarget::Tree(root.clone()), "menu-tree-root"),
+            (MenuTarget::Editor(py), "menu-editor-py"),
+            (MenuTarget::Editor(sql), "menu-editor-sql"),
+            (MenuTarget::Tab(sql), "menu-tab"),
+        ] {
+            let _task = a.update(Message::Open(match &target {
+                MenuTarget::Header(..) | MenuTarget::Cell(..) => root.join("t.csv"),
+                _ => root.join("q.sql"),
+            }));
+            choose_every_item(&mut a, &target, name);
+        }
+        // Prompts: a move, and a name that is taken.
+        let ask = |a: &mut App, p| {
+            let _task = a.update(Message::Menu(MenuEvent::Ask(p)));
+        };
+        ask(&mut a, Prompt::Move(root.join("a.py"), root.join("sub")));
+        render_as(&a, "prompt-move");
+        let _task = a.update(Message::Prompt(PromptEvent::Cancel));
+        ask(&mut a, Prompt::NewFile(root));
+        let _task = a.update(Message::Prompt(PromptEvent::Input("q.sql".into())));
+        let _task = a.update(Message::Prompt(PromptEvent::Submit));
+        assert!(a.menus.prompt.as_ref().is_some_and(|p| p.error.is_some()));
+        render_as(&a, "prompt-error");
+    }
+
+    /// Recent Files, File Structure and Find in Files, in each state they
+    /// show: filled, filtered, empty, and with matches or none.
+    #[test]
+    fn renders_the_navigation_popups() {
+        use crate::app::NavEvent;
+        let d = workspace();
+        std::fs::write(
+            d.path().join("fares.py"),
+            "\"\"\"Fares.\"\"\"\n\n# %% Load\nTRIPS = 1\n\n\nclass Meter:\n    def tick(self):\n        return 1  # fare\n\n\ndef total(x):\n    return x\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("q.sql"),
+            "WITH t AS (SELECT 1)\nCREATE TABLE fares AS SELECT * FROM t;\nCREATE VIEW v AS SELECT 1;\n",
+        )
+        .unwrap();
+        std::fs::write(d.path().join("notes.md"), "# Notes\n\n## Fares\n").unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            chrome: Some(Platform::Linux),
+            ..Args::default()
+        });
+        a.motion = false;
+        let _task = a.update(Message::Command(Command::RecentFiles));
+        render_as(&a, "nav-recent-empty");
+        let _task = a.update(Message::Nav(NavEvent::Close));
+        for name in ["notes.md", "q.sql", "fares.py"] {
+            let _tab = open_now(&mut a, d.path().join(name));
+        }
+        let _task = a.update(Message::Command(Command::RecentFiles));
+        render_as(&a, "nav-recent");
+        let _task = a.update(Message::Nav(NavEvent::Input("q".into())));
+        render_as(&a, "nav-recent-filtered");
+        let _task = a.update(Message::Nav(NavEvent::Input("zzz".into())));
+        render(&a);
+        let _task = a.update(Message::Nav(NavEvent::Close));
+        for name in ["fares.py", "q.sql", "notes.md"] {
+            let _tab = open_now(&mut a, d.path().join(name));
+            let _task = a.update(Message::Command(Command::FileStructure));
+            render_as(&a, &format!("nav-structure-{name}"));
+            let _task = a.update(Message::Nav(NavEvent::Input("zzz".into())));
+            render(&a);
+            let _task = a.update(Message::Nav(NavEvent::Close));
+        }
+        let _task = a.update(Message::Command(Command::FindInFiles));
+        render_as(&a, "nav-find-reading");
+        let files: Vec<_> = a
+            .files
+            .iter()
+            .map(|f| (f.path.clone(), f.relative.clone()))
+            .collect();
+        let sources = std::sync::Arc::from(crate::textsearch::sources(&files, &[]));
+        let _task = a.update(Message::Nav(NavEvent::Read(sources)));
+        render(&a);
+        let _task = a.update(Message::Nav(NavEvent::Input("fare".into())));
+        assert_ne!(a.nav_items().len(), 0, "fare is found");
+        render_as(&a, "nav-find");
+        let _task = a.update(Message::Nav(NavEvent::Scrolled(30.0)));
+        let _task = a.update(Message::Nav(NavEvent::MatchCase));
+        render(&a);
+        let _task = a.update(Message::Nav(NavEvent::Input("nothing here".into())));
+        render(&a);
+    }
+
     /// A split editor shows both groups and a divider; a dragged tab
     /// lights the edge it would split the editor at.
     #[test]
@@ -1264,6 +1418,109 @@ mod tests {
             .collect();
         assert_eq!(labels, ["Save Image As…", "Clear Console"]);
         render_as(&a, "python-plot-menu");
+    }
+
+    /// The console with no session, starting, running, exited, a long
+    /// input, output, a traceback and variables, frames among them.
+    #[test]
+    fn renders_the_python_console_states() {
+        use crate::app::{PythonEntry, Session, SessionStatus};
+        use dataworks_protocol::message::Variable;
+        let d = workspace();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        a.motion = false;
+        let _csv = open_now(&mut a, d.path().join("t.csv"));
+        let _task = a.update(Message::Command(Command::Tool(Tool::Python)));
+        a.layout.bottom = 420.0;
+        render_as(&a, "python-none");
+        let mut s = Session::new();
+        render_as_with(&mut a, &mut s, "python-starting");
+        s.status = SessionStatus::Ready;
+        s.running = 1;
+        let code: Vec<String> = (0..10).map(|i| format!("x{i} = {i}")).collect();
+        s.push(PythonEntry::Input {
+            title: "a.py: setup".into(),
+            code: code.join("\n"),
+        });
+        s.push(PythonEntry::Input {
+            title: "a.py: nine".into(),
+            code: code[..9].join("\n"),
+        });
+        s.push(PythonEntry::Output {
+            text: "hello\n".into(),
+            error: false,
+        });
+        s.push(PythonEntry::Output {
+            text: "careful\n".into(),
+            error: true,
+        });
+        s.push(PythonEntry::Result("42".into()));
+        s.push(PythonEntry::Error(vec![
+            "Traceback (most recent call last):".into(),
+            "  File \"a.py\", line 3, in <module>".into(),
+            "ZeroDivisionError: division by zero".into(),
+        ]));
+        s.push(PythonEntry::Note("Restarted".into()));
+        s.variables = vec![
+            Variable {
+                name: "df".into(),
+                type_name: "polars.DataFrame".into(),
+                summary: "3 × 2".into(),
+                shape: vec![3, 2],
+                is_frame: true,
+            },
+            Variable {
+                name: "n".into(),
+                type_name: "int".into(),
+                summary: "42".into(),
+                shape: Vec::new(),
+                is_frame: false,
+            },
+        ];
+        render_as_with(&mut a, &mut s, "python-running");
+        s.running = 0;
+        s.version = Some("3.13.1".into());
+        render_as_with(&mut a, &mut s, "python-ready");
+        s.status = SessionStatus::Exited;
+        render_as_with(&mut a, &mut s, "python-exited");
+    }
+
+    /// A lint finding in the Problems list, and a SQL console's engine
+    /// starting and failing, on Windows and macOS.
+    #[test]
+    fn renders_problems_and_console_states() {
+        for platform in [Platform::Windows, Platform::MacOs] {
+            let d = workspace();
+            let mut a = app(Args {
+                workspace: Some(d.path().into()),
+                chrome: Some(platform),
+                ..Args::default()
+            });
+            a.motion = false;
+            let _task = a.update(Message::Command(Command::NewConsole));
+            let id = a.active.unwrap();
+            let _task = a.update(Message::Sql(crate::app::SqlEvent::Edit(
+                id,
+                dataworks_editor::Action::Insert("SELECT * FROM t WHERE x = NULL".into()),
+            )));
+            let _task = a.update(Message::Command(Command::FindAction));
+            let _task = a.update(Message::SearchClose);
+            let _task = a.update(Message::Command(Command::Tool(Tool::Problems)));
+            assert_eq!(a.lints.problems.len(), 1);
+            render_as(&a, "problems-lint");
+            a.sql.failed = true;
+            render_as(&a, "console-failed");
+        }
+    }
+
+    /// Renders `s` as the console's session, then takes it back.
+    fn render_as_with(a: &mut App, s: &mut crate::app::Session, name: &str) {
+        a.python = Some(std::mem::replace(s, crate::app::Session::new()));
+        render_as(a, name);
+        *s = a.python.take().unwrap();
     }
 
     #[test]
