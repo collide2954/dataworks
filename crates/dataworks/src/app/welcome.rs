@@ -197,7 +197,10 @@ impl App {
         self.recent = Recent::load(config);
         match root {
             Some(root) if self.screenshot.is_none() => {
-                self.recent.touch(root);
+                // One entry per folder, however it was named on the
+                // command line.
+                let root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+                self.recent.touch(&root);
                 self.save_recent()
             }
             _ => Task::none(),

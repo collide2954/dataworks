@@ -29,9 +29,16 @@ impl Recent {
             .flatten()
             .filter_map(toml::Value::as_str)
             .map(PathBuf::from)
-            .take(LIMIT)
-            .collect();
-        Self { projects }
+            // A relative path was relative to wherever DataWorks started,
+            // which is lost; older versions saved them.
+            .filter(|p| p.has_root());
+        let mut out = Self::default();
+        for p in projects {
+            if !out.projects.contains(&p) && out.projects.len() < LIMIT {
+                out.projects.push(p);
+            }
+        }
+        out
     }
 
     /// Moves `project` to the front, dropping the oldest beyond the limit.
@@ -85,9 +92,19 @@ mod tests {
         assert_eq!(r.projects.len(), LIMIT, "no duplicates");
         r.forget(Path::new("/p/10"));
         assert!(!r.projects.contains(&PathBuf::from("/p/10")), "forgotten");
-        r.touch(Path::new("C:\\Users\\a \"b\""));
+        r.touch(Path::new("/Users/a \"b\" \\c"));
         r.save(d.path()).unwrap();
         assert_eq!(Recent::load(d.path()), r, "saved and loaded");
+        fs::write(
+            d.path().join(FILE),
+            "projects = [\"rel/p\", \"/p/1\", \"/p/1\", \"/p/2\"]",
+        )
+        .unwrap();
+        assert_eq!(
+            Recent::load(d.path()).projects,
+            [Path::new("/p/1"), Path::new("/p/2")],
+            "relative paths and repeats dropped"
+        );
         fs::write(d.path().join(FILE), "[[").unwrap();
         assert_eq!(Recent::load(d.path()), Recent::default(), "broken file");
         let blocked = d.path().join("file");

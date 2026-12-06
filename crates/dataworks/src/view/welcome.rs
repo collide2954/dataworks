@@ -406,14 +406,21 @@ fn project_row<'a>(t: Tokens, path: &Path) -> El<'a> {
     .padding([8.0, 10.0])
     .style(style::ghost(t, false))
     .on_press(Message::Welcome(WelcomeEvent::Open(path.to_path_buf())));
+    // Remove from the list shows only over the row, as in JetBrains IDEs.
+    let forget = container(icon_button(
+        t,
+        Icon::Close,
+        26.0,
+        Some(Message::Welcome(WelcomeEvent::Forget(path.to_path_buf()))),
+    ))
+    .align_right(Length::Fill)
+    .center_y(Length::Fill)
+    .padding(Padding {
+        right: 10.0,
+        ..Padding::ZERO
+    });
     row![
-        open,
-        icon_button(
-            t,
-            Icon::Close,
-            26.0,
-            Some(Message::Welcome(WelcomeEvent::Forget(path.to_path_buf()))),
-        ),
+        iced::widget::hover(open, forget),
         Space::new().width(INSET / 2.0),
     ]
     .align_y(Alignment::Center)
