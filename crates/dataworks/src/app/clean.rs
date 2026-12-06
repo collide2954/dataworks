@@ -228,18 +228,28 @@ impl App {
         out
     }
 
-    /// Applies restored steps once DuckDB is ready.
+    /// Applies restored steps once DuckDB is ready; if it failed, profiles
+    /// the selected columns as they are.
     pub(super) fn clean_when_ready(&mut self) -> Task<Message> {
-        if !self.sql.is_ready() {
+        let failed = self.sql.failed && !self.sql.is_ready();
+        if !self.sql.is_ready() && !failed {
             return Task::none();
         }
         let mut tasks = Vec::new();
         for i in 0..self.tabs.len() {
             let id = self.tabs[i].id;
-            if let TabContent::Table(t) = &mut self.tabs[i].content
-                && std::mem::take(&mut t.filter.restored)
-            {
-                tasks.push(self.apply_filter(id));
+            let selected = match &mut self.tabs[i].content {
+                TabContent::Table(t) => {
+                    std::mem::take(&mut t.filter.restored).then_some(t.selected)
+                }
+                _ => None,
+            };
+            match selected {
+                // Without DuckDB the steps cannot apply: profile the file
+                // as it is.
+                Some(Some(col)) if failed => tasks.push(self.select_column(id, col)),
+                Some(_) if !failed => tasks.push(self.apply_filter(id)),
+                _ => {}
             }
         }
         Task::batch(tasks)
@@ -649,6 +659,28 @@ mod tests {
             f.restored && f.steps.len() == 1 && !f.running,
             "waits for DuckDB"
         );
+        let task = b.update(Message::SelectColumn(id, 0));
+        assert_eq!(task.units(), 0, "the profile waits for the steps too");
+        assert_eq!(
+            b.table(id).unwrap().selected,
+            Some(0),
+            "selected all the same"
+        );
+
+        // Without DuckDB, the file is profiled as it is.
+        let mut bare = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let other = open_now(&mut bare, csv.clone());
+        let _task = bare.update(Message::SelectColumn(other, 0));
+        let task = bare.update(Message::Sql(SqlEvent::Started(Err("no engine".into()))));
+        assert!(task.units() > 0, "profiled");
+        assert!(
+            !bare.table(other).unwrap().filter.restored,
+            "no longer waiting"
+        );
+
         let started = start(&dir, &[csv]);
         let _task = b.update(Message::Sql(SqlEvent::Started(started)));
         assert!(b.table(id).unwrap().filter.running, "applied once ready");

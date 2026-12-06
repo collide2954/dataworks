@@ -1808,11 +1808,17 @@ impl App {
             return Task::none();
         }
         self.focus = Some(id);
+        let engine_coming = !self.sql.failed;
         let Some(t) = self.table_mut(id) else {
             return Task::none();
         };
         t.selected = Some(col);
         t.profile = None;
+        // Saved cleaning steps change the table once DuckDB applies them:
+        // profile it then, rather than twice.
+        if t.filter.restored && engine_coming {
+            return Task::none();
+        }
         let ds = Arc::clone(&t.dataset);
         Task::perform(
             blocking(move || ds.profile(col).map_err(|e| e.to_string())),
