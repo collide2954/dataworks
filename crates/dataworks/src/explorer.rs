@@ -63,6 +63,8 @@ pub(crate) fn changes(old: &Stamps, new: &Stamps) -> (HashSet<PathBuf>, Vec<Path
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Explorer {
     pub root: Option<PathBuf>,
+    /// Where the root is, as the root row shows it: `~/code/project`.
+    pub location: String,
     nodes: Vec<Node>,
     expanded: HashSet<PathBuf>,
 }
@@ -72,13 +74,19 @@ impl Explorer {
     pub(crate) fn scan(root: &Path) -> Self {
         let mut nodes = Vec::new();
         walk(root, 0, &mut nodes);
+        // The root row starts open, as do the top-level folders.
         let expanded = nodes
             .iter()
             .filter(|n| n.is_dir && n.depth == 0)
             .map(|n| n.path.clone())
+            .chain([root.to_path_buf()])
             .collect();
         Self {
             root: Some(root.to_path_buf()),
+            // Absolute, so `-w .` reads as the folder's real place.
+            location: crate::view::welcome::tilde(
+                &std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
+            ),
             nodes,
             expanded,
         }
@@ -272,6 +280,7 @@ mod tests {
         let d = fixture();
         let mut e = Explorer::scan(d.path());
         let raw = d.path().join("data/raw");
+        assert!(e.is_expanded(d.path()), "the root row starts open");
         assert!(!e.is_expanded(&raw), "nested folders start collapsed");
         e.toggle(&raw);
         assert!(

@@ -411,7 +411,7 @@ fn project_row<'a>(t: Tokens, path: &Path) -> El<'a> {
 }
 
 /// `path` with the home folder shortened to `~`.
-pub(super) fn tilde(path: &Path) -> String {
+pub(crate) fn tilde(path: &Path) -> String {
     match home().and_then(|h| path.strip_prefix(h).ok().map(Path::to_path_buf)) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
         Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),

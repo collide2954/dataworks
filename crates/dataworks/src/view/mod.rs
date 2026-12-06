@@ -14,7 +14,7 @@ mod preview;
 mod settings;
 mod toolbar;
 mod tools;
-mod welcome;
+pub(crate) mod welcome;
 
 use dataworks_ui::splitter::{Axis, Splitter};
 use dataworks_ui::{Icon, Tokens, fonts, style};
@@ -268,7 +268,10 @@ fn status_bar(app: &App) -> El<'_> {
             .align_y(Alignment::Center),
         );
     }
+    // JetBrains order: caret, line ending, encoding, indent, then the
+    // interpreter, or the SQL dialect for SQL.
     let mut right = row![].spacing(16).align_y(Alignment::Center);
+    let mut last = interpreter(app);
     match app.active_tab().map(|tab| &tab.content) {
         Some(TabContent::Table(table)) => {
             if let Some(f) = table.dataset.format() {
@@ -276,20 +279,15 @@ fn status_bar(app: &App) -> El<'_> {
             }
         }
         Some(TabContent::Document(doc)) => {
-            let language = match doc.language {
-                Language::Python => "Python",
-                Language::Sql => "SQL",
-                Language::Plain => "Text",
-            };
             let (line, column) = doc.position();
-            let at = match crate::app::selection_summary(&doc.editor) {
-                Some(size) => format!("{line}:{column} ({size})"),
-                None => format!("{line}:{column}"),
-            };
-            let position = button(label(at, TextSize::Small, t.text_dim))
-                .padding([1, 4])
-                .style(style::ghost(t, false))
-                .on_press(Message::GoTo(crate::app::GoToEvent::Open));
+            let position = button(label(
+                caret(&doc.editor, line, column),
+                TextSize::Small,
+                t.text_dim,
+            ))
+            .padding([1, 4])
+            .style(style::ghost(t, false))
+            .on_press(Message::GoTo(crate::app::GoToEvent::Open));
             right = right.push(tip(
                 t,
                 position,
@@ -297,13 +295,26 @@ fn status_bar(app: &App) -> El<'_> {
                 app.keymap.shortcut(crate::keymap::Command::GoToLine),
                 tooltip::Position::Top,
             ));
-            right = right.push(item(language.to_owned()));
             right = right.push(item(doc.line_ending().to_owned()));
             right = right.push(item("UTF-8".to_owned()));
+            right = right.push(item(indent()));
+            if doc.language == Language::Sql {
+                "DuckDB".clone_into(&mut last);
+            }
+        }
+        Some(TabContent::Console(console)) => {
+            let (line, column) = console
+                .editor
+                .line_column(console.editor.selections().primary().head);
+            right = right.push(item(caret(&console.editor, line + 1, column + 1)));
+            right = right.push(item("LF".to_owned()));
+            right = right.push(item("UTF-8".to_owned()));
+            right = right.push(item(indent()));
+            "DuckDB".clone_into(&mut last);
         }
         _ => {}
     }
-    right = right.push(item(interpreter(app)));
+    right = right.push(item(last));
     container(
         row![left, Space::new().width(Length::Fill), right]
             .align_y(Alignment::Center)
@@ -313,6 +324,19 @@ fn status_bar(app: &App) -> El<'_> {
     .center_y(28)
     .width(Length::Fill)
     .into()
+}
+
+/// The caret position, with the size of the selection if there is one.
+fn caret(editor: &dataworks_editor::Editor, line: usize, column: usize) -> String {
+    match crate::app::selection_summary(editor) {
+        Some(size) => format!("{line}:{column} ({size})"),
+        None => format!("{line}:{column}"),
+    }
+}
+
+/// The indent the editor inserts.
+fn indent() -> String {
+    format!("{} spaces", dataworks_editor::text::TAB_WIDTH)
 }
 
 /// The environment shown in the status bar and the run widget.
@@ -964,6 +988,8 @@ mod tests {
             chrome: Some(Platform::Linux),
             ..Args::default()
         });
+        // The temporary folder differs on every run.
+        "~/demo".clone_into(&mut a.explorer.location);
         let started = start(&state_dir(Some(&root)), &[root.join("trips.csv")]);
         let _task = a.update(Message::Sql(SqlEvent::Started(started)));
         let _task = a.update(Message::Command(Command::Tool(Tool::Console)));
@@ -1013,6 +1039,8 @@ mod tests {
             chrome: Some(Platform::Linux),
             ..Args::default()
         });
+        // The temporary folder differs on every run.
+        "~/demo".clone_into(&mut a.explorer.location);
         // The console shows wall-clock timings; hide it.
         let _task = a.update(Message::Command(Command::Tool(Tool::Console)));
         let _task = a.update(Message::Command(Command::SearchEverywhere));

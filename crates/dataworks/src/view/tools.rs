@@ -232,14 +232,52 @@ fn tree_button(
 
 fn project(app: &App) -> El<'_> {
     let active = app.active_tab().map(|tab| tab.path.as_path());
-    let rows = app
-        .explorer
-        .visible("")
-        .into_iter()
-        .map(|n| tree_row(app, n, active));
-    scrollable(column(rows).padding([0.0, LIST_PAD]).spacing(1))
-        .height(Length::Fill)
-        .into()
+    let mut rows = column![].padding([0.0, LIST_PAD]).spacing(1);
+    let open = match &app.explorer.root {
+        Some(root) => {
+            rows = rows.push(root_row(app, root));
+            app.explorer.is_expanded(root)
+        }
+        None => true,
+    };
+    if open {
+        rows = rows.extend(
+            app.explorer
+                .visible("")
+                .into_iter()
+                .map(|n| tree_row(app, n, active)),
+        );
+    }
+    scrollable(rows).height(Length::Fill).into()
+}
+
+/// The project itself, as JetBrains IDEs show it: its name in bold, then
+/// where it is on disk.
+fn root_row<'a>(app: &'a App, root: &'a Path) -> El<'a> {
+    let t = app.tokens;
+    let open = app.explorer.is_expanded(root);
+    let (chevron, folder) = if open {
+        (Icon::ChevronDown, Icon::FolderOpen)
+    } else {
+        (Icon::ChevronRight, Icon::Folder)
+    };
+    tree_button(
+        t,
+        0,
+        row![
+            chevron.view(12.0).color(t.text_faint).width(CHEVRON),
+            container(folder.view(14.0).color(t.text_dim))
+                .width(16)
+                .height(16)
+                .center_x(16)
+                .center_y(16),
+            label(app.explorer.name(), TextSize::Body, t.text).font(fonts::UI_SEMIBOLD),
+            label(&app.explorer.location, TextSize::Body, t.text_faint)
+                .wrapping(text::Wrapping::None),
+        ],
+        false,
+        Message::ToggleFolder(root.to_path_buf()),
+    )
 }
 
 fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
@@ -270,9 +308,10 @@ fn tree_row<'a>(app: &'a App, n: &'a Node, active: Option<&Path>) -> El<'a> {
     } else {
         Message::Open(n.path.clone())
     };
+    // One level below the root row.
     let row = tree_button(
         t,
-        n.depth,
+        n.depth + 1,
         row![chevron, icon, label(&n.name, TextSize::Body, t.text),],
         is_active,
         msg,
