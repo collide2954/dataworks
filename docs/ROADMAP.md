@@ -139,6 +139,9 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Quick loads and queries open without flashing "Loading…": the words wait 300 ms
 - [x] Dialog buttons in the platform's order: OK, Cancel, Apply on Windows and Linux; OK last on macOS
 - [x] Dialogs stay clean while they scroll in the software renderer (patched iced_tiny_skia, see vendor/README.md)
+- [x] Toolbar widgets open menus: the project widget lists recent projects, the interpreter widget (also in the status bar) the environment and its actions
+- [x] The Database tool window lists attached DuckDB files as sources of their own; tables sort by name, a double click opens one, and a right-click offers Open, New Query Console and Copy Name
+- [ ] A branch popup on the Git widget: local branches, checkout, new branch
 
 ## M4: Language agents
 
