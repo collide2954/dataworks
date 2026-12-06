@@ -707,7 +707,7 @@ fn locked_view(app: &App) -> Option<El<'_>> {
                     t.text_faint,
                 )
                 .width(Length::Fill),
-                lock_action(app, "Lock"),
+                lock_action(app, "Create Lock File"),
             ]
             .spacing(GAP)
             .align_y(Alignment::Center)
@@ -734,7 +734,7 @@ fn locked_view(app: &App) -> Option<El<'_>> {
         .align_y(Alignment::Center),
         row![
             Space::new().width(Length::Fill),
-            lock_action(app, "Update lock"),
+            lock_action(app, "Update Lock File"),
             install_action(app, &drift),
         ]
         .spacing(GAP)
