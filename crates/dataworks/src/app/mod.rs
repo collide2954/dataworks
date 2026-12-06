@@ -464,6 +464,8 @@ pub(crate) struct App {
     system_motion: Option<bool>,
     pub log: Vec<LogLine>,
     pub notifications: Vec<Notification>,
+    /// How many of the notifications have been seen in their tool window.
+    pub read_notifications: usize,
     pub expanded_tables: HashSet<PathBuf>,
     pub notice: Option<String>,
     /// Whether transitions animate (off when capturing screenshots).
@@ -546,6 +548,7 @@ impl App {
             previews: Previews::default(),
             log: Vec::new(),
             notifications: Vec::new(),
+            read_notifications: 0,
             // The workspace's own source starts open.
             expanded_tables: HashSet::from([state_dir(root.as_deref())]),
             notice: None,
@@ -873,6 +876,7 @@ impl App {
         self.settle_split(before);
         self.animate_changes();
         self.announce(notified);
+        self.mark_read();
         self.track_place();
         self.note_active();
         self.track_busy();

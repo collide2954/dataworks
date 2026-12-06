@@ -65,6 +65,16 @@ impl App {
         self.now = now;
     }
 
+    /// Notifications shown in their open tool window have been read; the
+    /// stripe's dot is for the rest.
+    pub(super) fn mark_read(&mut self) {
+        if self.tools.is_open(Tool::Notifications)
+            || self.notifications.len() < self.read_notifications
+        {
+            self.read_notifications = self.notifications.len();
+        }
+    }
+
     /// Sends the balloon off once it has stayed long enough, and drops it
     /// once it has gone.
     pub(super) fn balloon_tick(&mut self, now: Instant) {
@@ -172,6 +182,30 @@ mod tests {
         let _task = a.update(Message::Frame(t0 + STAY + motion::STANDARD));
         assert!(a.motions.balloon.is_none() && !a.wants_ticks(), "gone");
         assert_eq!(a.notifications.len(), before + 1, "still listed");
+    }
+
+    #[test]
+    fn the_tool_window_marks_notifications_read() {
+        let d = workspace();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let unread = |a: &App| a.notifications.len() > a.read_notifications;
+        a.notifications.push(note(Level::Info));
+        let _task = a.update(Message::Frame(a.now));
+        assert!(unread(&a), "a dot on the stripe");
+        let _task = a.update(Message::Command(Command::Tool(Tool::Notifications)));
+        assert!(!unread(&a), "read once shown");
+        a.notifications.push(note(Level::Info));
+        let _task = a.update(Message::Frame(a.now));
+        assert!(!unread(&a), "read as it arrives");
+        let _task = a.update(Message::Command(Command::Tool(Tool::Notifications)));
+        a.notifications.clear();
+        let _task = a.update(Message::Frame(a.now));
+        a.notifications.push(note(Level::Info));
+        let _task = a.update(Message::Frame(a.now));
+        assert!(unread(&a), "new after a clear");
     }
 
     #[test]

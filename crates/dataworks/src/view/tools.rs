@@ -84,7 +84,7 @@ fn stripe_button(app: &App, tool: Tool) -> El<'_> {
     let b = hover::fade(b, if open { Color::TRANSPARENT } else { t.bg_hover }, 7.0);
     let badge = match tool {
         Tool::Problems if app.problem_count() > 0 => Some(t.danger),
-        Tool::Notifications if !app.notifications.is_empty() => Some(t.accent),
+        Tool::Notifications if app.notifications.len() > app.read_notifications => Some(t.accent),
         _ => None,
     };
     let content: El<'_> = match badge {
