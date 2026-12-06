@@ -192,10 +192,13 @@ fn appearance<'a>(app: &'a App, d: &'a SettingsDialog) -> El<'a> {
         Some(false) => "The system does not ask for reduced motion.",
         None => "The system does not say whether to reduce motion.",
     };
-    let motions = row(Motion::ALL
-        .into_iter()
-        .map(|m| segment(t, m.label(), m == d.draft.motion, SettingsEvent::Motion(m))))
-    .spacing(4);
+    let motions = segmented(
+        t,
+        Motion::ALL
+            .into_iter()
+            .map(|m| segment(t, m.label(), m == d.draft.motion, SettingsEvent::Motion(m)))
+            .collect(),
+    );
     column![
         heading(t, "Theme"),
         cards,
@@ -206,11 +209,13 @@ fn appearance<'a>(app: &'a App, d: &'a SettingsDialog) -> El<'a> {
         hint(t, format!("Animations become instant changes. {system}")),
         Space::new().height(14),
         heading(t, "Hover previews"),
-        row![
-            segment(t, "On", d.draft.previews, SettingsEvent::Previews(true)),
-            segment(t, "Off", !d.draft.previews, SettingsEvent::Previews(false)),
-        ]
-        .spacing(4),
+        segmented(
+            t,
+            vec![
+                segment(t, "On", d.draft.previews, SettingsEvent::Previews(true)),
+                segment(t, "Off", !d.draft.previews, SettingsEvent::Previews(false)),
+            ]
+        ),
         hint(
             t,
             "Rest the pointer on a data file or a tab to see what it holds."
@@ -290,14 +295,22 @@ fn theme_card(t: Tokens, theme: &ColorTheme, selected: bool) -> El<'_> {
         .into()
 }
 
+/// Choices side by side in one outline, as a JetBrains segmented button.
+fn segmented(t: Tokens, segments: Vec<El<'_>>) -> El<'_> {
+    container(row(segments).spacing(2))
+        .padding(2)
+        .style(style::segmented(t))
+        .into()
+}
+
 fn segment(t: Tokens, title: &str, active: bool, event: SettingsEvent) -> El<'_> {
     button(label(
         title,
         TextSize::Body,
         if active { t.text } else { t.text_dim },
     ))
-    .padding([5.0, 12.0])
-    .style(style::tab(t, active))
+    .padding([4.0, 12.0])
+    .style(style::segment(t, active))
     .on_press(Message::Settings(event))
     .into()
 }

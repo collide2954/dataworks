@@ -166,18 +166,75 @@ pub fn primary(t: Tokens) -> impl Fn(&Theme, button::Status) -> button::Style {
     }
 }
 
-/// A dialog's other buttons: outlined.
+/// The outline of buttons and other controls: stronger than [`Tokens::border`],
+/// which separates surfaces, so a control reads as something to press
+/// (about `#4E5157` in the dark theme, as in JetBrains IDEs).
+#[must_use]
+pub fn control_border(t: Tokens) -> Color {
+    mix(t.border, t.text, 0.18)
+}
+
+/// A dialog's other buttons: outlined, on a faint fill.
 pub fn secondary(t: Tokens) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, status| button::Style {
-        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-            .then_some(t.bg_hover.into()),
-        text_color: t.text,
+    move |_, status| {
+        let lift = match status {
+            button::Status::Hovered => 0.07,
+            button::Status::Pressed => 0.11,
+            button::Status::Active | button::Status::Disabled => 0.03,
+        };
+        button::Style {
+            background: Some(mix(t.bg_raised, t.text, lift).into()),
+            text_color: t.text,
+            border: Border {
+                color: control_border(t),
+                width: 1.0,
+                radius: RADIUS_SM.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// The outline around a row of [`segment`]s.
+pub fn segmented(t: Tokens) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(mix(t.bg_raised, t.bg_canvas, 0.35).into()),
         border: Border {
-            color: t.border,
+            color: control_border(t),
             width: 1.0,
             radius: RADIUS_SM.into(),
         },
-        ..button::Style::default()
+        ..container::Style::default()
+    }
+}
+
+/// One choice of a segmented control: the chosen one is raised and
+/// outlined, the others light up on hover.
+pub fn segment(t: Tokens, active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let background = if active {
+            Some(mix(t.bg_raised, t.text, 0.12))
+        } else {
+            match status {
+                button::Status::Hovered => Some(t.bg_hover),
+                button::Status::Pressed => Some(mix(t.bg_hover, t.text, 0.05)),
+                button::Status::Active | button::Status::Disabled => None,
+            }
+        };
+        button::Style {
+            background: background.map(Background::Color),
+            text_color: if active { t.text } else { t.text_dim },
+            border: Border {
+                color: if active {
+                    control_border(t)
+                } else {
+                    Color::TRANSPARENT
+                },
+                width: 1.0,
+                radius: (RADIUS_SM - 2.0).into(),
+            },
+            ..button::Style::default()
+        }
     }
 }
 
@@ -222,15 +279,38 @@ mod tests {
             );
         }
         let sec = secondary(t);
-        assert!(
-            sec(&theme, button::Status::Active).background.is_none(),
-            "secondary is outlined"
-        );
-        assert_eq!(
+        let idle = sec(&theme, button::Status::Active);
+        assert!(idle.background.is_some(), "secondary has a faint fill");
+        assert_ne!(
             sec(&theme, button::Status::Hovered).background,
-            Some(t.bg_hover.into()),
+            idle.background,
             "secondary hover"
         );
+        assert_eq!(idle.border.color, control_border(t), "outlined");
+        assert!(
+            segment(t, true)(&theme, button::Status::Active).background.is_some()
+                && segment(t, false)(&theme, button::Status::Active)
+                    .background
+                    .is_none(),
+            "the chosen segment stands out"
+        );
+    }
+
+    #[test]
+    fn controls_are_outlined_visibly_in_every_theme() {
+        for t in [
+            Tokens::DARK,
+            Tokens::LIGHT,
+            Tokens::HIGH_CONTRAST_DARK,
+            Tokens::HIGH_CONTRAST_LIGHT,
+        ] {
+            let c = crate::contrast(control_border(t), t.bg_raised);
+            assert!(c >= 1.6, "{:?}: outline contrast {c}", t.appearance);
+            assert!(
+                c > crate::contrast(t.border, t.bg_raised),
+                "stronger than a divider"
+            );
+        }
     }
 
     #[test]
