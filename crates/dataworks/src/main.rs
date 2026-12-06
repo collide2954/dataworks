@@ -93,7 +93,14 @@ fn subscription(app: &App) -> Subscription<Message> {
     } else {
         Subscription::none()
     };
+    // Balloons go after a few seconds, with nothing moving meanwhile.
+    let clock = if app.wants_ticks() {
+        iced::time::every(app::BALLOON_TICK).map(Message::Frame)
+    } else {
+        Subscription::none()
+    };
     Subscription::batch([
+        clock,
         window::resize_events().map(|(_, size)| Message::Resized(size)),
         iced::event::listen_with(key_event),
         frames,

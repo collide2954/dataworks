@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Application state and update logic (the Elm architecture).
 
+mod balloon;
 mod chart;
 mod clean;
 mod document;
@@ -51,6 +52,7 @@ use crate::view::thousands;
 use crate::workspace::{self, PixiManifest};
 use dataworks_sql::names::is_database;
 
+pub(crate) use balloon::{BalloonEvent, TICK as BALLOON_TICK};
 pub(crate) use chart::{Bars, bars};
 pub(crate) use clean::{Action, CleanEvent, CleanForm};
 pub(crate) use document::{Document, Language, editor_id, selection_summary};
@@ -288,6 +290,8 @@ pub(crate) enum Message {
     Export(ExportEvent),
     /// Right-click menus.
     Menu(MenuEvent),
+    /// The notification balloon.
+    Balloon(BalloonEvent),
     /// The name prompt of a menu item.
     Prompt(PromptEvent),
 }
@@ -772,8 +776,10 @@ impl App {
             message,
             Message::Watch(WatchEvent::Poll) | Message::CloseTab(_) | Message::Command(_)
         );
+        let notified = self.notifications.len();
         let task = self.handle(message);
         self.animate_changes();
+        self.announce(notified);
         self.relint();
         for tab in &mut self.tabs {
             if let TabContent::Document(doc) = &mut tab.content {
@@ -1038,6 +1044,7 @@ impl App {
             Message::ToggleChart(id) => self.toggle_chart(id),
             Message::Export(event) => self.export_event(event),
             Message::Menu(event) => self.menu_event(event),
+            Message::Balloon(event) => self.balloon_event(event),
             Message::Prompt(event) => self.prompt_event(event),
             Message::Key(press) => self.key(&press),
             Message::Command(command) => self.command(command),
@@ -1532,6 +1539,7 @@ impl App {
     /// Advances every animation to `now`.
     fn frame(&mut self, now: Instant) -> Task<Message> {
         self.now = now;
+        self.balloon_tick(now);
         for t in self.tables_mut() {
             t.view.y = t.scroll.value(now);
         }
@@ -1542,6 +1550,7 @@ impl App {
     pub(crate) fn is_animating(&self) -> bool {
         self.motion
             && (self.motions.is_animating(self.now)
+                || self.balloon_moving()
                 || self
                     .tabs
                     .iter()

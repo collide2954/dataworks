@@ -5,18 +5,18 @@ use std::path::Path;
 
 use dataworks_ui::{Icon, Tokens, fonts, hover, style};
 use iced::widget::{
-    Space, button, column, container, mouse_area, rich_text, row, scrollable, span, stack, text,
-    tooltip::Position,
+    Space, button, column, container, mouse_area, opaque, rich_text, row, scrollable, span, stack,
+    text, tooltip::Position,
 };
-use iced::{Alignment, Border, Color, Length, Padding, Theme};
+use iced::{Alignment, Border, Color, Length, Padding, Shadow, Theme, Vector};
 
 use super::{
     El, INSET, TextSize, clean, count, editor, empty_state, fitted, hline, icon_button, inspector,
     label, thousands, tip,
 };
 use crate::app::{
-    App, EnvEvent, EnvJob, ExportEvent, Level, MenuEvent, MenuTarget, Message, PreviewEvent, Run,
-    RunEvent, RunStatus, TabContent,
+    App, BalloonEvent, EnvEvent, EnvJob, ExportEvent, Level, MenuEvent, MenuTarget, Message,
+    PreviewEvent, Run, RunEvent, RunStatus, TabContent,
 };
 use crate::explorer::Node;
 use crate::keymap::Command;
@@ -1121,40 +1121,89 @@ fn notifications(app: &App) -> El<'_> {
         return empty_state(t, "No notifications");
     }
     let cards = app.notifications.iter().enumerate().map(|(i, n)| {
-        let close = icon_button(t, Icon::Close, 20.0, Some(Message::DismissNotification(i)));
-        let (icon, color) = match n.level {
-            Level::Info => (Icon::Info, t.accent),
-            Level::Warning => (Icon::AlertTriangle, t.warning),
-            Level::Error => (Icon::CircleX, t.danger),
-        };
-        // Centered on the title's line.
-        let icon = container(icon.view(16.0).color(color)).center_y(fonts::BODY * 1.3);
-        container(
-            row![
-                icon,
-                column![
-                    label(&n.title, TextSize::Body, t.text).font(fonts::UI_SEMIBOLD),
-                    label(&n.body, TextSize::Body, t.text_dim),
-                ]
-                .push(n.action.map(|(title, command)| {
-                    button(label(title, TextSize::Body, t.accent))
-                        .padding([2.0, 0.0])
-                        .style(|_: &Theme, _| button::Style::default())
-                        .on_press(Message::Command(command))
-                }))
-                .spacing(4)
-                .width(Length::Fill),
-                close,
-            ]
-            .spacing(10),
-        )
-        .padding(12)
-        .style(style::card(t))
-        .into()
+        notification_card(t, n, Message::DismissNotification(i), Message::Command)
+            .style(style::card(t))
+            .into()
     });
     scrollable(column(cards).spacing(8).padding([0.0, INSET - LIST_PAD]))
         .height(Length::Fill)
         .into()
+}
+
+/// Width of a notification balloon.
+const BALLOON_WIDTH: f32 = 360.0;
+/// How far a balloon slides as it comes and goes.
+const BALLOON_SLIDE: f32 = 24.0;
+
+/// The notification balloon in the bottom-right corner, above the status
+/// bar and beside the right stripe, sliding in from the right as it fades
+/// in.
+pub(super) fn balloon(app: &App) -> El<'_> {
+    let Some(b) = &app.motions.balloon else {
+        return Space::new().into();
+    };
+    let shown = app.balloon_shown();
+    let t = app.tokens.faded(shown);
+    let card = notification_card(t, &b.note, Message::Balloon(BalloonEvent::Close), |c| {
+        Message::Balloon(BalloonEvent::Act(c))
+    })
+    .width(BALLOON_WIDTH)
+    .style(move |theme: &Theme| {
+        let mut s = style::card(t)(theme);
+        s.shadow = Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.3 * shown),
+            offset: Vector::new(0.0, 4.0),
+            blur_radius: 16.0,
+        };
+        s
+    });
+    container(opaque(card))
+        .align_right(Length::Fill)
+        .align_bottom(Length::Fill)
+        .padding(Padding {
+            right: STRIPE + 6.0 - BALLOON_SLIDE * (1.0 - shown),
+            bottom: 28.0 + 6.0,
+            ..Padding::ZERO
+        })
+        .into()
+}
+
+/// A notification: its level's icon, title, body and action, and a close
+/// button sending `close`; its action sends `act` with its command.
+pub(super) fn notification_card(
+    t: Tokens,
+    n: &crate::app::Notification,
+    close: Message,
+    act: fn(Command) -> Message,
+) -> container::Container<'_, Message> {
+    let close = icon_button(t, Icon::Close, 20.0, Some(close));
+    let (icon, color) = match n.level {
+        Level::Info => (Icon::Info, t.accent),
+        Level::Warning => (Icon::AlertTriangle, t.warning),
+        Level::Error => (Icon::CircleX, t.danger),
+    };
+    // Centered on the title's line.
+    let icon = container(icon.view(16.0).color(color)).center_y(fonts::BODY * 1.3);
+    container(
+        row![
+            icon,
+            column![
+                label(&n.title, TextSize::Body, t.text).font(fonts::UI_SEMIBOLD),
+                label(&n.body, TextSize::Body, t.text_dim),
+            ]
+            .push(n.action.map(|(title, command)| {
+                button(label(title, TextSize::Body, t.accent))
+                    .padding([2.0, 0.0])
+                    .style(|_: &Theme, _| button::Style::default())
+                    .on_press(act(command))
+            }))
+            .spacing(4)
+            .width(Length::Fill),
+            close,
+        ]
+        .spacing(10),
+    )
+    .padding(12)
 }
 
 #[cfg(test)]

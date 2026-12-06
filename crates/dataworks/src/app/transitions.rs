@@ -34,6 +34,8 @@ pub(crate) struct Motions {
     /// Tool windows opening, `0..=1`: left, bottom, right.
     sides: [Tween; 3],
     shown_tools: [Option<Tool>; 3],
+    /// The notification balloon, if one is up.
+    pub balloon: Option<super::balloon::Balloon>,
 }
 
 const SIDES: [Side; 3] = [Side::Left, Side::Bottom, Side::Right];
@@ -58,6 +60,7 @@ impl Motions {
                 Tween::settled(1.0, now),
             ],
             shown_tools: [tools.left, tools.bottom, tools.right],
+            balloon: None,
         }
     }
 

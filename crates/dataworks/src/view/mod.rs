@@ -53,6 +53,9 @@ pub(crate) fn view(app: &App) -> El<'_> {
     if app.help.is_some() {
         layers = layers.push(help::window(app));
     }
+    if app.motions.balloon.is_some() {
+        layers = layers.push(tools::balloon(app));
+    }
     if app.menus.prompt.is_some() {
         layers = layers.push(menu::prompt(app));
     }
@@ -1016,6 +1019,58 @@ mod tests {
         );
         assert!(ui.find("1").is_ok(), "counted");
         let _snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+    }
+
+    /// Pins a notification balloon's pixels and its place in the corner.
+    #[test]
+    fn balloon_matches_golden() {
+        use crate::app::{Level, Notification};
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("demo");
+        std::fs::create_dir(&root).unwrap();
+        let mut a = app(Args {
+            workspace: Some(root),
+            chrome: Some(Platform::Linux),
+            ..Args::default()
+        });
+        "~/demo".clone_into(&mut a.explorer.location);
+        a.motion = false;
+        let before = a.notifications.len();
+        a.notifications.push(Notification {
+            level: Level::Warning,
+            title: "pixi environment is out of date".to_owned(),
+            body: "pixi.lock was written for an older pixi.toml.".to_owned(),
+            action: Some(("Show Packages", Command::Tool(Tool::Packages))),
+        });
+        a.announce(before);
+        assert!(a.motions.balloon.is_some());
+        let settings = iced::Settings {
+            default_font: fonts::UI,
+            fonts: fonts::ALL.iter().map(|f| (*f).into()).collect(),
+            ..iced::Settings::default()
+        };
+        let mut ui = Simulator::with_size(settings, iced::Size::new(1100.0, 640.0), view(&a));
+        let snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+        if let Some(dir) = std::env::var_os("DW_SNAPSHOT_DIR") {
+            snap.matches_image(std::path::PathBuf::from(dir).join("balloon"))
+                .unwrap();
+        }
+        if cfg!(target_os = "linux") {
+            let golden =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/balloon");
+            assert!(
+                snap.matches_hash(golden).unwrap(),
+                "balloon pixels changed (see tests/snapshots)"
+            );
+        }
+        ui.click("Show Packages").unwrap();
+        assert!(
+            ui.into_messages().any(|m| matches!(
+                m,
+                Message::Balloon(crate::app::BalloonEvent::Act(Command::Tool(Tool::Packages)))
+            )),
+            "its action runs"
+        );
     }
 
     /// Pins the SQL completion popup's pixels and placement under the word.
