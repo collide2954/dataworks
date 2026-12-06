@@ -348,21 +348,9 @@ fn tree_name<'a>(app: &App, name: &'a str, color: Color, font: iced::Font) -> El
     let Some(found) = found else {
         return label(name, TextSize::Body, color).font(font).into();
     };
-    rich_text([
-        span::<(), iced::Font>(&name[..found.start]).color(color),
-        span(&name[found.clone()])
-            .color(t.text)
-            .background(dataworks_ui::theme::with_alpha(t.warning, 0.32))
-            .border(Border {
-                radius: 2.0.into(),
-                ..Border::default()
-            }),
-        span(&name[found.end..]).color(color),
-    ])
-    .font(font)
-    .size(fonts::BODY)
-    .wrapping(text::Wrapping::None)
-    .into()
+    let start = name[..found.start].chars().count();
+    let at: Vec<usize> = (start..start + name[found].chars().count()).collect();
+    super::marked(t, name, &at, color, font)
 }
 
 /// What speed search is looking for, beside the tool window's title; red

@@ -7,7 +7,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Design system: dark-first tokens (WCAG-checked), Inter, JetBrains Mono, Lucide icons
 - [x] JetBrains Islands layout: main toolbar (project, branch, run widgets), tool-window stripes, rounded islands
 - [x] Tool windows: Project, Database, Packages, Console, Problems, Column Inspector, Notifications (and an empty Terminal placeholder)
-- [x] Search Everywhere (Double Shift) over files, every dataset's columns, and actions; JetBrains default keymap
+- [x] Search Everywhere (Double Shift) over files, every dataset's columns, and actions; JetBrains default keymap; the letters each result matched are marked, as in JetBrains IDEs
 - [x] Idiomatic custom title bars: macOS traffic lights, Windows 11 captions, Linux CSD with GNOME button layout
 - [x] Virtualized GPU data grid (f64 scroll math, placeholder rows, scrollbar drag, smooth wheel scrolling)
 - [x] A current cell in every grid, as in DataGrip: click or right-click puts it on a cell, arrows, Home and End move it with the view following, Ctrl+C copies its value

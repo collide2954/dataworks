@@ -97,13 +97,48 @@ pub(crate) fn score(query: &str, candidate: &str) -> Option<u32> {
         return Some(0);
     }
     let c: Vec<char> = candidate.chars().collect();
-    // Greedy matching misses camel humps ("tp" in "tripParquet"), so also try
-    // a pass that jumps ahead to word starts, and keep the better result.
-    let total = match_score(&q, &c, false).max(match_score(&q, &c, true))?;
+    let (total, _) = best_match(&q, &c)?;
     let prefix = candidate.to_lowercase().starts_with(&query.to_lowercase());
     let bonus = if prefix { 20 } else { 0 };
     let length_penalty = u32::try_from(c.len().min(60)).unwrap_or(60) / 4;
     Some((total + bonus + 100).saturating_sub(length_penalty))
+}
+
+/// Greedy matching misses camel humps ("tp" in "tripParquet"), so also try
+/// a pass that jumps ahead to word starts, and keep the better result.
+fn best_match(q: &[char], c: &[char]) -> Option<(u32, Vec<usize>)> {
+    let plain = match_score(q, c, false);
+    let humps = match_score(q, c, true);
+    match (plain, humps) {
+        (Some(a), Some(b)) => Some(if b.0 > a.0 { b } else { a }),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Which characters of `candidate` (by index) `query` matched, as
+/// [`score`] counts them, for marking in a result.
+pub(crate) fn matched(query: &str, candidate: &str) -> Vec<usize> {
+    let q: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
+    let c: Vec<char> = candidate.chars().collect();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    // Where the query appears whole, mark that run, at a word start if it
+    // can: "tip" in "tips.py" is its first three letters.
+    let whole = |i: &usize| (0..q.len()).all(|k| c.get(i + k).is_some_and(|&ch| matches(ch, q[k])));
+    let mut runs = (0..c.len()).filter(whole);
+    let first = runs.clone().next();
+    if let Some(start) = runs.find(|&i| is_word_start(&c, i)).or(first) {
+        return (start..start + q.len()).collect();
+    }
+    // Otherwise the matching in fewest pieces reads best: "tip" in
+    // "trips.parquet" is t and ip, not t, i and the p of "parquet".
+    let runs = |at: &[usize]| 1 + at.windows(2).filter(|w| w[1] != w[0] + 1).count();
+    [match_score(&q, &c, false), match_score(&q, &c, true)]
+        .into_iter()
+        .flatten()
+        .min_by(|a, b| runs(&a.1).cmp(&runs(&b.1)).then(b.0.cmp(&a.0)))
+        .map_or_else(Vec::new, |(_, at)| at)
 }
 
 fn is_word_start(c: &[char], i: usize) -> bool {
@@ -114,9 +149,11 @@ fn matches(ch: char, want: char) -> bool {
     ch.to_lowercase().eq(std::iter::once(want))
 }
 
-/// Scores one left-to-right matching of `q` in `c`; `None` if it fails.
-fn match_score(q: &[char], c: &[char], prefer_word_starts: bool) -> Option<u32> {
+/// Scores one left-to-right matching of `q` in `c`, with the indices it
+/// matched; `None` if it fails.
+fn match_score(q: &[char], c: &[char], prefer_word_starts: bool) -> Option<(u32, Vec<usize>)> {
     let mut total: u32 = 0;
+    let mut at = Vec::with_capacity(q.len());
     let mut prev: Option<usize> = None;
     let mut from = 0;
     for want in q {
@@ -136,9 +173,10 @@ fn match_score(q: &[char], c: &[char], prefer_word_starts: bool) -> Option<u32> 
             total += 5;
         }
         prev = Some(i);
+        at.push(i);
         from = i + 1;
     }
-    Some(total)
+    Some((total, at))
 }
 
 /// Ranks `items` by `score(query, key(item))`, best first, keeping input order
@@ -230,6 +268,19 @@ pub(crate) fn search(query: &str, scope: Scope, corpus: Corpus<'_>) -> Vec<Hit> 
 mod tests {
     use super::*;
     use crate::tools::Tool;
+
+    #[test]
+    fn marks_the_letters_it_matched() {
+        assert_eq!(matched("zone", "zones.csv"), [0, 1, 2, 3]);
+        assert_eq!(matched("tp", "tripParquet"), [0, 4], "camel humps");
+        assert_eq!(matched("tip", "tips.py"), [0, 1, 2], "whole, not humps");
+        assert_eq!(matched("usd", "fare_usd"), [5, 6, 7]);
+        assert_eq!(matched("tip", "trips.parquet"), [0, 2, 3], "fewest pieces");
+        assert_eq!(matched("Id", "trip_id_id"), [5, 6], "case aside");
+        assert_eq!(matched("fu", "fare_usd"), [0, 5], "word starts");
+        assert_eq!(matched(" ", "fare"), Vec::<usize>::new());
+        assert_eq!(matched("xyz", "fare"), Vec::<usize>::new());
+    }
 
     #[test]
     fn scoring_prefers_tight_matches() {

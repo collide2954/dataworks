@@ -25,9 +25,12 @@ pub(crate) mod welcome;
 use dataworks_platform::Platform;
 use dataworks_ui::splitter::{Axis, Splitter};
 use dataworks_ui::{Icon, Tokens, fonts, hover, style};
-use iced::widget::{Space, button, column, container, mouse_area, row, stack, text, tooltip};
+use iced::widget::text::Span;
+use iced::widget::{
+    Space, button, column, container, mouse_area, rich_text, row, span, stack, text, tooltip,
+};
 use iced::window::Direction;
-use iced::{Alignment, Border, Color, Element, Length, Theme, mouse};
+use iced::{Alignment, Border, Color, Element, Font, Length, Theme, mouse};
 
 use crate::app::{App, Language, MenuEvent, MenuTarget, Message, TabContent};
 use crate::tools::Side;
@@ -273,6 +276,49 @@ fn tip<'a>(
     .gap(6)
     .delay(TIP_DELAY)
     .into()
+}
+
+/// `text` with the characters at `at` (by index) marked, as JetBrains IDEs
+/// mark what a search matched.
+pub(super) fn marked<'a>(t: Tokens, text: &str, at: &[usize], color: Color, font: Font) -> El<'a> {
+    if at.is_empty() {
+        return label(text.to_owned(), TextSize::Body, color)
+            .font(font)
+            .into();
+    }
+    let mut spans: Vec<Span<'a, (), Font>> = Vec::new();
+    let mut run = String::new();
+    let mut run_marked = false;
+    let push = |spans: &mut Vec<Span<'a, (), Font>>, run: &mut String, hit: bool| {
+        if run.is_empty() {
+            return;
+        }
+        let s = span(std::mem::take(run));
+        spans.push(if hit {
+            s.color(t.text)
+                .background(dataworks_ui::theme::with_alpha(t.warning, 0.32))
+                .border(Border {
+                    radius: 2.0.into(),
+                    ..Border::default()
+                })
+        } else {
+            s.color(color)
+        });
+    };
+    for (i, ch) in text.chars().enumerate() {
+        let hit = at.contains(&i);
+        if hit != run_marked {
+            push(&mut spans, &mut run, run_marked);
+            run_marked = hit;
+        }
+        run.push(ch);
+    }
+    push(&mut spans, &mut run, run_marked);
+    rich_text(spans)
+        .font(font)
+        .size(fonts::BODY)
+        .wrapping(text::Wrapping::None)
+        .into()
 }
 
 /// A dialog's buttons at its right, in the platform's order: the default

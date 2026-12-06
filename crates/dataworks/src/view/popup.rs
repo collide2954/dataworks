@@ -264,9 +264,11 @@ fn result_row<'a>(app: &'a App, t: Tokens, hit: &Hit, index: usize, selected: bo
             app.keymap.shortcut(*c).unwrap_or_default(),
         ),
     };
+    let query = app.popup.as_ref().map_or("", |p| p.query.as_str());
+    let at = crate::search::matched(query, &hit.title);
     let content = row![
-        icon,
-        label(hit.title.clone(), TextSize::Body, t.text),
+        container(icon).center_x(16),
+        super::marked(t, &hit.title, &at, t.text, fonts::UI),
         label(hit.note.clone(), TextSize::Small, t.text_faint),
         Space::new().width(Length::Fill),
         label(trailing, TextSize::Body, t.text_faint),
