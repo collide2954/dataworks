@@ -138,6 +138,40 @@ impl App {
         iced::widget::operation::focus(focus)
     }
 
+    /// The problems found in tab `tab`, top to bottom.
+    pub(crate) fn problems_in(&self, tab: TabId) -> impl Iterator<Item = &CodeProblem> {
+        self.lints.problems.iter().filter(move |p| p.tab == tab)
+    }
+
+    /// Selects the active editor's next problem after the selection, or
+    /// the one before it, going round at the ends (Next Highlighted Error).
+    pub(super) fn next_problem(&mut self, forward: bool) -> Task<Message> {
+        let Some(tab) = self.active_tab() else {
+            return Task::none();
+        };
+        let Some(editor) = tab.content.sql_editor() else {
+            return Task::none();
+        };
+        let at = editor.selections().primary().range().start;
+        let ranges: Vec<Range<usize>> = self.problems_in(tab.id).map(|p| p.range.clone()).collect();
+        let pick = if forward {
+            ranges
+                .iter()
+                .find(|r| r.start > at)
+                .or_else(|| ranges.first())
+        } else {
+            ranges
+                .iter()
+                .rev()
+                .find(|r| r.start < at)
+                .or_else(|| ranges.last())
+        };
+        match pick.cloned() {
+            Some(range) => self.show_problem(tab.id, range),
+            None => Task::none(),
+        }
+    }
+
     /// Shows a problem's code: its tab, with the code selected.
     pub(super) fn show_problem(&mut self, tab: TabId, range: Range<usize>) -> Task<Message> {
         let Some(t) = self.tab_mut(tab) else {
@@ -228,5 +262,41 @@ mod tests {
         let _task = a.update(Message::CloseTab(tab));
         assert!(a.lints.checked.is_empty(), "closed tabs forgotten");
         let _task = a.update(Message::ShowProblem(tab, 0..1));
+    }
+
+    #[test]
+    fn jumps_between_problems() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Command(Command::NextProblem));
+        let _task = a.named_console("console", "SELECT 1 WHERE a = NULL\nAND b = NULL");
+        let _task = a.update(Message::Command(Command::FindAction));
+        let tab = a.active.unwrap();
+        let starts: Vec<usize> = a.problems_in(tab).map(|p| p.range.start).collect();
+        assert_eq!(starts.len(), 2, "two findings");
+        let at = |a: &App| {
+            a.active_tab()
+                .and_then(|t| t.content.sql_editor())
+                .map(|e| e.selections().primary().range().start)
+        };
+        let _task = a.update(Message::Command(Command::NextProblem));
+        assert_eq!(at(&a), Some(starts[0]), "the first after the top");
+        let _task = a.update(Message::Command(Command::NextProblem));
+        assert_eq!(at(&a), Some(starts[1]), "the next");
+        let _task = a.update(Message::Command(Command::NextProblem));
+        assert_eq!(at(&a), Some(starts[0]), "round to the first");
+        let _task = a.update(Message::Command(Command::PreviousProblem));
+        assert_eq!(at(&a), Some(starts[1]), "round to the last");
+        let _task = a.update(Message::Command(Command::PreviousProblem));
+        assert_eq!(at(&a), Some(starts[0]), "the one before");
+        let py = d.path().join("a.py");
+        fs::write(&py, "x = 1\n").unwrap();
+        open_now(&mut a, py);
+        let _task = a.update(Message::Command(Command::NextProblem));
+        let _task = a.named_console("clean", "SELECT 1");
+        let _task = a.update(Message::Command(Command::NextProblem));
     }
 }

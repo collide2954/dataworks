@@ -973,6 +973,35 @@ mod tests {
         render(&starting); // starting, light
     }
 
+    /// SQL editors underline what the linter found and count it in the
+    /// inspection widget, whose arrows step through the findings.
+    #[test]
+    fn renders_sql_problems() {
+        use crate::app::SqlEvent;
+        use dataworks_editor::Action;
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let _task = a.update(Message::Command(Command::NewConsole));
+        let id = a.active.unwrap();
+        let _task = a.update(Message::Sql(SqlEvent::Edit(id, Action::SelectAll)));
+        let text = "SELECT 1\nWHERE a = NULL\n    AND b = 2";
+        let _task = a.update(Message::Sql(SqlEvent::Edit(
+            id,
+            Action::Insert(text.into()),
+        )));
+        assert_eq!(a.problems_in(id).count(), 1, "found");
+        let mut ui = Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1100.0, 640.0),
+            view(&a),
+        );
+        assert!(ui.find("1").is_ok(), "counted");
+        let _snap = ui.snapshot(&a.tokens.iced_theme()).unwrap();
+    }
+
     /// Pins the SQL completion popup's pixels and placement under the word.
     /// Compared on Linux only; delete the file and rerun to accept a change.
     #[test]

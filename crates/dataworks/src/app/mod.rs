@@ -1243,6 +1243,8 @@ impl App {
             Command::MoveLineUp => self.edit_lines(LineEdit::MoveUp),
             Command::MoveLineDown => self.edit_lines(LineEdit::MoveDown),
             Command::ReformatCode => self.reformat(),
+            Command::NextProblem => self.next_problem(true),
+            Command::PreviousProblem => self.next_problem(false),
             Command::Undo => self.edit_lines(LineEdit::Undo),
             Command::Redo => self.edit_lines(LineEdit::Redo),
         }

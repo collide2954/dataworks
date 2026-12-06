@@ -19,6 +19,7 @@
 
 mod editor;
 mod fold;
+mod guides;
 mod history;
 mod lines;
 mod motion;
@@ -32,6 +33,7 @@ mod view;
 
 pub use editor::{Action, Click, Editor, Motion};
 pub use fold::{Folds, foldable, region_at};
+pub use guides::{Guides, guides};
 pub use history::Run;
 pub use selection::{Selection, Selections};
 pub use syntax::{Language, MAX_BYTES, Span, Tag};

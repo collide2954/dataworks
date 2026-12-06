@@ -215,11 +215,11 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
     });
     let body: El<'a> = match &console.completion {
         Some(s) => iced::widget::stack![
-            super::preview::code(app, id, editor),
+            sql_code(app, id, editor),
             suggestions(t, id, s, &console.editor)
         ]
         .into(),
-        None => super::preview::code(app, id, editor),
+        None => sql_code(app, id, editor),
     };
     column![bar, hline(t), body].into()
 }
@@ -540,10 +540,71 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
             _ => Binding::Default,
         });
     if sql {
-        super::preview::code(app, id, editor)
+        sql_code(app, id, editor)
     } else {
         editor.into()
     }
+}
+
+/// A SQL editor with its problems underlined, and the inspection widget
+/// of JetBrains IDEs in its top-right corner.
+fn sql_code<'a>(app: &'a App, id: TabId, editor: CodeEditor<'a, Message>) -> El<'a> {
+    let problems: Vec<_> = app.problems_in(id).map(|p| p.range.clone()).collect();
+    let count = problems.len();
+    let editor = super::preview::code(app, id, editor.problems(problems));
+    iced::widget::stack![
+        editor,
+        container(inspection(app, count))
+            .align_right(Length::Fill)
+            .padding(Padding {
+                top: 4.0,
+                right: 18.0,
+                bottom: 0.0,
+                left: 0.0,
+            }),
+    ]
+    .into()
+}
+
+/// A check when the linter found nothing; otherwise the count, which opens
+/// Problems, and arrows to step through the findings.
+fn inspection(app: &App, count: usize) -> El<'_> {
+    let t = app.tokens;
+    if count == 0 {
+        return container(Icon::Check.view(14.0).color(t.success))
+            .center_x(24)
+            .center_y(24)
+            .into();
+    }
+    let summary = button(
+        row![
+            Icon::AlertTriangle.view(13.0).color(t.warning),
+            label(count.to_string(), TextSize::Small, t.text_dim),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center),
+    )
+    .height(24)
+    .padding([0, 5])
+    .style(style::ghost(t, false))
+    .on_press(Message::Command(Command::Tool(Tool::Problems)));
+    let step = |icon: Icon, command: Command| {
+        tip(
+            t,
+            super::icon_button(t, icon, 20.0, Some(Message::Command(command))),
+            command.label(),
+            app.keymap.shortcut(command),
+            Position::Bottom,
+        )
+    };
+    row![
+        summary,
+        step(Icon::ChevronUp, Command::PreviousProblem),
+        step(Icon::ChevronDown, Command::NextProblem),
+    ]
+    .spacing(1)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// The empty editor: JetBrains-style shortcut hints.

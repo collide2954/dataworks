@@ -307,6 +307,7 @@ fn command_icon(c: Command, app: &App) -> Icon {
         Command::FindNext | Command::MoveLineDown => Icon::ArrowDown,
         Command::FindPrevious | Command::MoveLineUp => Icon::ArrowUp,
         Command::Replace => Icon::ArrowUpDown,
+        Command::NextProblem | Command::PreviousProblem => Icon::AlertTriangle,
         Command::CommentLine | Command::ReformatCode => Icon::Code,
         Command::DuplicateLine => Icon::Layers,
         Command::FindAction => Icon::Command,

@@ -3,7 +3,8 @@
 //! columns (tabs to the next stop, wide characters as two), grapheme
 //! boundaries and word classes.
 
-use ropey::{Rope, RopeSlice};
+use ropey::Rope;
+pub use ropey::RopeSlice;
 use unicode_segmentation::GraphemeCursor;
 use unicode_width::UnicodeWidthChar;
 

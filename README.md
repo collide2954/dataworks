@@ -76,7 +76,9 @@ line, one column per line in a longer select list, subqueries and CTEs
 indented. Problems lists SQL that runs but likely does not do what it says,
 such as `= NULL`, `NOT IN` over a subquery that can return a `NULL`, a join
 without a condition, `SELECT *` over a join and a CTE that nothing reads; a
-click selects the code.
+click selects the code. The code itself is underlined, and the corner of the
+editor counts the findings, with arrows that step through them (F2,
+Shift+F2).
 
 Rest the pointer on a data file in the Project tree and a card shows its size,
 rows, columns and types and its first rows; rest it on a tab and the card says
@@ -92,7 +94,7 @@ previews turns the cards off.
 Python, SQL and other text files open in DataWorks's own editor, which uses a
 rope buffer and its own Python and SQL lexers, and lays out only the visible
 lines. A 100 MB file opens in about 50 ms. It has multiple carets, folding,
-find and replace, and the JetBrains editing keys. Files are saved
+indent guides, find and replace, and the JetBrains editing keys. Files are saved
 automatically, as in JetBrains IDEs.
 
 ### Running code

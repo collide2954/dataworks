@@ -60,6 +60,12 @@ pub struct Palette {
     pub fold: Color,
     /// Behind the folded-text placeholder.
     pub fold_background: Color,
+    /// Indent guides.
+    pub guide: Color,
+    /// The guide of the caret's block.
+    pub guide_active: Color,
+    /// The wavy line under problems.
+    pub problem: Color,
 }
 
 impl Palette {
@@ -76,6 +82,9 @@ impl Palette {
             caret: t.text,
             fold: t.text_dim,
             fold_background: mix(t.bg_base, t.text, 0.08),
+            guide: with_alpha(t.text, 0.08),
+            guide_active: with_alpha(t.text, 0.24),
+            problem: t.warning,
         }
     }
 
@@ -321,6 +330,7 @@ pub struct CodeEditor<'a, Message> {
     on_action: Box<dyn Fn(Action) -> Message + 'a>,
     key_binding: Option<KeyBinding<'a, Message>>,
     on_hover: Option<OnHover<'a, Message>>,
+    problems: Vec<Range<usize>>,
     id: Option<widget::Id>,
     palette: Palette,
     metrics: Metrics,
@@ -337,6 +347,7 @@ impl<'a, Message> CodeEditor<'a, Message> {
             on_action: Box::new(on_action),
             key_binding: None,
             on_hover: None,
+            problems: Vec::new(),
             id: None,
             palette: Palette::new(Tokens::DARK),
             metrics: Metrics::default(),
@@ -365,6 +376,13 @@ impl<'a, Message> CodeEditor<'a, Message> {
     #[must_use]
     pub fn on_hover(mut self, f: impl Fn(Option<Range<usize>>) -> Message + 'a) -> Self {
         self.on_hover = Some(Box::new(f));
+        self
+    }
+
+    /// Underlines `problems`, characters of the text in order of start.
+    #[must_use]
+    pub fn problems(mut self, problems: Vec<Range<usize>>) -> Self {
+        self.problems = problems;
         self
     }
 
@@ -746,6 +764,7 @@ where
                 font: self.font,
                 caret,
                 hover_gutter,
+                problems: &self.problems,
             },
         );
     }

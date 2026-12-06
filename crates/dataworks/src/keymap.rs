@@ -29,6 +29,8 @@ pub(crate) enum Command {
     MoveLineUp,
     MoveLineDown,
     ReformatCode,
+    NextProblem,
+    PreviousProblem,
     Undo,
     Redo,
     FindAction,
@@ -51,7 +53,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Find Action lists them.
-    pub(crate) const ALL: [Self; 41] = [
+    pub(crate) const ALL: [Self; 43] = [
         Self::SearchEverywhere,
         Self::GoToFile,
         Self::GoToColumn,
@@ -65,6 +67,8 @@ impl Command {
         Self::MoveLineUp,
         Self::MoveLineDown,
         Self::ReformatCode,
+        Self::NextProblem,
+        Self::PreviousProblem,
         Self::Undo,
         Self::Redo,
         Self::FindAction,
@@ -111,6 +115,8 @@ impl Command {
             Self::MoveLineUp => "Move Line Up",
             Self::MoveLineDown => "Move Line Down",
             Self::ReformatCode => "Reformat Code",
+            Self::NextProblem => "Next Highlighted Error",
+            Self::PreviousProblem => "Previous Highlighted Error",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::FindAction => "Find Action…",
@@ -350,6 +356,8 @@ impl Keymap {
                 (c(Up).alt().shift(), Command::MoveLineUp),
                 (c(Down).alt().shift(), Command::MoveLineDown),
                 (c(Char('l')).alt().logo(), Command::ReformatCode),
+                (c(F(2)), Command::NextProblem),
+                (c(F(2)).shift(), Command::PreviousProblem),
                 (c(Char('a')).shift().logo(), Command::FindAction),
                 (c(Char('1')).logo(), Command::Tool(Tool::Project)),
                 (c(Char('4')).logo(), Command::Tool(Tool::Console)),
@@ -385,6 +393,8 @@ impl Keymap {
                 (c(Up).alt().shift(), Command::MoveLineUp),
                 (c(Down).alt().shift(), Command::MoveLineDown),
                 (c(Char('l')).ctrl().alt(), Command::ReformatCode),
+                (c(F(2)), Command::NextProblem),
+                (c(F(2)).shift(), Command::PreviousProblem),
                 (c(Char('a')).ctrl().shift(), Command::FindAction),
                 (c(Char('1')).alt(), Command::Tool(Tool::Project)),
                 (c(Char('4')).alt(), Command::Tool(Tool::Console)),

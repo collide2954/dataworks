@@ -201,7 +201,9 @@ fn screen(editor: &Editor, top: usize) -> usize {
     let end = (top + SCREEN_LINES).min(editor.line_count());
     let spans: usize = editor.highlight(top..end).iter().map(Vec::len).sum();
     let text: usize = (top..end).map(|l| editor.line(l).len()).sum();
-    spans + text
+    let lines: Vec<usize> = (top..end).collect();
+    let guides = dataworks_editor::guides(editor.rope(), &lines, top + SCREEN_LINES / 2);
+    spans + text + guides.levels.len()
 }
 
 /// The median of `runs` timings of `f`.

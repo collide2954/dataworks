@@ -2,8 +2,12 @@
 //! Painting the editor: only the rows on screen, and of those only the
 //! columns on screen.
 
-use dataworks_editor::text::{char_width, content, display_column, display_width};
-use dataworks_editor::{Editor, Selection, Span, foldable};
+use std::ops::Range;
+
+use dataworks_editor::text::{
+    RopeSlice, TAB_WIDTH, char_width, content, display_column, display_width,
+};
+use dataworks_editor::{Editor, Guides, Selection, Span, foldable, guides};
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::text::{self, Text};
 use iced::alignment::Vertical;
@@ -24,6 +28,8 @@ pub(super) struct Scene<'a> {
     pub caret: bool,
     /// Whether the pointer is over the gutter, which shows fold markers.
     pub hover_gutter: bool,
+    /// Code to underline, characters in order of start.
+    pub problems: &'a [Range<usize>],
 }
 
 /// The lines on screen, a row each.
@@ -53,11 +59,23 @@ pub(super) fn paint<R: text::Renderer<Font = Font>>(r: &mut R, s: &Scene<'_>) {
     let (rows, _) = s.grid.fits();
     let lines = lines_on_screen(s.editor, rows);
     let spans = highlights(s.editor, &lines);
+    let caret_line = s
+        .editor
+        .rope()
+        .char_to_line(s.editor.selections().primary().head);
+    let guides = guides(s.editor.rope(), &lines, caret_line);
     r.with_layer(s.grid.bounds, |r| {
         #[allow(clippy::cast_precision_loss, reason = "screen rows")]
         for (i, (&line, spans)) in lines.iter().zip(&spans).enumerate() {
             let y = s.grid.top + i as f32 * s.grid.line;
-            Row { scene: s, line, y }.paint(r, spans);
+            Row {
+                scene: s,
+                line,
+                y,
+                guides: &guides,
+                levels: guides.levels[i],
+            }
+            .paint(r, spans);
         }
     });
 }
@@ -67,6 +85,9 @@ struct Row<'a, 'b> {
     scene: &'b Scene<'a>,
     line: usize,
     y: f32,
+    guides: &'b Guides,
+    /// How many indent guides this row has.
+    levels: usize,
 }
 
 impl Row<'_, '_> {
@@ -143,7 +164,9 @@ impl Row<'_, '_> {
                 };
                 Self::fill(r, self.rect(self.x(from), self.x(to)), palette.selection);
             }
+            self.guides(r);
             self.text(r, spans);
+            self.problems(r, start, end, text);
             if e.folds().is_folded(self.line) {
                 self.placeholder(r, display_width(text));
             }
@@ -163,6 +186,62 @@ impl Row<'_, '_> {
         });
         if grid.gutter {
             self.gutter(r, has_caret);
+        }
+    }
+
+    /// The indent guides, a hairline a little right of each level's
+    /// column, as JetBrains IDEs draw them.
+    fn guides<R: renderer::Renderer>(&self, r: &mut R) {
+        let palette = self.scene.palette;
+        for level in 0..self.levels {
+            let column = level * TAB_WIDTH;
+            let active = self
+                .guides
+                .active
+                .as_ref()
+                .is_some_and(|(c, lines)| *c == column && lines.contains(&self.line));
+            let x = self.x(column).round() + 2.0;
+            let color = if active {
+                palette.guide_active
+            } else {
+                palette.guide
+            };
+            Self::fill(r, self.rect(x, x + 1.0), color);
+        }
+    }
+
+    /// A wavy line under the problems on this line, characters
+    /// `start..end` of the text.
+    fn problems<R: renderer::Renderer>(
+        &self,
+        r: &mut R,
+        start: usize,
+        end: usize,
+        text: RopeSlice<'_>,
+    ) {
+        let problems = self.scene.problems;
+        let first = problems.partition_point(|p| p.end < start);
+        for p in problems[first..].iter().take_while(|p| p.start <= end) {
+            let from = display_column(text, p.start.max(start) - start);
+            let to = display_column(text, p.end.min(end) - start).max(from + 1);
+            self.wave(r, self.x(from), self.x(to));
+        }
+    }
+
+    /// A zigzag two pixels high from `x0` to `x1` along the row's bottom.
+    #[allow(clippy::cast_precision_loss, reason = "a few hundred pixels")]
+    fn wave<R: renderer::Renderer>(&self, r: &mut R, x0: f32, x1: f32) {
+        const STEPS: [f32; 4] = [0.0, 1.0, 2.0, 1.0];
+        let base = self.y + self.scene.grid.line - 3.0;
+        let x0 = x0.round();
+        let mut i = 0;
+        while x0 + (i as f32) < x1 {
+            let bounds = Rectangle::new(
+                Point::new(x0 + i as f32, base + STEPS[i % STEPS.len()] - 1.0),
+                Size::new(1.0, 1.0),
+            );
+            Self::fill(r, bounds, self.scene.palette.problem);
+            i += 1;
         }
     }
 
