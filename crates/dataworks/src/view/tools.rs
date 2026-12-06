@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Tool-window stripes and the contents of every tool window.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use dataworks_ui::{Icon, Tokens, fonts, hover, style};
 use iced::widget::{
@@ -17,7 +17,7 @@ use super::{
 use crate::app::focus::TREE;
 use crate::app::{
     App, BalloonEvent, EnvEvent, EnvJob, ExportEvent, Level, MenuEvent, MenuTarget, Message,
-    PreviewEvent, Run, RunEvent, RunStatus, TabContent, TreeDragEvent, speed_match,
+    PreviewEvent, Run, RunEvent, RunStatus, TabContent, TableRef, TreeDragEvent, speed_match,
 };
 use crate::explorer::Node;
 use crate::keymap::Command;
@@ -518,7 +518,9 @@ fn table_rows<'a>(
         return rows;
     };
     let open = app.expanded_tables.contains(&first.path);
-    rows = rows.push(tree_button(
+    let name = table_name(app, first);
+    let menu = table_menu(None, name.clone(), Some(first.path.clone()));
+    let row = tree_button(
         t,
         1,
         row![
@@ -530,17 +532,27 @@ fn table_rows<'a>(
             .view(12.0)
             .color(t.text_faint),
             Icon::Table.view(14.0).color(t.accent),
-            label(table_name(app, first), TextSize::Body, t.text),
+            label(name, TextSize::Body, t.text),
         ],
         Lit::No,
         Message::ToggleTable(first.path.clone()),
-    ));
+    );
+    rows = rows.push(mouse_area(row).on_right_press(menu));
     if open {
         for c in group {
             rows = rows.push(column_row(t, 2, c.kind, &c.name, &c.dtype));
         }
     }
     rows
+}
+
+/// Opens the menu of a table in the Database tool window.
+fn table_menu(database: Option<String>, name: String, file: Option<PathBuf>) -> Message {
+    Message::Menu(MenuEvent::Open(MenuTarget::Table(TableRef {
+        database,
+        name,
+        file,
+    })))
 }
 
 /// The name SQL knows the file of `column` by: its view, else its stem.
@@ -621,7 +633,7 @@ fn database_rows<'a>(
         // Expansion is kept by path: the file, then the table's name.
         let key = path.join(&table.name);
         let open = app.expanded_tables.contains(&key);
-        rows = rows.push(tree_button(
+        let row = tree_button(
             t,
             1,
             row![
@@ -631,7 +643,9 @@ fn database_rows<'a>(
             ],
             Lit::No,
             Message::ToggleTable(key),
-        ));
+        );
+        let menu = table_menu(Some(name.to_owned()), table.name.clone(), None);
+        rows = rows.push(mouse_area(row).on_right_press(menu));
         if open {
             for c in &table.columns {
                 rows = rows.push(column_row(t, 2, c.kind(), &c.name, &c.dtype));

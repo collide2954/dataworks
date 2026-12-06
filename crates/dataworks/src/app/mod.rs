@@ -76,7 +76,7 @@ pub(crate) use goto::{GO_TO_INPUT, GoToEvent};
 pub(crate) use help::{Help, HelpEvent, HelpPage, REPOSITORY};
 use lines::LineEdit;
 pub(crate) use lint::Lints;
-pub(crate) use menu::{MenuEvent, PROMPT_INPUT, PromptEvent, Target as MenuTarget};
+pub(crate) use menu::{MenuEvent, PROMPT_INPUT, PromptEvent, TableRef, Target as MenuTarget};
 pub(crate) use navigate::{
     LIST_HEIGHT as NAV_LIST_HEIGHT, LIST_PAD as NAV_LIST_PAD, NAV_INPUT, NAV_LIST, NavEvent,
     NavIcon, NavItem, Navigator, Preview, ROW as NAV_ROW,

@@ -77,6 +77,8 @@ pub(crate) enum SqlEvent {
     Complete(TabId, Completing),
     /// Views were brought in step with files changed on disk.
     Resynced(Result<Resynced, String>),
+    /// Open a console named `.0` on the table SQL knows as `.1`.
+    Console(String, String),
 }
 
 /// What to do with a console's completion popup.
@@ -482,6 +484,9 @@ impl App {
                 Task::none()
             }
             SqlEvent::Run(id) => self.run_console(id, false),
+            SqlEvent::Console(title, table) => {
+                self.named_console(&title, &format!("SELECT *\nFROM {table}\nLIMIT 100;\n"))
+            }
             SqlEvent::Done(id, result) => {
                 self.query_done(id, result);
                 Task::batch([self.ensure_page(id), self.maybe_capture()])

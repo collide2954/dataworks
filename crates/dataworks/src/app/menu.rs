@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use dataworks_data::ColumnKind;
 use dataworks_platform::Platform;
-use dataworks_sql::names::quote_identifier;
+use dataworks_sql::names::{identifier, quote_identifier};
 use dataworks_ui::Icon;
 use dataworks_ui::grid::SortOrder;
 use dataworks_ui::menu::{self, Entry, Item};
@@ -69,6 +69,35 @@ pub(crate) enum Target {
     RunWidget,
     /// The tab bar's Show Hidden Tabs button: the tabs that did not fit.
     HiddenTabs(Vec<TabId>),
+    /// A table of the Database tool window.
+    Table(TableRef),
+}
+
+/// A table of the Database tool window: the database it is in when that
+/// is an attached file, its name, and the workspace file it reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TableRef {
+    pub database: Option<String>,
+    pub name: String,
+    pub file: Option<PathBuf>,
+}
+
+impl TableRef {
+    /// The name SQL reaches it by: `database.table` for an attached file,
+    /// quoted only where a bare name would not parse.
+    pub(crate) fn sql_name(&self) -> String {
+        let part = |s: &str| {
+            if identifier(s) == s {
+                s.to_owned()
+            } else {
+                quote_identifier(s)
+            }
+        };
+        match &self.database {
+            Some(db) => format!("{}.{}", part(db), part(&self.name)),
+            None => part(&self.name),
+        }
+    }
 }
 
 /// An open menu.
@@ -212,6 +241,7 @@ impl App {
             Target::ToolWindow(tool) => self.tool_entries(*tool),
             Target::RunWidget => self.run_widget_entries(),
             Target::HiddenTabs(ids) => self.hidden_tab_entries(ids),
+            Target::Table(table) => Self::table_entries(table),
         };
         menu::tidy(entries)
     }
@@ -667,6 +697,7 @@ impl App {
                 return task;
             }
             Target::Tree(_)
+            | Target::Table(_)
             | Target::Plot(_)
             | Target::ToolWindow(_)
             | Target::RunWidget

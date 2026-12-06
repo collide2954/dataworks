@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A tool window's Options menu (the ⋮ in its header), as in JetBrains
 //! IDEs: what the window can do, then Hide; and the More Actions menu of
-//! the main toolbar's run widget.
+//! the main toolbar's run widget; and the menu of a table in the Database
+//! tool window.
 
 use dataworks_ui::Icon;
 use dataworks_ui::menu::{Entry, Item};
 use iced::Task;
 
-use super::menu::MenuEvent;
+use super::menu::{MenuEvent, TableRef};
+use super::sql::SqlEvent;
 use super::{App, EnvEvent, Language, Message, PythonEvent, RunEvent, RunStatus, TabContent};
 use crate::keymap::Command;
 use crate::tools::Tool;
@@ -140,6 +142,30 @@ impl App {
             .collect()
     }
 
+    /// A table's menu, as in DataGrip: open its file, query it in a new
+    /// console, copy the name SQL knows it by.
+    pub(super) fn table_entries(table: &TableRef) -> Vec<Entry<Message>> {
+        let name = table.sql_name();
+        let mut e: Vec<Entry<Message>> = table
+            .file
+            .iter()
+            .map(|f| Item::new("Open", Message::Open(f.clone())).into())
+            .collect();
+        e.extend([
+            Item::new(
+                "New Query Console",
+                Message::Sql(SqlEvent::Console(table.name.clone(), name.clone())),
+            )
+            .icon(Icon::SquareTerminal)
+            .into(),
+            Entry::Separator,
+            Item::new("Copy Name", Message::Menu(MenuEvent::CopyText(name)))
+                .icon(Icon::Copy)
+                .into(),
+        ]);
+        e
+    }
+
     pub(super) fn tool_action(&mut self, action: ToolAction) -> Task<Message> {
         match action {
             ToolAction::CollapseAll => self.explorer.collapse_all(),
@@ -233,6 +259,45 @@ mod tests {
                 "Install Environment",
                 "Python Console"
             ]
+        );
+    }
+
+    #[test]
+    fn tables_have_a_menu() {
+        let (_d, mut a, _id) = ready();
+        let file = TableRef {
+            database: None,
+            name: "trips".into(),
+            file: Some("/w/trips.parquet".into()),
+        };
+        let attached = TableRef {
+            database: Some("ware house".into()),
+            name: "drivers".into(),
+            file: None,
+        };
+        assert_eq!(file.sql_name(), "trips", "bare where it can be");
+        assert_eq!(
+            attached.sql_name(),
+            "\"ware house\".drivers",
+            "quoted where not"
+        );
+        let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::Table(file))));
+        assert_eq!(labels(&a), ["Open", "New Query Console", "Copy Name"]);
+        let _task = a.update(Message::Menu(MenuEvent::Open(MenuTarget::Table(attached))));
+        assert_eq!(labels(&a), ["New Query Console", "Copy Name"], "no file");
+        let _task = a.update(Message::Sql(SqlEvent::Console(
+            "drivers".into(),
+            "w.drivers".into(),
+        )));
+        let tab = a.active_tab().unwrap();
+        assert_eq!(tab.title, "drivers", "named after the table");
+        let TabContent::Console(c) = &tab.content else {
+            panic!("a console");
+        };
+        assert_eq!(
+            c.editor.text(),
+            "SELECT *\nFROM w.drivers\nLIMIT 100;\n",
+            "querying it"
         );
     }
 }
