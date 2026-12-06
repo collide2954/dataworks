@@ -61,6 +61,8 @@ pub(crate) enum Target {
     Cell(TabId, u64, usize),
     /// A plot in the Python Console.
     Plot(iced::advanced::image::Id),
+    /// A tool window's Options button.
+    ToolWindow(crate::tools::Tool),
 }
 
 /// An open menu.
@@ -99,6 +101,8 @@ pub(crate) enum MenuEvent {
     FilterBy(TabId, u64, usize, bool),
     CopyRow(TabId, u64),
     Ask(Prompt),
+    /// An item of a tool window's Options menu.
+    Tool(super::toolmenu::ToolAction),
 }
 
 /// A question a menu item asks before acting.
@@ -192,6 +196,7 @@ impl App {
             Target::Header(id, col) => self.header_entries(*id, *col),
             Target::Cell(id, row, col) => self.cell_entries(*id, *row, *col),
             Target::Plot(id) => self.plot_entries(*id),
+            Target::ToolWindow(tool) => self.tool_entries(*tool),
         };
         menu::tidy(entries)
     }
@@ -638,7 +643,7 @@ impl App {
                 });
                 return task;
             }
-            Target::Tree(_) | Target::Plot(_) => {}
+            Target::Tree(_) | Target::Plot(_) | Target::ToolWindow(_) => {}
         }
         self.menus.open = Some(Menu {
             target,
@@ -660,6 +665,7 @@ impl App {
                 Task::none()
             }
             MenuEvent::SelectInProject(path) => self.select_in_project(path),
+            MenuEvent::Tool(action) => self.tool_action(action),
             MenuEvent::CloseOthers(id) => self.close_where(|_, t| t.id != id && !t.pinned),
             MenuEvent::CloseAll => self.close_where(|_, _| true),
             MenuEvent::CloseRight(id) => {

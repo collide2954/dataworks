@@ -308,12 +308,30 @@ pub fn right_clicks<'a, Message: Clone + 'a>(
     Element::new(RightClicks {
         content: content.into(),
         on_press: Box::new(on_press),
+        below: false,
+    })
+}
+
+/// Wraps a button that opens a menu, sending `on_press` with the window
+/// position of its bottom-left corner, where the menu goes, when the left
+/// button goes down on it.
+pub fn opens_below<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_press: impl Fn(Point) -> Message + 'a,
+) -> Element<'a, Message> {
+    Element::new(RightClicks {
+        content: content.into(),
+        on_press: Box::new(on_press),
+        below: true,
     })
 }
 
 struct RightClicks<'a, Message> {
     content: Element<'a, Message>,
     on_press: Box<dyn Fn(Point) -> Message + 'a>,
+    /// A left press on it, reporting its bottom-left corner, rather than
+    /// a right press anywhere.
+    below: bool,
 }
 
 impl<Message: Clone> Widget<Message, Theme, iced::Renderer> for RightClicks<'_, Message> {
@@ -363,10 +381,19 @@ impl<Message: Clone> Widget<Message, Theme, iced::Renderer> for RightClicks<'_, 
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) = event
-            && let Some(at) = cursor.position()
-        {
-            shell.publish((self.on_press)(at));
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if !self.below => {
+                if let Some(at) = cursor.position() {
+                    shell.publish((self.on_press)(at));
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if self.below && cursor.is_over(layout.bounds()) =>
+            {
+                let b = layout.bounds();
+                shell.publish((self.on_press)(Point::new(b.x, b.y + b.height)));
+            }
+            _ => {}
         }
         self.content.as_widget_mut().update(
             &mut tree.children[0],

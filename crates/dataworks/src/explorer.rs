@@ -144,6 +144,12 @@ impl Explorer {
         }
     }
 
+    /// Closes every folder but the root.
+    pub(crate) fn collapse_all(&mut self) {
+        let root = self.root.clone();
+        self.expanded.retain(|p| Some(p) == root.as_ref());
+    }
+
     /// Whether `dir` is expanded.
     pub(crate) fn is_expanded(&self, dir: &Path) -> bool {
         self.expanded.contains(dir)

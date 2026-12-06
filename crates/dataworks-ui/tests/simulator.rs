@@ -32,6 +32,7 @@ enum Msg {
     Sorted(usize),
     Hovered(Option<grid::Hover>),
     Bar(Action),
+    At(Point),
 }
 
 fn settings() -> iced::Settings {
@@ -498,5 +499,34 @@ fn fading_highlights_land_on_the_instant_ones() {
             .matches_image(dir.join("unlit"))
             .unwrap(),
         "unlit the same"
+    );
+}
+
+#[test]
+fn a_menu_button_reports_where_its_menu_goes() {
+    use iced::widget::{column, container};
+    let below = |label| {
+        dataworks_ui::menu::opens_below(
+            container(iced::widget::text(label)).width(80).height(20),
+            Msg::At,
+        )
+    };
+    let right = dataworks_ui::menu::right_clicks(column![below("a"), below("b")], Msg::At);
+    let mut ui = sim(Size::new(200.0, 100.0), right);
+    // A left press on the second: its bottom-left corner.
+    ui.point_at(Point::new(10.0, 30.0));
+    ui.simulate(iced_test::simulator::click());
+    // A right press anywhere: where it was.
+    ui.point_at(Point::new(150.0, 90.0));
+    ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Right,
+    ))]);
+    let got: Vec<Msg> = ui.into_messages().collect();
+    assert_eq!(
+        got,
+        [
+            Msg::At(Point::new(0.0, 40.0)),
+            Msg::At(Point::new(150.0, 90.0))
+        ]
     );
 }

@@ -6,7 +6,7 @@ Each milestone ships with screenshots, benchmarks and green quality gates.
 - [x] Workspace, strict lint/coverage/mutation/visual gates, CI on Windows, macOS and Linux
 - [x] Design system: dark-first tokens (WCAG-checked), Inter, JetBrains Mono, Lucide icons
 - [x] JetBrains Islands layout: main toolbar (project, branch, run widgets), tool-window stripes, rounded islands
-- [x] Tool windows: Project, Database, Packages, Console, Problems, Column Inspector, Notifications (and an empty Terminal placeholder)
+- [x] Tool windows: Project, Database, Packages, Console, Problems, Column Inspector, Notifications (and an empty Terminal placeholder), each with an Options menu (⋮)
 - [x] Search Everywhere (Double Shift) over files, every dataset's columns, and actions; JetBrains default keymap; the letters each result matched are marked, as in JetBrains IDEs
 - [x] Idiomatic custom title bars: macOS traffic lights, Windows 11 captions, Linux CSD with GNOME button layout
 - [x] Virtualized GPU data grid (f64 scroll math, placeholder rows, scrollbar drag, smooth wheel scrolling)

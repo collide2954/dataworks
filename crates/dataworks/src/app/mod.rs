@@ -27,6 +27,7 @@ mod split;
 mod sql;
 mod switcher;
 mod tabs;
+mod toolmenu;
 mod transitions;
 mod treedrag;
 mod watch;
