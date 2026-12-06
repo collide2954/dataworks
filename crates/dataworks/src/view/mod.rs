@@ -1150,6 +1150,65 @@ mod tests {
         render(&starting); // starting, light
     }
 
+    /// The completion popup of a Python file: under the word, above it at
+    /// the bottom of the editor, and a hint when there is no console.
+    #[test]
+    fn renders_runtime_completion() {
+        use crate::app::{Completing, CompletionPopup, TabContent};
+        use dataworks_protocol::{CompletionItem, CompletionKind};
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("a.py");
+        std::fs::write(&file, "x = 1\n".repeat(200)).unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let id = open_now(&mut a, file);
+        let _task = a.update(Message::CompleteDocument(id, Completing::Open));
+        render(&a); // the hint: no console yet
+        let kinds = [
+            CompletionKind::Variable,
+            CompletionKind::Function,
+            CompletionKind::Method,
+            CompletionKind::Module,
+            CompletionKind::Class,
+            CompletionKind::Column,
+            CompletionKind::Keyword,
+            CompletionKind::Parameter,
+            CompletionKind::Other,
+        ];
+        let items: Vec<CompletionItem> = kinds
+            .iter()
+            .cycle()
+            .take(12)
+            .enumerate()
+            .map(|(i, &kind)| CompletionItem {
+                label: format!("name{i}"),
+                kind,
+                detail: (i % 2 == 0).then(|| "int".to_owned()),
+                insert_text: None,
+            })
+            .collect();
+        for line in [0, 30] {
+            for tab in a.tabs.iter_mut().filter(|t| t.id == id) {
+                if let TabContent::Document(doc) = &mut tab.content {
+                    doc.completion = Some(CompletionPopup::of(items.clone(), line, 2));
+                }
+            }
+            render(&a); // below the word near the top, above it lower down
+        }
+        for _ in 0..11 {
+            let _task = a.update(Message::CompleteDocument(id, Completing::Down));
+        }
+        let _task = a.update(Message::CompleteDocument(id, Completing::Up));
+        render(&a); // scrolled to the selection
+        let _task = a.update(Message::CompleteDocument(id, Completing::Accept));
+        assert!(
+            a.document(id).is_some_and(|d| d.completion.is_none()),
+            "accepted"
+        );
+    }
+
     /// SQL editors underline what the linter found and count it in the
     /// inspection widget, whose arrows step through the findings.
     #[test]

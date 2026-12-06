@@ -20,8 +20,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use dataworks_protocol::{
-    Capability, ClientInfo, ExecStatus, Frame, FrameDecoder, Message, PROTOCOL_VERSION, RequestId,
-    StreamName, encode_message,
+    Capability, ClientInfo, CompletionItem, CompletionKind, ExecStatus, Frame, FrameDecoder,
+    Message, PROTOCOL_VERSION, RequestId, StreamName, encode_message,
 };
 
 /// How long one reply may take: R starts in about a second, CI is slow.
@@ -53,6 +53,8 @@ struct Profile {
     interleaved: &'static str,
     /// Prints `a` without a line break, then `b` with one.
     partial: &'static str,
+    /// Code ending in `fa`, the start of a column of `trips`.
+    column: &'static str,
 }
 
 const PYTHON: Profile = Profile {
@@ -64,12 +66,13 @@ const PYTHON: Profile = Profile {
     value: "6 * 7",
     stderr: "import sys\nsys.stderr.write('oops\\n')",
     error: "def f():\n    raise ValueError('boom')\nf()",
-    bind: "n = 3\ntrips = None",
+    bind: "n = 3\ntrips = {'city': ['a', 'b', 'c'], 'fare': [1.5, 2, 3.25]}",
     slow: "import time\ntime.sleep(60)",
     long: |n| format!("print('x' * {n})\nprint('ü€😀')"),
     plot: "import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])",
     interleaved: "import sys\nprint('one')\nsys.stderr.write('two\\n')\nprint('three')",
     partial: "print('a', end='')\nprint('b')",
+    column: "trips['fa",
 };
 
 const R: Profile = Profile {
@@ -87,6 +90,7 @@ const R: Profile = Profile {
     plot: "plot(1:10)",
     interleaved: "cat('one\\n')\nmessage('two')\ncat('three\\n')",
     partial: "cat('a')\ncat('b\\n')",
+    column: "trips$fa",
 };
 
 /// A running agent.
@@ -682,5 +686,73 @@ fn exports_data_frames_as_files() {
             matches!(a.recv(), Message::Error { id: got, .. } if got == id),
             "a missing variable is an error"
         );
+    });
+}
+
+/// Asks for completions of `code` with the cursor at its end; returns the
+/// part replaced and the labels offered.
+fn complete(a: &mut Agent, code: &str) -> (String, Vec<CompletionItem>) {
+    let id = a.id();
+    let cursor = u32::try_from(code.len()).unwrap();
+    a.send(&Message::Complete {
+        id,
+        code: code.to_owned(),
+        cursor,
+    });
+    let Message::Completions {
+        id: got,
+        replace,
+        items,
+    } = a.recv()
+    else {
+        panic!("a completions reply");
+    };
+    assert_eq!(got, id, "the id is echoed");
+    assert_eq!(replace.end, cursor, "the range ends at the cursor");
+    let start = usize::try_from(replace.start).unwrap();
+    assert!(
+        code.is_char_boundary(start),
+        "the range starts on a character"
+    );
+    (code[start..].to_owned(), items)
+}
+
+#[test]
+fn completes_names_and_columns() {
+    each(|p, a| {
+        assert!(
+            a.capabilities.contains(&Capability::Complete),
+            "{}: declares complete",
+            p.language
+        );
+        assert_eq!(status(&a.execute(p.bind)), ExecStatus::Ok, "{}", p.language);
+        // A character of several bytes before the cursor checks the offsets
+        // are counted in bytes.
+        let (typed, items) = complete(a, "# ü€😀\ntri");
+        assert_eq!(typed, "tri", "{}: the word typed is replaced", p.language);
+        let trips = items.iter().find(|i| i.label == "trips");
+        assert!(
+            trips.is_some(),
+            "{}: trips is offered: {items:?}",
+            p.language
+        );
+        let (typed, items) = complete(a, p.column);
+        assert_eq!(typed, "fa", "{}: the column typed is replaced", p.language);
+        let fare = items
+            .iter()
+            .find(|i| i.label == "fare")
+            .unwrap_or_else(|| panic!("{}: fare is offered: {items:?}", p.language));
+        assert_eq!(
+            fare.insert_text.as_deref().unwrap_or("fare"),
+            "fare",
+            "{}",
+            p.language
+        );
+        if p.language == "r" {
+            assert_eq!(fare.kind, CompletionKind::Column, "a data.frame column");
+            assert_eq!(fare.detail.as_deref(), Some("numeric"), "its class");
+        }
+        let (_, items) = complete(a, "");
+        assert!(items.len() <= 200, "{}: a bounded list", p.language);
     });
 }

@@ -6,6 +6,7 @@ mod balloon;
 mod cells;
 mod chart;
 mod clean;
+mod complete;
 mod console;
 mod document;
 mod env;
@@ -66,6 +67,7 @@ use dataworks_sql::names::is_database;
 pub(crate) use balloon::{BalloonEvent, TICK as BALLOON_TICK};
 pub(crate) use chart::{Bars, bars};
 pub(crate) use clean::{Action, CleanEvent, CleanForm};
+pub(crate) use complete::{Popup as CompletionPopup, kind_name as completion_kind_name};
 pub(crate) use console::{
     ConsoleEvent, Consoles, Entry as ConsoleEntry, Lang, Session, SessionStatus,
 };
@@ -330,6 +332,8 @@ pub(crate) enum Message {
     SplitDone,
     /// An edit in a document tab.
     Edit(TabId, dataworks_editor::Action),
+    /// Acts on a document's completion popup.
+    CompleteDocument(TabId, Completing),
     /// Project state, consoles and documents were written; the stamps of
     /// the files written.
     Saved(Result<Vec<(PathBuf, Stamp)>, String>),
@@ -486,6 +490,9 @@ pub(crate) struct App {
     pending_select: Option<usize>,
     /// `--run` or `--run-cells`: what to run once the first file opens.
     pending_run: Option<FirstRun>,
+    /// `--type`: text to type at the end of the first file once its run
+    /// is over, and the file's tab.
+    pending_type: Option<String>,
     /// A tab and the 1-based line to select once it opens.
     pending_line: Option<(TabId, usize)>,
     /// Documents closed with edits not yet written.
@@ -566,15 +573,14 @@ impl App {
             pending_select: args.select_column,
             closed_documents: Vec::new(),
             pending_run: FirstRun::asked(args.run, args.run_cells),
+            pending_type: args.type_text,
             pending_line: None,
             pending_filter: args.filter,
             screenshot: args.screenshot,
         };
         app.welcome();
         let restored = app.restore();
-        if let Some(tool) = args.tool {
-            app.tools.show(tool);
-        }
+        args.tool.into_iter().for_each(|tool| app.tools.show(tool));
         app.load_settings(args.theme);
         let task = app.start(args.open, root.as_deref(), args.dialog, args.sql.as_deref());
         let run = app.go_to(args.line, args.task);
@@ -1170,7 +1176,8 @@ impl App {
             Message::Indexed(result) => self.indexed(result),
             Message::Watch(event) => self.watch_event(event),
             Message::Env(event) => self.env_event(event),
-            Message::Edit(id, action) => self.edit(id, action),
+            Message::Edit(id, action) => self.edit_document(id, action),
+            Message::CompleteDocument(id, action) => self.complete_document(id, action),
             Message::Run(event) => self.run_event(event),
             Message::Console(lang, event) => self.console_event(lang, event),
             Message::GoTo(event) => self.go_to_event(event),

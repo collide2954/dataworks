@@ -37,6 +37,8 @@ pub(crate) struct Document {
     pub cells: Vec<usize>,
     /// The editor revision `cells` was found at.
     cells_at: Option<u64>,
+    /// Completions from the language's console, under the caret.
+    pub completion: Option<super::complete::Popup>,
 }
 
 /// The widget id of the editor showing tab `id`, for focusing it.
@@ -138,6 +140,7 @@ impl Document {
             crlf: text.contains("\r\n"),
             cells: Vec::new(),
             cells_at: None,
+            completion: None,
         }
     }
 

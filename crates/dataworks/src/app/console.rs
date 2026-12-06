@@ -159,6 +159,11 @@ impl Consoles {
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Session> {
         self.python.iter().chain(self.r.iter())
     }
+
+    /// The sessions there are, to change.
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut Session> {
+        self.python.iter_mut().chain(self.r.iter_mut())
+    }
 }
 
 /// The way to send requests to a running agent.
@@ -237,6 +242,10 @@ pub(crate) struct Session {
     pub version: Option<String>,
     /// The agent reads no requests while code runs: a signal interrupts it.
     interrupt_signal: bool,
+    /// The agent completes code.
+    pub(super) complete: bool,
+    /// The completion request in flight.
+    pub(super) asked: Option<super::complete::Asked>,
     next_id: u64,
     /// Frame exports in flight, and the variable each is for.
     exports: HashMap<RequestId, String>,
@@ -257,20 +266,22 @@ impl Session {
             waiting: VecDeque::new(),
             version: None,
             interrupt_signal: false,
+            complete: false,
+            asked: None,
             next_id: 1,
             exports: HashMap::new(),
             handle: None,
         }
     }
 
-    fn id(&mut self) -> RequestId {
+    pub(super) fn id(&mut self) -> RequestId {
         let id = RequestId(self.next_id);
         self.next_id += 1;
         id
     }
 
     /// Sends `m`, or keeps it until the agent is ready.
-    fn send(&mut self, m: Dwp) {
+    pub(super) fn send(&mut self, m: Dwp) {
         match (&self.requests, self.status) {
             (Some(r), SessionStatus::Ready) => {
                 // A closed channel means the agent is going; Exited follows.
@@ -718,6 +729,7 @@ impl App {
             } => {
                 s.version = Some(agent.language_version);
                 s.interrupt_signal = capabilities.contains(&Capability::InterruptSignal);
+                s.complete = capabilities.contains(&Capability::Complete);
             }
             Dwp::Stream { name, text, .. } => s.push(Entry::Output {
                 text,
@@ -761,8 +773,16 @@ impl App {
             }
             Dwp::Variables { items, .. } => {
                 s.variables = items;
+                if !s.is_busy() && self.pending_type.is_some() {
+                    return self.type_pending();
+                }
                 // The end of a run: a screenshot may be due.
                 return self.maybe_capture();
+            }
+            Dwp::Completions { id, replace, items } => {
+                if self.completions_received(lang, id, replace, items) {
+                    return self.maybe_capture();
+                }
             }
             Dwp::FrameExported { id, path, .. } => {
                 if let Some(name) = s.exports.remove(&id) {

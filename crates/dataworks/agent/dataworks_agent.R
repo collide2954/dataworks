@@ -482,6 +482,83 @@ local({
     "ok"
   }
 
+  # --------------------------------------------------------------- completion
+
+  # The most completions sent for one request.
+  MAX_COMPLETIONS <- 200L
+  RESERVED <- c(
+    "if", "else", "repeat", "while", "function", "for", "in", "next", "break",
+    "TRUE", "FALSE", "NULL", "Inf", "NaN", "NA", "NA_integer_", "NA_real_",
+    "NA_character_", "NA_complex_"
+  )
+
+  # What R's own completer (the one the R console uses) offers for the
+  # line up to the cursor: the token it completes and its candidates.
+  r_completions <- function(line) {
+    utils <- asNamespace("utils")
+    utils$.assignLinebuffer(line)
+    utils$.assignEnd(nchar(line))
+    token <- utils$.guessTokenFromLine()
+    utils$.completeToken()
+    list(token = token, comps = utils$.retrieveCompletions())
+  }
+
+  # One candidate: its kind and a short type, found without running code.
+  completion_item <- function(full, label) {
+    env <- globalenv()
+    kind <- "variable"
+    detail <- NULL
+    if (grepl("=\\s*$", full)) {
+      kind <- "parameter"
+      label <- sub("\\s*=\\s*$", "", label)
+    } else if (grepl("::$", full)) {
+      kind <- "module"
+    } else if (label %in% RESERVED) {
+      kind <- "keyword"
+    } else if (grepl("[$@]", full)) {
+      owner <- sub("[$@][^$@]*$", "", full)
+      value <- if (make.names(owner) == owner) get0(owner, envir = env) else NULL
+      if (is.data.frame(value) || is.list(value)) {
+        kind <- if (is.data.frame(value)) "column" else "variable"
+        column <- tryCatch(value[[label]], error = function(e) NULL)
+        if (!is.null(column)) detail <- class(column)[1L]
+      }
+    } else {
+      value <- tryCatch(get0(full, envir = env), error = function(e) NULL)
+      if (is.function(value)) {
+        kind <- "function"
+        where <- environmentName(environment(value))
+        if (nzchar(where) && !identical(where, "R_GlobalEnv")) detail <- where
+      } else if (!is.null(value)) {
+        detail <- class(value)[1L]
+      }
+    }
+    list(label = enc2utf8(label), kind = kind, detail = detail, insert_text = enc2utf8(full))
+  }
+
+  complete <- function(code, cursor) {
+    bytes <- charToRaw(code)
+    cursor <- max(0L, min(as.integer(cursor), length(bytes)))
+    before <- rawToChar(bytes[seq_len(cursor)])
+    Encoding(before) <- "UTF-8"
+    line <- sub(".*\n", "", before)
+    found <- r_completions(line)
+    token <- found$token
+    comps <- utils::head(found$comps, MAX_COMPLETIONS)
+    # The list shows the part after `$`, `@` or `::`, which is what the
+    # range replaced starts at; what is inserted is the whole token.
+    owner <- sub("[^$@:]*$", "", token)
+    items <- lapply(comps, function(full) {
+      shown <- if (startsWith(full, owner)) substring(full, nchar(owner) + 1L) else full
+      completion_item(full, shown)
+    })
+    typed <- nchar(token, type = "bytes") - nchar(owner, type = "bytes")
+    for (i in seq_along(items)) {
+      items[[i]]$insert_text <- substring(comps[[i]], nchar(owner) + 1L)
+    }
+    list(start = cursor - typed, end = cursor, items = items)
+  }
+
   # --------------------------------------------------------------- requests
 
   handlers <- list(
@@ -494,7 +571,7 @@ local({
           language_version = paste(R.version$major, R.version$minor, sep = "."),
           agent_version = AGENT_VERSION
         ),
-        capabilities = list("execute", "variables", "rich_display", "interrupt_signal")
+        capabilities = list("execute", "variables", "rich_display", "interrupt_signal", "complete")
       ))
     },
 
@@ -513,6 +590,21 @@ local({
           duration_us = round((proc.time()[["elapsed"]] - started) * 1e6)
         ))
       })
+    },
+
+    complete = function(m) {
+      found <- tryCatch(
+        complete(m$code, if (is.numeric(m$cursor)) m$cursor else 0),
+        error = function(e) NULL
+      )
+      cursor <- if (is.numeric(m$cursor)) m$cursor else 0
+      if (is.null(found)) found <- list(start = cursor, end = cursor, items = list())
+      send(list(
+        type = "completions",
+        id = m$id,
+        replace = list(start = found$start, end = found$end),
+        items = found$items
+      ))
     },
 
     list_variables = function(m) {

@@ -15,13 +15,16 @@ use iced::widget::{Space, button, column, container, row, text, text_input, tool
 use iced::{Alignment, Color, Length, Padding, Theme};
 
 use super::{El, INSET, TextSize, count, empty_state, hline, label, thousands, tip};
+use crate::app::CompletionPopup;
 use crate::app::{
     App, Completing, Console, ConsoleEvent, Document, FIND_INPUT, FilterEvent, FilterField, Find,
     FindEvent, Group, Language, MenuEvent, MenuTarget, Message, PreviewEvent, REPLACE_INPUT,
-    SqlEvent, Suggestions, Tab, TabContent, TabEvent, TabId, Table, console_editor_id,
+    SqlEvent, Suggestions, Tab, TabContent, TabEvent, TabId, Table, completion_kind_name,
+    console_editor_id,
 };
 use crate::keymap::{Chord, Command, Keymap};
 use crate::tools::Tool;
+use dataworks_protocol::CompletionKind;
 
 /// Inner horizontal padding of a tab; the strip is inset so the first tab's
 /// icon starts on the shared [`INSET`] line.
@@ -442,7 +445,13 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
     let body: El<'a> = match &console.completion {
         Some(s) => iced::widget::stack![
             sql_code(app, id, editor),
-            suggestions(t, id, s, &console.editor, app.zoom.metrics())
+            suggestions(
+                t,
+                sql_popup(s),
+                &console.editor,
+                app.zoom.metrics(),
+                move |i| { Message::Sql(SqlEvent::Complete(id, Completing::Pick(i))) }
+            )
         ]
         .into(),
         None => sql_code(app, id, editor),
@@ -453,47 +462,166 @@ fn console_view<'a>(app: &'a App, id: TabId, console: &'a Console) -> El<'a> {
 /// Rows of the completion popup shown at once.
 const SUGGESTIONS_SHOWN: usize = 10;
 
-/// The completion popup, placed under the word being completed.
+/// One candidate in a completion popup.
+#[derive(Clone, Copy)]
+struct Candidate<'a> {
+    icon: Icon,
+    label: &'a str,
+    detail: &'a str,
+}
+
+/// Where a completion popup goes and what it holds.
+#[derive(Clone)]
+struct Popup<'a> {
+    rows: Vec<Candidate<'a>>,
+    selected: usize,
+    /// Shown alone when there are no candidates.
+    hint: Option<&'a str>,
+    /// The start of the word being completed.
+    line: usize,
+    column: usize,
+}
+
+/// The SQL console's popup.
+fn sql_popup(s: &Suggestions) -> Popup<'_> {
+    Popup {
+        rows: s
+            .items
+            .iter()
+            .map(|item| Candidate {
+                icon: match item.kind {
+                    ItemKind::Column(kind) => Icon::for_kind(kind),
+                    ItemKind::Table => Icon::Table,
+                    ItemKind::Keyword => Icon::Code,
+                },
+                label: &item.label,
+                detail: &item.detail,
+            })
+            .collect(),
+        selected: s.selected,
+        hint: None,
+        line: s.line,
+        column: s.column,
+    }
+}
+
+/// A Python or R file's popup, from its console.
+fn runtime_popup(p: &CompletionPopup) -> Popup<'_> {
+    Popup {
+        rows: p
+            .items
+            .iter()
+            .map(|item| Candidate {
+                icon: match item.kind {
+                    CompletionKind::Variable => Icon::Variable,
+                    CompletionKind::Function | CompletionKind::Method => Icon::SquareCode,
+                    CompletionKind::Module => Icon::Package,
+                    CompletionKind::Class => Icon::Box,
+                    CompletionKind::Column => Icon::Table,
+                    CompletionKind::Keyword => Icon::Code,
+                    CompletionKind::Parameter => Icon::Type,
+                    CompletionKind::Other => Icon::File,
+                },
+                label: &item.label,
+                detail: item
+                    .detail
+                    .as_deref()
+                    .unwrap_or_else(|| completion_kind_name(item.kind)),
+            })
+            .collect(),
+        selected: p.selected,
+        hint: p.hint.as_deref(),
+        line: p.line,
+        column: p.column,
+    }
+}
+
+/// The completion popup, under the word being completed, or above it when
+/// the editor has more room there.
 fn suggestions<'a>(
     t: Tokens,
-    id: TabId,
-    s: &'a Suggestions,
+    popup: Popup<'a>,
     editor: &Editor,
     metrics: Metrics,
+    pick: impl Fn(usize) -> Message + Copy + 'a,
 ) -> El<'a> {
-    let first = s
+    let origin = cell_origin(editor, metrics, popup.line, popup.column);
+    // Shifted left so the candidates line up with the word.
+    let x = (origin.x - (CARD_PAD + ROW_PAD + fonts::BODY + ICON_GAP)).max(0.0);
+    let below = origin.y + metrics.line_height + 2.0;
+    let above = origin.y - 2.0;
+    let shown = popup.rows.len().clamp(1, SUGGESTIONS_SHOWN);
+    #[allow(clippy::cast_precision_loss, reason = "at most ten rows")]
+    let height = shown as f32 * SUGGESTION_ROW + 2.0 * CARD_PAD;
+    iced::widget::responsive(move |size| {
+        let card = suggestion_card(t, popup.clone(), pick);
+        if below + height <= size.height || size.height - below >= above {
+            container(card)
+                .padding(Padding {
+                    left: x,
+                    top: below,
+                    ..Padding::ZERO
+                })
+                .into()
+        } else {
+            container(card)
+                .padding(Padding {
+                    left: x,
+                    ..Padding::ZERO
+                })
+                .height(above.max(0.0))
+                .align_y(iced::alignment::Vertical::Bottom)
+                .into()
+        }
+    })
+    .into()
+}
+
+/// The height of a candidate row, for placing the popup.
+const SUGGESTION_ROW: f32 = 24.0;
+
+/// The popup's card of candidates, or its hint.
+fn suggestion_card<'a>(
+    t: Tokens,
+    popup: Popup<'a>,
+    pick: impl Fn(usize) -> Message + 'a,
+) -> El<'a> {
+    let first = popup
         .selected
         .saturating_sub(SUGGESTIONS_SHOWN - 1)
-        .min(s.items.len().saturating_sub(SUGGESTIONS_SHOWN));
-    let rows = s
-        .items
-        .iter()
+        .min(popup.rows.len().saturating_sub(SUGGESTIONS_SHOWN));
+    let selected = popup.selected;
+    let rows: Vec<El<'a>> = popup
+        .rows
+        .into_iter()
         .enumerate()
         .skip(first)
         .take(SUGGESTIONS_SHOWN)
-        .map(|(i, item)| {
-            let icon = match item.kind {
-                ItemKind::Column(kind) => Icon::for_kind(kind),
-                ItemKind::Table => Icon::Table,
-                ItemKind::Keyword => Icon::Code,
-            };
+        .map(|(i, c)| {
             button(
                 row![
-                    icon.view(fonts::BODY).color(t.text_faint),
-                    label(item.label.as_str(), TextSize::Body, t.text).font(fonts::MONO),
+                    c.icon.view(fonts::BODY).color(t.text_faint),
+                    label(c.label, TextSize::Body, t.text).font(fonts::MONO),
                     Space::new().width(Length::Fill),
-                    label(item.detail.as_str(), TextSize::Small, t.text_faint),
+                    label(c.detail, TextSize::Small, t.text_faint),
                 ]
                 .spacing(ICON_GAP)
                 .align_y(Alignment::Center),
             )
             .padding([3.0, ROW_PAD])
             .width(Length::Fill)
-            .style(style::ghost(t, i == s.selected))
-            .on_press(Message::Sql(SqlEvent::Complete(id, Completing::Pick(i))))
+            .style(style::ghost(t, i == selected))
+            .on_press(pick(i))
             .into()
-        });
-    let card = container(column(rows).spacing(1))
+        })
+        .collect();
+    let body: El<'a> = match popup.hint {
+        Some(hint) if rows.is_empty() => container(label(hint, TextSize::Small, t.text_dim))
+            .padding([4.0, ROW_PAD])
+            .into(),
+        _ => column(rows).spacing(1).into(),
+    };
+    let card = container(body)
         .width(SUGGESTIONS_WIDTH)
         .padding(CARD_PAD)
         .style(move |_: &Theme| container::Style {
@@ -510,18 +638,7 @@ fn suggestions<'a>(
             },
             ..container::Style::default()
         });
-    // Under the word, shifted left so the suggestions line up with it.
-    let origin = cell_origin(editor, metrics, s.line, s.column);
-    let text_start = CARD_PAD + ROW_PAD + fonts::BODY + ICON_GAP;
-    let x = origin.x - text_start;
-    let y = origin.y + metrics.line_height + 2.0;
-    container(iced::widget::opaque(card))
-        .padding(Padding {
-            left: x.max(0.0),
-            top: y,
-            ..Padding::ZERO
-        })
-        .into()
+    iced::widget::opaque(card)
 }
 
 /// The bar above a table: DataGrip-style `WHERE` and `ORDER BY` fields that
@@ -798,6 +915,11 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
     let sql = doc.language == Language::Sql;
     // Shift+Enter runs a cell only in files that have cells.
     let cells = !doc.cells.is_empty();
+    // Completion from the console, in files of a console's language.
+    let completes = crate::app::Lang::of(doc.language).is_some();
+    let popup = doc.completion.as_ref();
+    let suggesting = popup.is_some_and(|p| !p.items.is_empty());
+    let hinting = popup.is_some();
     let keymap = &app.keymap;
     let mut editor = CodeEditor::new(&doc.editor, move |a| Message::Edit(id, a))
         .motion(app.motion)
@@ -809,6 +931,21 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
         .key_binding(move |press| match press.key {
             Key::Named(Named::Enter) if sql && press.modifiers.command() => {
                 Binding::Custom(Message::Sql(SqlEvent::Run(id)))
+            }
+            Key::Named(Named::Space) if completes && press.modifiers.control() => {
+                Binding::Custom(Message::CompleteDocument(id, Completing::Open))
+            }
+            Key::Named(Named::ArrowUp) if suggesting => {
+                Binding::Custom(Message::CompleteDocument(id, Completing::Up))
+            }
+            Key::Named(Named::ArrowDown) if suggesting => {
+                Binding::Custom(Message::CompleteDocument(id, Completing::Down))
+            }
+            Key::Named(Named::Enter | Named::Tab) if suggesting => {
+                Binding::Custom(Message::CompleteDocument(id, Completing::Accept))
+            }
+            Key::Named(Named::Escape) if hinting => {
+                Binding::Custom(Message::CompleteDocument(id, Completing::Close))
             }
             Key::Named(Named::Enter)
                 if cells && press.modifiers.shift() && !press.modifiers.command() =>
@@ -836,6 +973,18 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
             sql_bar(app, id),
             hline(app.tokens),
             sql_code(app, id, editor)
+        ]
+        .into()
+    } else if let Some(p) = popup {
+        iced::widget::stack![
+            editor,
+            suggestions(
+                app.tokens,
+                runtime_popup(p),
+                &doc.editor,
+                app.zoom.metrics(),
+                move |i| Message::CompleteDocument(id, Completing::Pick(i)),
+            )
         ]
         .into()
     } else {

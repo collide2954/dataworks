@@ -83,9 +83,23 @@ printed.
 The R agent draws plots with the `png` device R opens when something is
 drawn (the `device` option), one per run, closed and sent when the run ends.
 
+## Completion
+
+`complete` carries the whole file and the caret as a byte offset into it.
+The agent answers from the session's live values: `completions.replace` is
+the byte range of the word the chosen item replaces, which ends at the caret,
+and each item's `insert_text`, when set, is what goes there. The IDE asks when
+Ctrl+Space is pressed, when `.` (Python) or `$` and `@` (R) is typed, and when
+a quote opens a key after `[`; it asks again as the word grows, and drops a
+reply to anything but its latest request. The Python agent completes names,
+attributes, data frame columns and dictionary keys itself; the R agent asks
+R's own completer (the one the R console uses), so `trips$` lists columns and
+`mean(` its arguments. Neither runs code to complete it, beyond attribute
+lookups (Python) and the evaluation of a name before `$` (R).
+
 The Rust definitions in `crates/dataworks-protocol` are normative. Every
 agent is driven through the same conversation by the conformance suite in
 `crates/dataworks/tests/agents.rs`: handshake, output, values, errors and
 their line numbers, variables, long and non-ASCII text, unknown messages,
-interrupts, plots, exports and shutdown; every reply must decode as those
+interrupts, plots, exports, completion and shutdown; every reply must decode as those
 types. CI runs it against both agents.

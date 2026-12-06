@@ -38,6 +38,9 @@ pub(crate) struct Args {
     pub run_cells: bool,
     /// Select this line (1-based) of the first file once it opens.
     pub line: Option<usize>,
+    /// Type this at the end of the first file once its cells have run,
+    /// for screenshots of completion.
+    pub type_text: Option<String>,
     /// Run this pixi task at startup.
     pub task: Option<String>,
     /// Open this tool window at startup.
@@ -81,11 +84,12 @@ OPTIONS:
         --sql <QUERY>        Open a SQL console with QUERY and run it
         --where <CONDITION>  Filter the first table with CONDITION
         --run                Run the first FILE (Python) once it opens
-        --run-cells          Run every cell of the first FILE in the Python Console
+        --run-cells          Run every cell of the first FILE in its console
+        --type <TEXT>        Type TEXT at the end of the first FILE once its cells ran
         --line <N>           Select line N of the first FILE
         --task <NAME>        Run the pixi task NAME
         --tool <NAME>        Open a tool window: project | database | packages | console |
-                             results | run | python | problems | terminal | inspector |
+                             results | run | python | r | problems | terminal | inspector |
                              clean | notifications
         --menu <WHERE>       Open a right-click menu on the first FILE: tree | tab |
                              editor | header | cell; a toolbar widget's: project |
@@ -141,6 +145,7 @@ impl Args {
                 "--run" => out.run = true,
                 "--run-cells" => out.run_cells = true,
                 "--task" => out.task = Some(value(&arg)?),
+                "--type" => out.type_text = Some(value(&arg)?),
                 "--line" => {
                     let v = value(&arg)?;
                     out.line = Some(v.parse().map_err(|_| format!("bad line number {v:?}"))?);
@@ -250,6 +255,8 @@ mod tests {
             "--run-cells",
             "--task",
             "fares",
+            "--type",
+            "trips$",
             "--line",
             "12",
             "--screenshot",
@@ -261,6 +268,7 @@ mod tests {
         assert_eq!(a.workspace, Some("/ws".into()), "workspace");
         assert_eq!(a.select_column, Some(3), "select");
         assert!(a.run && a.run_cells, "run");
+        assert_eq!(a.type_text.as_deref(), Some("trips$"), "type");
         assert_eq!(a.chrome, Some(Platform::Windows), "chrome");
         assert_eq!(a.theme.as_deref(), Some("light"), "light");
         assert_eq!(a.config, Some("/cfg".into()), "config");

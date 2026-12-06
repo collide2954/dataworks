@@ -12,7 +12,9 @@ It needs nothing but the standard library: MessagePack is coded here.
 """
 
 import ast
+import builtins
 import io
+import keyword
 import os
 import struct
 import sys
@@ -22,6 +24,7 @@ import traceback
 import types
 import _thread
 import queue
+import re
 import signal
 
 PROTOCOL_VERSION = 1
@@ -31,6 +34,8 @@ HEADER = struct.Struct("<2sBBI")
 MAX_PAYLOAD = 256 * 1024 * 1024
 # The longest value shown in the variables list.
 SUMMARY_CHARS = 120
+# The most completions sent for one request.
+MAX_COMPLETIONS = 200
 THIS_FILE = os.path.abspath(__file__)
 # The matplotlib backend the agent stands in as: figures are drawn with
 # Agg and sent to the IDE instead of opening windows.
@@ -385,8 +390,145 @@ def interrupt_main():
     or a blocking call: a real signal does, `interrupt_main` alone does not."""
     if hasattr(signal, "pthread_kill"):
         signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+    elif hasattr(signal, "raise_signal"):
+        # Windows: Python's handler runs in the main thread and sets the
+        # event its sleeps and waits watch.
+        signal.raise_signal(signal.SIGINT)
     else:
         _thread.interrupt_main()
+
+
+# -------------------------------------------------------------- completion
+
+# The text before the cursor: a dotted name, then a dot and the word typed.
+ATTRIBUTE = re.compile(r"([A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)*)\.(\w*)$")
+# A subscript with a string being typed: frame["col or frame['col.
+SUBSCRIPT = re.compile(r"([A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)*)\[\s*(['\"])([^'\"\\]*)$")
+NAME = re.compile(r"(\w*)$")
+
+
+def resolve(namespace, dotted):
+    """The value a dotted name refers to, without calling anything but
+    attribute lookups; None when it does not resolve."""
+    parts = dotted.split(".")
+    if parts[0] in namespace:
+        value = namespace[parts[0]]
+    elif hasattr(builtins, parts[0]):
+        value = getattr(builtins, parts[0])
+    else:
+        return None
+    for part in parts[1:]:
+        try:
+            value = getattr(value, part)
+        except Exception:  # noqa: BLE001 - any failing lookup means no completions
+            return None
+    return value
+
+
+def kind_of(value, attribute=False):
+    if isinstance(value, types.ModuleType):
+        return "module"
+    if isinstance(value, type):
+        return "class"
+    if callable(value):
+        return "method" if attribute else "function"
+    return "variable"
+
+
+def column_names(value):
+    """The column names of a frame, with their types."""
+    if frame_kind(value) is None:
+        return []
+    try:
+        names = [str(n) for n in value.columns]
+        dtypes = getattr(value, "dtypes", None)
+        if hasattr(dtypes, "items"):
+            kinds = {str(k): str(v) for k, v in dtypes.items()}
+        elif isinstance(dtypes, list):
+            kinds = {n: str(v) for n, v in zip(names, dtypes)}
+        else:
+            kinds = {}
+        return [(n, kinds.get(n)) for n in names]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def keys_of(value):
+    """Items for what may go in `value[...]`: a frame's columns, else the
+    string keys of a mapping."""
+    if isinstance(value, dict):
+        return [item(k, "variable", type_name(v)) for k, v in value.items() if isinstance(k, str)]
+    return [item(n, "column", d) for n, d in column_names(value)]
+
+
+def ranked(candidates, typed):
+    """Candidates whose label starts with what was typed: case-sensitive
+    matches first, then the rest, each in order; private names only when
+    the typed word starts with an underscore."""
+    low = typed.lower()
+    exact, loose = [], []
+    seen = set()
+    for item in candidates:
+        name = item["label"]
+        if name in seen or (name.startswith("_") and not typed.startswith("_")):
+            continue
+        if name.startswith(typed):
+            exact.append(item)
+        elif name.lower().startswith(low):
+            loose.append(item)
+        else:
+            continue
+        seen.add(name)
+    key = lambda item: (item["label"].lower(), item["label"])  # noqa: E731
+    return (sorted(exact, key=key) + sorted(loose, key=key))[:MAX_COMPLETIONS]
+
+
+def item(label, kind, detail=None):
+    return {"label": label, "kind": kind, "detail": detail, "insert_text": None}
+
+
+def complete(namespace, before):
+    """What may follow `before`, the text up to the cursor: the length in
+    characters of the word replaced, and the candidates."""
+    line = before.rsplit("\n", 1)[-1]
+    found = SUBSCRIPT.search(line)
+    if found:
+        value = resolve(namespace, found.group(1))
+        typed = found.group(3)
+        return len(typed), ranked(keys_of(value), typed)
+    found = ATTRIBUTE.search(line)
+    if found:
+        value = resolve(namespace, found.group(1))
+        typed = found.group(2)
+        if value is None:
+            return len(typed), []
+        items = []
+        for name, kind in column_names(value):
+            if name.isidentifier():
+                items.append(item(name, "column", kind))
+        try:
+            names = dir(value)
+        except Exception:  # noqa: BLE001
+            names = []
+        for name in names:
+            try:
+                attr = getattr(value, name)
+            except Exception:  # noqa: BLE001
+                items.append(item(name, "other"))
+                continue
+            items.append(item(name, kind_of(attr, attribute=True), type_name(attr)))
+        return len(typed), ranked(items, typed)
+    typed = NAME.search(line).group(1)
+    if typed[:1].isdigit():
+        return len(typed), []
+    items = []
+    for name, value in namespace.items():
+        if name not in ("__builtins__", "__name__"):
+            items.append(item(name, kind_of(value), type_name(value)))
+    items += [item(k, "keyword") for k in keyword.kwlist]
+    for name in dir(builtins):
+        items.append(item(name, kind_of(getattr(builtins, name)), None))
+    return len(typed), ranked(items, typed)
 
 
 class Agent:
@@ -446,7 +588,7 @@ class Agent:
                     "language_version": "%d.%d.%d" % sys.version_info[:3],
                     "agent_version": AGENT_VERSION,
                 },
-                "capabilities": ["execute", "variables", "rich_display"],
+                "capabilities": ["execute", "variables", "rich_display", "complete"],
             }
         )
 
@@ -562,6 +704,25 @@ class Agent:
                 "name": type(error).__name__,
                 "value": str(error),
                 "traceback": "".join(tb.format()).splitlines(),
+            }
+        )
+
+    def on_complete(self, message):
+        code = message.get("code", "")
+        data = code.encode("utf-8")
+        cursor = min(max(int(message.get("cursor") or 0), 0), len(data))
+        before = data[:cursor].decode("utf-8", "replace")
+        try:
+            typed, items = complete(self.namespace, before)
+        except Exception:  # noqa: BLE001 - no completions rather than no answer
+            typed, items = 0, []
+        start = cursor - len(before[len(before) - typed :].encode("utf-8")) if typed else cursor
+        self.send(
+            {
+                "type": "completions",
+                "id": message["id"],
+                "replace": {"start": start, "end": cursor},
+                "items": items,
             }
         )
 
