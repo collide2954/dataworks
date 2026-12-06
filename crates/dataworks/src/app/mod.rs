@@ -140,6 +140,8 @@ pub(crate) struct Table {
     pub hover: Option<grid::Hover>,
     /// Column summaries for header hover cards.
     pub summaries: preview::Summaries,
+    /// How long the rows shown took to get: opening, querying or filtering.
+    pub took: Option<Duration>,
     pending_page: Option<u64>,
     viewport: Size,
 }
@@ -161,6 +163,7 @@ impl Table {
             grow: Tween::settled(1.0, now),
             hover: None,
             summaries: preview::Summaries::default(),
+            took: None,
             pending_page: None,
             viewport: Size::new(1200.0, 800.0),
         }
@@ -1571,6 +1574,7 @@ impl App {
                     elapsed.as_millis(),
                 );
                 let mut table = Table::new(dataset, page, now);
+                table.took = Some(elapsed);
                 table.filter.restore(steps);
                 (TabContent::Table(Box::new(table)), (Level::Info, line))
             }

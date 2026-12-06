@@ -424,24 +424,14 @@ fn suggestions<'a>(
 /// re-query its file, and the row count.
 pub(super) fn filter_bar<'a>(t: Tokens, id: TabId, table: &'a Table) -> El<'a> {
     let f = &table.filter;
-    let ds = &table.dataset;
-    let summary = if f.running {
-        "Filtering…".to_owned()
-    } else if f.is_applied() {
-        format!(
-            "{} of {}",
-            thousands(ds.row_count()),
-            count(f.total, "row", "rows")
-        )
-    } else {
-        format!(
-            "{}, {}",
-            count(ds.row_count(), "row", "rows"),
-            count(ds.columns().len(), "column", "columns")
-        )
+    let (summary, took) = bar_summary(table);
+    let count = move || {
+        row![
+            label(summary.clone(), TextSize::Small, t.text_dim).wrapping(text::Wrapping::None),
+            label(took.clone(), TextSize::Small, t.text_faint).wrapping(text::Wrapping::None),
+        ]
+        .spacing(8)
     };
-    let count =
-        move || label(summary.clone(), TextSize::Small, t.text_dim).wrapping(text::Wrapping::None);
     if !f.is_available() {
         return container(count())
             .height(32)
@@ -504,6 +494,45 @@ pub(super) fn filter_bar<'a>(t: Tokens, id: TabId, table: &'a Table) -> El<'a> {
         ]
         .into(),
         None => bar.into(),
+    }
+}
+
+/// The grid bar's count of rows (and columns), and how long they took to
+/// get, as DataGrip shows under a result.
+fn bar_summary(table: &Table) -> (String, String) {
+    let f = &table.filter;
+    let ds = &table.dataset;
+    let summary = if f.running {
+        "Filtering…".to_owned()
+    } else if f.is_applied() {
+        format!(
+            "{} of {}",
+            thousands(ds.row_count()),
+            count(f.total, "row", "rows")
+        )
+    } else {
+        format!(
+            "{}, {}",
+            count(ds.row_count(), "row", "rows"),
+            count(ds.columns().len(), "column", "columns")
+        )
+    };
+    let took = table
+        .took
+        .filter(|_| !f.running)
+        .map_or_else(String::new, duration);
+    (summary, took)
+}
+
+/// A short duration as JetBrains IDEs write one: `41 ms`, `1.2 s`, `2 min 5 s`.
+pub(super) fn duration(d: std::time::Duration) -> String {
+    let ms = d.as_millis();
+    if ms < 1000 {
+        format!("{ms} ms")
+    } else if ms < 60_000 {
+        format!("{:.1} s", d.as_secs_f64())
+    } else {
+        format!("{} min {} s", ms / 60_000, ms % 60_000 / 1000)
     }
 }
 
@@ -792,4 +821,18 @@ fn welcome(app: &App) -> El<'_> {
     container(column(hints).spacing(14).align_x(Alignment::Center))
         .center(Length::Fill)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::duration;
+
+    #[test]
+    fn durations_read_as_in_jetbrains_ides() {
+        assert_eq!(duration(Duration::from_millis(41)), "41 ms");
+        assert_eq!(duration(Duration::from_millis(1240)), "1.2 s");
+        assert_eq!(duration(Duration::from_secs(125)), "2 min 5 s");
+    }
 }

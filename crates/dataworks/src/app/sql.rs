@@ -695,7 +695,10 @@ impl App {
                             tab.path = p.to_path_buf();
                         }
                         (
-                            TabContent::Table(Box::new(super::Table::new(dataset, page, now))),
+                            TabContent::Table(Box::new(super::Table {
+                                took: Some(q.elapsed),
+                                ..super::Table::new(dataset, page, now)
+                            })),
                             (Level::Info, line),
                         )
                     }

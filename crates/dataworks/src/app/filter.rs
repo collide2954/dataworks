@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use dataworks_data::Dataset;
 use dataworks_sql::Outcome;
@@ -63,6 +64,8 @@ pub(crate) struct Filter {
     /// The column sorted from its header, if the order came from one.
     pub sort: Option<(usize, SortOrder)>,
     pub running: bool,
+    /// When the running filter started, to time it.
+    started: Option<Instant>,
     pub error: Option<String>,
     /// The steps and clauses behind the rows shown.
     applied: Applied,
@@ -176,6 +179,7 @@ impl App {
         let done = move |r| Message::Filter(FilterEvent::Done(id, r));
         if steps.is_empty() && condition.trim().is_empty() && order.trim().is_empty() {
             t.filter.running = true;
+            t.filter.started = Some(Instant::now());
             return Task::perform(blocking(move || load(&source)), done);
         }
         let Some(engine) = engine else {
@@ -183,6 +187,7 @@ impl App {
             return Task::none();
         };
         t.filter.running = true;
+        t.filter.started = Some(Instant::now());
         Task::perform(
             blocking(move || {
                 let run = engine
@@ -209,6 +214,7 @@ impl App {
             return Task::none();
         };
         t.filter.running = false;
+        let took = t.filter.started.take().map(|s| s.elapsed());
         let (dataset, page) = match result {
             Ok(Opened::Table { dataset, page, .. }) => (dataset, page),
             Ok(Opened::Text(_)) => {
@@ -258,6 +264,7 @@ impl App {
         t.summaries = super::preview::Summaries::default();
         t.hover = None;
         t.page = page;
+        t.took = took;
         t.view = View::default();
         t.scroll = Tween::settled(0.0, now);
         t.profile = None;

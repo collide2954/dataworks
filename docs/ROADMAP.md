@@ -133,6 +133,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] A click on a folder selects it; a double click or its chevron opens it
 - [x] Wheel notches glide in every list and dialog, as the editor does; touchpads and Ctrl+wheel go straight through
 - [x] Background work in the status bar: what runs, with a bar that fills or sweeps; Run turns into Rerun and Stop while a file runs
+- [x] Every grid says how long its rows took to get: opening the file, the query or the filter
 - [x] Dialogs stay clean while they scroll in the software renderer (patched iced_tiny_skia, see vendor/README.md)
 
 ## M4: Language agents
