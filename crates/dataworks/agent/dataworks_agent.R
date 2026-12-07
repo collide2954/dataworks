@@ -861,7 +861,8 @@ local({
         agent = list(
           language = "r",
           language_version = paste(R.version$major, R.version$minor, sep = "."),
-          agent_version = AGENT_VERSION
+          agent_version = AGENT_VERSION,
+          pid = Sys.getpid()
         ),
         capabilities = list(
           "execute", "variables", "rich_display", "interrupt_signal", "complete",

@@ -140,6 +140,8 @@ struct Agent {
     next: u64,
     capabilities: Vec<Capability>,
     language: String,
+    /// The process running the code, from the welcome.
+    pid: Option<u32>,
     /// What the agent's process wrote outside the protocol.
     stray: Arc<Mutex<Vec<u8>>>,
 }
@@ -275,9 +277,9 @@ impl Agent {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
         // As the IDE starts agents: with a console of their own, without a
-        // window, where Ctrl+C can be raised.
+        // window, and a process group of their own for Ctrl+Break.
         #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0200);
         let stray = Arc::new(Mutex::new(Vec::new()));
         let (child, stdin, stdout) = connect(command, p.tcp, &stray);
         let replies = frames(stdout, Arc::clone(&stray));
@@ -289,6 +291,7 @@ impl Agent {
             next: 1,
             capabilities: Vec::new(),
             language: String::new(),
+            pid: None,
         };
         agent.send(&Message::Hello {
             protocol_version: PROTOCOL_VERSION,
@@ -311,6 +314,12 @@ impl Agent {
                 );
                 assert!(!info.language_version.is_empty(), "a language version");
                 assert!(!info.agent_version.is_empty(), "an agent version");
+                assert!(
+                    info.pid.is_some(),
+                    "{}: the process running the code",
+                    p.language
+                );
+                agent.pid = info.pid;
                 agent.capabilities = capabilities;
                 agent.language = info.language;
             }
@@ -708,7 +717,7 @@ fn interrupts_a_run() {
 /// agent goes on.
 fn stop(p: &Profile, a: &mut Agent, id: RequestId) {
     if a.capabilities.contains(&Capability::InterruptSignal) {
-        signal_interrupt(&a.child);
+        signal_interrupt(&a.child, a.pid);
     }
     // Sent either way: an agent that reads it later must ignore it.
     a.send(&Message::Interrupt);
@@ -754,7 +763,7 @@ fn streams_output_while_a_statement_runs() {
 }
 
 #[cfg(unix)]
-fn signal_interrupt(child: &Child) {
+fn signal_interrupt(child: &Child, _agent: Option<u32>) {
     let ok = Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()
@@ -762,14 +771,15 @@ fn signal_interrupt(child: &Child) {
     assert!(ok.success(), "kill -INT");
 }
 
-/// Raises Ctrl+C on the agent's console, as the IDE does on Windows.
+/// Raises Ctrl+Break for the agent's process group, as the IDE does on
+/// Windows.
 #[cfg(windows)]
-fn signal_interrupt(child: &Child) {
-    dataworks_platform::interrupt_console(child.id()).unwrap();
+fn signal_interrupt(child: &Child, agent: Option<u32>) {
+    dataworks_platform::interrupt_console(agent.unwrap_or(child.id()), child.id()).unwrap();
 }
 
 #[cfg(not(any(unix, windows)))]
-fn signal_interrupt(_child: &Child) {
+fn signal_interrupt(_child: &Child, _agent: Option<u32>) {
     panic!("no interrupts here");
 }
 

@@ -62,6 +62,10 @@ pub struct AgentInfo {
     pub language_version: String,
     /// Agent semantic version.
     pub agent_version: String,
+    /// The process running the code, which may not be the one the client
+    /// started (on Windows `Rscript.exe` starts `Rterm.exe`). Optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
 }
 
 /// Which output stream a [`Message::Stream`] chunk belongs to.
@@ -624,6 +628,7 @@ mod tests {
                 language: "r".into(),
                 language_version: "4.5.1".into(),
                 agent_version: "0.1.0".into(),
+                pid: None,
             },
             capabilities: vec!["execute", "teleport", "interrupt_signal"],
         })

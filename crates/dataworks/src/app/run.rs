@@ -283,17 +283,19 @@ pub(crate) fn command(spec: &RunSpec) -> tokio::process::Command {
         // Plots are drawn off screen; DataWorks shows them.
         .env("MPLBACKEND", "Agg");
     // A console program started from a windowed one would open a console
-    // window; this gives it a console without one (which the R Console's
-    // interrupt needs: Ctrl+C is raised on it).
+    // window; this gives it a console without one, and a process group of
+    // its own, for which the R Console raises Ctrl+Break to interrupt.
     #[cfg(windows)]
-    c.creation_flags(CREATE_NO_WINDOW);
+    c.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     c
 }
 
-/// The process creation flag that gives a console program a console
-/// without a window.
+/// Gives a console program a console without a window.
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Puts a process (and those it starts) in a process group of its own.
+#[cfg(windows)]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 /// Runs `spec`, calling `emit` for each line of output as it arrives, and
 /// returns the exit code.

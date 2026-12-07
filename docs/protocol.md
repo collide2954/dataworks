@@ -54,7 +54,7 @@ agent sends its process's output to standard error instead.)
 | Direction | `type` | Purpose |
 |---|---|---|
 | C→A | `hello` | Protocol version, client info, capabilities |
-| A→C | `welcome` | Language, versions, capabilities |
+| A→C | `welcome` | Language, versions, capabilities, and optionally the `pid` of the process running the code (on Windows `Rscript.exe` starts `Rterm.exe`, which runs it) |
 | C→A | `execute` | Run code (`id`, `code`, `silent`, and optionally the `file` and 0-based `line` it is from, for tracebacks) |
 | A→C | `stream` | stdout/stderr chunk for `id` |
 | A→C | `display` | Rich output (`mime`, binary `data`): `text/plain` for a value, `image/png` for a plot |
@@ -85,7 +85,7 @@ know decodes as `unknown`, so a newer agent still works with an older IDE.
 | `complete`, `diagnostics` | Answers `complete` and `diagnose` |
 | `view_frames` | The language's own way to look at a data frame sends `show_frame`: in R, `View(x, title)` |
 | `inspect` | Answers `inspect` |
-| `interrupt_signal` | Reads no requests while code runs: the client interrupts a run with `SIGINT` to the agent's process (on Windows, a Ctrl+C event raised on the agent's console), and still sends `interrupt`, which the agent ignores when it reads it later |
+| `interrupt_signal` | Reads no requests while code runs: the client interrupts a run with `SIGINT` to the agent's process (on Windows, Ctrl+Break raised for the agent's process group on its console), and still sends `interrupt`, which the agent ignores when it reads it later |
 
 ## Execution
 

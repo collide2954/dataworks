@@ -271,6 +271,7 @@ mod tests {
                     language: "python".into(),
                     language_version: "3.13.1".into(),
                     agent_version: "0.1.0".into(),
+                    pid: Some(4242),
                 },
                 capabilities: vec![Capability::Complete, Capability::Diagnostics],
             },

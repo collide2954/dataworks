@@ -236,8 +236,10 @@ pub(crate) struct Session {
     pub lang: Lang,
     pub status: SessionStatus,
     requests: Option<Requests>,
-    /// The agent's process.
+    /// The agent's process, as started.
     pid: Option<u32>,
+    /// The process running the code, as the agent says in its welcome.
+    agent_pid: Option<u32>,
     /// Requests made before the agent was ready, sent once it is.
     queued: Vec<Dwp>,
     pub entries: Vec<Entry>,
@@ -272,6 +274,7 @@ impl Session {
             status: SessionStatus::Starting,
             requests: None,
             pid: None,
+            agent_pid: None,
             queued: Vec::new(),
             entries: Vec::new(),
             variables: Vec::new(),
@@ -355,7 +358,7 @@ impl Session {
         }
         if self.can(Capability::InterruptSignal)
             && let Some(pid) = self.pid
-            && let Err(why) = signal_interrupt(pid)
+            && let Err(why) = signal_interrupt(pid, self.agent_pid)
         {
             self.push(Entry::Note(format!("Could not interrupt: {why}")));
         }
@@ -363,23 +366,25 @@ impl Session {
     }
 }
 
-/// Sends `SIGINT` to process `pid`.
+/// Sends `SIGINT` to process `pid` (which runs the code: Rscript and
+/// Python replace themselves, so `agent` is the same).
 #[cfg(unix)]
-fn signal_interrupt(pid: u32) -> Result<(), String> {
+fn signal_interrupt(pid: u32, _agent: Option<u32>) -> Result<(), String> {
     use nix::sys::signal::{Signal, kill};
     let pid = i32::try_from(pid).map_err(|e| e.to_string())?;
     kill(nix::unistd::Pid::from_raw(pid), Signal::SIGINT).map_err(|e| e.to_string())
 }
 
-/// Raises Ctrl+C on the console of process `pid`, as Windows has no
-/// signals.
+/// Raises Ctrl+Break for the process group of `pid` (the process started,
+/// which leads it) on the console of `agent`, the process running the code,
+/// as Windows has no signals.
 #[cfg(windows)]
-fn signal_interrupt(pid: u32) -> Result<(), String> {
-    dataworks_platform::interrupt_console(pid)
+fn signal_interrupt(pid: u32, agent: Option<u32>) -> Result<(), String> {
+    dataworks_platform::interrupt_console(agent.unwrap_or(pid), pid)
 }
 
 #[cfg(not(any(unix, windows)))]
-fn signal_interrupt(_pid: u32) -> Result<(), String> {
+fn signal_interrupt(_pid: u32, _agent: Option<u32>) -> Result<(), String> {
     Err("signals are not available here".to_owned())
 }
 
@@ -786,6 +791,7 @@ impl App {
                 ..
             } => {
                 s.version = Some(agent.language_version);
+                s.agent_pid = agent.pid;
                 s.capabilities = capabilities;
             }
             Dwp::Stream { name, text, .. } => s.push(Entry::Output {
@@ -1488,7 +1494,7 @@ agent.main()
 
         // A signal between runs is dropped; the session goes on.
         let pid = a.consoles.r.as_ref().and_then(|s| s.pid).unwrap();
-        signal_interrupt(pid).unwrap();
+        signal_interrupt(pid, None).unwrap();
         let _task = a.update(Message::Command(Command::RunCell));
         agent.until(&mut a, |a| {
             a.consoles.r.as_ref().is_some_and(|s| {

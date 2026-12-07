@@ -834,6 +834,7 @@ class Agent:
                     "language": "python",
                     "language_version": "%d.%d.%d" % sys.version_info[:3],
                     "agent_version": AGENT_VERSION,
+                    "pid": os.getpid(),
                 },
                 "capabilities": [
                     "execute",
