@@ -274,6 +274,10 @@ impl Agent {
             .current_dir(dir)
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
+        // As the IDE starts agents: with a console of their own, without a
+        // window, where Ctrl+C can be raised.
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let stray = Arc::new(Mutex::new(Vec::new()));
         let (child, stdin, stdout) = connect(command, p.tcp, &stray);
         let replies = frames(stdout, Arc::clone(&stray));
@@ -431,9 +435,6 @@ fn text_values(replies: &[Message]) -> Vec<String> {
 /// Runs `test` against every agent whose interpreter is installed.
 fn each(test: impl Fn(&Profile, &mut Agent)) {
     for p in [&PYTHON, &R] {
-        if p.language == "r" && cfg!(windows) {
-            continue; // The R agent does not run on Windows yet.
-        }
         let dir = tempfile::tempdir().unwrap();
         if let Some(mut agent) = Agent::start(p, dir.path()) {
             assert_eq!(agent.language, p.language, "welcome names the language");
@@ -687,16 +688,19 @@ fn reports_line_numbers_of_the_file() {
 #[test]
 fn interrupts_a_run() {
     each(|p, a| {
-        let id = a.id();
-        a.send(&Message::Execute {
-            id,
-            code: p.slow.to_owned(),
-            silent: false,
-            file: None,
-            line: 0,
-        });
-        std::thread::sleep(Duration::from_millis(500));
-        stop(p, a, id);
+        // Twice: the first interrupt leaves the session able to take more.
+        for _ in 0..2 {
+            let id = a.id();
+            a.send(&Message::Execute {
+                id,
+                code: p.slow.to_owned(),
+                silent: false,
+                file: None,
+                line: 0,
+            });
+            std::thread::sleep(Duration::from_millis(500));
+            stop(p, a, id);
+        }
     });
 }
 
@@ -758,9 +762,15 @@ fn signal_interrupt(child: &Child) {
     assert!(ok.success(), "kill -INT");
 }
 
-#[cfg(not(unix))]
+/// Raises Ctrl+C on the agent's console, as the IDE does on Windows.
+#[cfg(windows)]
+fn signal_interrupt(child: &Child) {
+    dataworks_platform::interrupt_console(child.id()).unwrap();
+}
+
+#[cfg(not(any(unix, windows)))]
 fn signal_interrupt(_child: &Child) {
-    panic!("signal interrupts are Unix only");
+    panic!("no interrupts here");
 }
 
 #[test]

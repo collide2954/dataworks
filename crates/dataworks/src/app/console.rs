@@ -371,7 +371,14 @@ fn signal_interrupt(pid: u32) -> Result<(), String> {
     kill(nix::unistd::Pid::from_raw(pid), Signal::SIGINT).map_err(|e| e.to_string())
 }
 
-#[cfg(not(unix))]
+/// Raises Ctrl+C on the console of process `pid`, as Windows has no
+/// signals.
+#[cfg(windows)]
+fn signal_interrupt(pid: u32) -> Result<(), String> {
+    dataworks_platform::interrupt_console(pid)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn signal_interrupt(_pid: u32) -> Result<(), String> {
     Err("signals are not available here".to_owned())
 }
@@ -510,9 +517,6 @@ impl App {
     /// How to start the agent of `lang`: the default environment's
     /// interpreter, in the project folder.
     pub(super) fn console_spec(&self, lang: Lang) -> Result<RunSpec, String> {
-        if lang == Lang::R && cfg!(windows) {
-            return Err("The R Console does not run on Windows yet".to_owned());
-        }
         let root = self.explorer.root.as_deref().ok_or("No project open")?;
         let agent = install_agent(&self.state_dir, lang)?;
         let prefix = dataworks_env::prefix(root, dataworks_env::DEFAULT_ENVIRONMENT);
@@ -1523,8 +1527,7 @@ agent.main()
         let Entry::Note(n) = &s.entries[0] else {
             unreachable!("a note");
         };
-        let want = if cfg!(windows) { "Windows" } else { "No R" };
-        assert!(n.contains(want), "{n}");
+        assert!(n.contains("No R"), "{n}");
     }
 
     #[test]

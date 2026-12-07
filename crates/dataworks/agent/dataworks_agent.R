@@ -11,8 +11,9 @@
 # IDE opens as tables, and sends plots as PNG images the console shows inline.
 #
 # It needs nothing but base R: MessagePack is coded here. R reads no requests
-# while code runs, so the IDE interrupts a run with SIGINT (the agent says
-# `interrupt_signal` in its welcome).
+# while code runs, so the IDE interrupts a run with SIGINT, or on Windows
+# Ctrl+C at the agent's console (the agent says `interrupt_signal` in its
+# welcome).
 #
 # Everything lives in a local environment, so the global environment holds
 # only what the user's code makes.

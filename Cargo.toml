@@ -108,6 +108,8 @@ anyhow = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "io-util", "net"] }
 # Signals to language agents (SIGINT interrupts a run).
 nix = { version = "0.32", default-features = false, features = ["signal"] }
+# Console events to language agents on Windows (Ctrl+C interrupts a run).
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 png = "0.18"

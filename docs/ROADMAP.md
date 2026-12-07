@@ -159,7 +159,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] R's `View()` opens the data frame as a table tab (DWP `show_frame`)
 - [x] Quick Documentation (Ctrl+Q) from the running console (DWP `inspect`): R help pages, Python docstrings, data frame columns
 - [x] Agent conformance suite (`crates/dataworks/tests/agents.rs`) run against every agent in CI
-- [ ] R agent on Windows (a socket transport: Windows opens standard output in text mode)
+- [x] R agent on Windows (DWP over a local TCP connection; Ctrl+C on the agent's console interrupts a run)
 - [x] R output streamed while a statement runs
 - [x] The console's width goes to the agents (DWP `set_width`): R's `width` option, `COLUMNS` and the table libraries' print widths in Python
 - [ ] Remote data through DuckDB: S3, GCS, HTTP(S), Postgres; credentials in the OS keychain

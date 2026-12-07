@@ -282,8 +282,18 @@ pub(crate) fn command(spec: &RunSpec) -> tokio::process::Command {
         .env("PYTHONIOENCODING", "utf-8")
         // Plots are drawn off screen; DataWorks shows them.
         .env("MPLBACKEND", "Agg");
+    // A console program started from a windowed one would open a console
+    // window; this gives it a console without one (which the R Console's
+    // interrupt needs: Ctrl+C is raised on it).
+    #[cfg(windows)]
+    c.creation_flags(CREATE_NO_WINDOW);
     c
 }
+
+/// The process creation flag that gives a console program a console
+/// without a window.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Runs `spec`, calling `emit` for each line of output as it arrives, and
 /// returns the exit code.

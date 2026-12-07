@@ -1866,6 +1866,7 @@ version = "0.1.0-alpha.2"
 dependencies = [
  "rfd",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

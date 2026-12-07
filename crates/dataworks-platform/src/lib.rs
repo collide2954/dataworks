@@ -10,16 +10,23 @@
 //! * **Linux** draws client-side decorations and honours the desktop's
 //!   button layout (e.g. GNOME's `button-layout` setting).
 //!
-//! This is the *only* crate allowed to contain `unsafe` code (native window
-//! FFI such as Windows 11 Snap Layouts). It currently contains none; any
-//! future `unsafe` must live in a dedicated module with `// SAFETY:` comments,
-//! which clippy enforces workspace-wide.
-#![forbid(unsafe_code)]
+//!
+//! It also interrupts console programs on Windows, which have no signals.
+//!
+//! This is the *only* crate allowed to contain `unsafe` code (native FFI).
+//! `unsafe` lives in dedicated modules, allowed one by one, with `// SAFETY:`
+//! comments, which clippy enforces workspace-wide.
+#![deny(unsafe_code)]
 
+#[cfg(windows)]
+#[allow(unsafe_code, reason = "Win32 console FFI, quarantined here")]
+mod console_event;
 mod desktop;
 mod dialog;
 mod layout;
 
+#[cfg(windows)]
+pub use console_event::interrupt_console;
 pub use desktop::{
     config_dir, open, opener, parse_reduced_motion, reduced_motion, reduced_motion_query,
     user_config_dir,

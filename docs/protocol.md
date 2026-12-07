@@ -85,7 +85,7 @@ know decodes as `unknown`, so a newer agent still works with an older IDE.
 | `complete`, `diagnostics` | Answers `complete` and `diagnose` |
 | `view_frames` | The language's own way to look at a data frame sends `show_frame`: in R, `View(x, title)` |
 | `inspect` | Answers `inspect` |
-| `interrupt_signal` | Reads no requests while code runs: the client interrupts a run with `SIGINT` to the agent's process, and still sends `interrupt`, which the agent ignores when it reads it later |
+| `interrupt_signal` | Reads no requests while code runs: the client interrupts a run with `SIGINT` to the agent's process (on Windows, a Ctrl+C event raised on the agent's console), and still sends `interrupt`, which the agent ignores when it reads it later |
 
 ## Execution
 
