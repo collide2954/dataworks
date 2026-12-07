@@ -269,10 +269,30 @@ impl Agent {
             eprintln!("skipped: no {} on PATH", p.interpreter);
             return None;
         };
-        let mut command = Command::new(program);
+        // In R's bin folder or next to it in bin/x64, as PATH has it.
+        let rterm = program.parent().and_then(|bin| {
+            [bin.join("x64").join("Rterm.exe"), bin.join("Rterm.exe")]
+                .into_iter()
+                .find(|p| p.is_file())
+        });
+        let mut command = match rterm {
+            // As the IDE does on Windows: R itself, not the Rscript.exe
+            // launcher, which Ctrl+Break would end.
+            Some(rterm) if p.language == "r" && cfg!(windows) => {
+                let mut c = Command::new(rterm);
+                c.args(p.args).args([
+                    "--no-echo".to_owned(),
+                    format!("--file={}", agent_path(p.agent).display()),
+                ]);
+                c
+            }
+            _ => {
+                let mut c = Command::new(program);
+                c.args(p.args).arg(agent_path(p.agent));
+                c
+            }
+        };
         command
-            .args(p.args)
-            .arg(agent_path(p.agent))
             .current_dir(dir)
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());

@@ -120,11 +120,10 @@ impl Lang {
     /// profile, whose output would mix with the protocol, or a saved
     /// workspace.
     fn agent_spec(self, prefix: &Path, agent: &Path, dir: &Path) -> RunSpec {
-        let mut spec = self.file_spec(prefix, agent, dir);
-        if self == Self::R {
-            spec.args.insert(0, "--vanilla".to_owned());
+        match self {
+            Self::Python => RunSpec::python(prefix, agent, dir),
+            Self::R => RunSpec::r_agent(prefix, agent, dir),
         }
-        spec
     }
 
     /// Why there is no session: the environment lacks the language.

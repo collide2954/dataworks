@@ -208,6 +208,26 @@ impl RunSpec {
         }
     }
 
+    /// Running the R agent `script` with the R of the environment at
+    /// `prefix`, in `dir`, without the user's profile or saved workspace.
+    /// On Windows that is Rterm itself, as Rscript starts it: Rscript.exe
+    /// is a launcher there, which the R Console's interrupt would end.
+    pub(crate) fn r_agent(prefix: &Path, script: &Path, dir: &Path) -> Self {
+        let mut spec = Self::r(prefix, script, dir);
+        let rterm = rterm_in(&spec.prefix);
+        if cfg!(windows) && rterm.is_file() {
+            spec.program = rterm;
+            spec.args = vec![
+                "--vanilla".to_owned(),
+                "--no-echo".to_owned(),
+                format!("--file={}", spec.args[0]),
+            ];
+        } else {
+            spec.args.insert(0, "--vanilla".to_owned());
+        }
+        spec
+    }
+
     /// Running shell `command` with the environment at `prefix`, in `dir`.
     pub(crate) fn shell(prefix: &Path, command: &str, dir: &Path) -> Self {
         let (shell, flag) = if cfg!(windows) {
@@ -240,6 +260,16 @@ pub(crate) fn r_in(prefix: &Path) -> PathBuf {
     } else {
         prefix.join("bin").join("Rscript")
     }
+}
+
+/// Rterm, which Rscript starts on Windows, in the environment at `prefix`.
+pub(crate) fn rterm_in(prefix: &Path) -> PathBuf {
+    prefix
+        .join("Lib")
+        .join("R")
+        .join("bin")
+        .join("x64")
+        .join("Rterm.exe")
 }
 
 /// The Python interpreter of the environment at `prefix`.
