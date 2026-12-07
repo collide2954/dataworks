@@ -60,7 +60,7 @@ jobs:
           pct=$(( total == 0 ? 100 : caught * 100 / total ))
           echo "caught $caught / $total ($pct%)" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$pct" -ge 90
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mutants-nightly
