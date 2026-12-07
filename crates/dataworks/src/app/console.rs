@@ -191,6 +191,8 @@ pub(crate) enum ConsoleEvent {
     ViewFrame(String),
     /// Run the cell of a tab starting on a line (its gutter marker).
     RunCell(TabId, usize),
+    /// The transcript shows this many characters a line.
+    Width(u32),
 }
 
 /// A part of the console's transcript.
@@ -242,6 +244,8 @@ pub(crate) struct Session {
     pub version: Option<String>,
     /// What the agent said it can do.
     capabilities: Vec<Capability>,
+    /// The characters a line the agent was told the console shows.
+    columns: Option<u32>,
     /// The completion request in flight.
     pub(super) asked: Option<super::complete::Asked>,
     /// Files sent to be checked: the tab, and the revision sent.
@@ -268,12 +272,22 @@ impl Session {
             waiting: VecDeque::new(),
             version: None,
             capabilities: Vec::new(),
+            columns: None,
             asked: None,
             checking: HashMap::new(),
             inspecting: None,
             next_id: 1,
             exports: HashMap::new(),
             handle: None,
+        }
+    }
+
+    /// Tells the agent the console shows `columns` characters a line, when
+    /// that changed.
+    fn set_width(&mut self, columns: u32) {
+        if self.columns != Some(columns) {
+            self.columns = Some(columns);
+            self.send(Dwp::SetWidth { columns });
         }
     }
 
@@ -510,11 +524,13 @@ impl App {
             return Task::none();
         }
         let mut session = Session::new(lang);
-        session.entries = self
-            .consoles
-            .slot(lang)
-            .take()
-            .map_or_else(Vec::new, |s| s.entries);
+        if let Some(old) = self.consoles.slot(lang).take() {
+            session.entries = old.entries;
+            // The new agent prints to the same width.
+            if let Some(columns) = old.columns {
+                session.set_width(columns);
+            }
+        }
         let spec = match self.console_spec(lang) {
             Ok(spec) => spec,
             Err(why) => {
@@ -682,13 +698,14 @@ impl App {
     pub(super) fn console_event(&mut self, lang: Lang, event: ConsoleEvent) -> Task<Message> {
         match event {
             ConsoleEvent::Restart => {
-                let entries = self
+                let (entries, columns) = self
                     .consoles
                     .slot(lang)
                     .take()
-                    .map_or_else(Vec::new, |s| s.entries);
+                    .map_or_else(|| (Vec::new(), None), |s| (s.entries, s.columns));
                 *self.consoles.slot(lang) = Some(Session {
                     entries,
+                    columns,
                     status: SessionStatus::Exited,
                     ..Session::new(lang)
                 });
@@ -736,6 +753,7 @@ impl App {
             }
             ConsoleEvent::Interrupt => s.interrupt(),
             ConsoleEvent::Clear => s.entries.clear(),
+            ConsoleEvent::Width(columns) => s.set_width(columns),
             ConsoleEvent::Restart | ConsoleEvent::ViewFrame(_) | ConsoleEvent::RunCell(..) => {}
         }
         Task::none()
@@ -1345,6 +1363,42 @@ agent.main()
             Some("x\u{fffd}"),
             "invalid: replaced"
         );
+    }
+
+    #[test]
+    fn tells_the_agent_the_console_width() {
+        let Some((_d, mut a)) = project_with_python() else {
+            return;
+        };
+        let widths = |a: &App| -> Vec<u32> {
+            a.consoles.python.as_ref().map_or_else(Vec::new, |s| {
+                s.queued
+                    .iter()
+                    .filter_map(|m| match m {
+                        Dwp::SetWidth { columns } => Some(*columns),
+                        _ => None,
+                    })
+                    .collect()
+            })
+        };
+        let _task = a.run_code(Lang::Python, "1".into(), None, 0, "cell".into());
+        let width = |a: &mut App, columns| {
+            let _task = a.update(Message::Console(Lang::Python, ConsoleEvent::Width(columns)));
+        };
+        width(&mut a, 80);
+        width(&mut a, 80);
+        width(&mut a, 96);
+        assert_eq!(widths(&a), [80, 96], "sent when it changes");
+
+        let _task = a.update(Message::Console(Lang::Python, ConsoleEvent::Restart));
+        assert_eq!(widths(&a), [96], "a restarted agent is told");
+
+        let _task = a.update(Message::Console(
+            Lang::Python,
+            ConsoleEvent::Exited(Ok(Some(0))),
+        ));
+        let _task = a.run_code(Lang::Python, "1".into(), None, 0, "cell".into());
+        assert_eq!(widths(&a), [96], "so is one started after an exit");
     }
 
     #[test]

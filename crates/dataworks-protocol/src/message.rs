@@ -325,6 +325,13 @@ pub enum Message {
     },
     /// Client → agent: interrupt the running request, if any.
     Interrupt,
+    /// Client → agent: the console shows `columns` characters a line, so
+    /// printed values should fit it (R's `width` option, `COLUMNS`). No
+    /// reply; an agent that cannot use it ignores it.
+    SetWidth {
+        /// Characters per line.
+        columns: u32,
+    },
 
     // ---- Language intelligence -------------------------------------------
     /// Client → agent: request completions at `cursor`.
@@ -477,7 +484,11 @@ impl Message {
             | Self::ExportFrame { id, .. }
             | Self::FrameExported { id, .. }
             | Self::ShowFrame { id, .. } => Some(*id),
-            Self::Hello { .. } | Self::Welcome { .. } | Self::Interrupt | Self::Shutdown => None,
+            Self::Hello { .. }
+            | Self::Welcome { .. }
+            | Self::Interrupt
+            | Self::SetWidth { .. }
+            | Self::Shutdown => None,
         }
     }
 }

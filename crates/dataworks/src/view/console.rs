@@ -36,9 +36,15 @@ pub(super) fn console(app: &App, lang: Lang) -> El<'_> {
         };
         return empty_state(t, hint);
     };
+    // The transcript's width, in characters, goes to the agent.
+    let width =
+        move |size: iced::Size| Message::Console(lang, ConsoleEvent::Width(columns(size.width)));
+    let transcript = iced::widget::sensor(transcript(app, s))
+        .on_show(width)
+        .on_resize(width);
     column![
         bar(app, s),
-        row![transcript(app, s), divider(t), variables(app, s),].height(Length::Fill),
+        row![transcript, divider(t), variables(app, s),].height(Length::Fill),
     ]
     .spacing(4)
     .into()
@@ -111,6 +117,25 @@ fn divider<'a>(t: Tokens) -> El<'a> {
 }
 
 /// A line of code-font text.
+/// The room the transcript's scrollbar takes.
+const SCROLLBAR: f32 = 12.0;
+
+/// How many characters of console text fit a transcript `width` wide; no
+/// fewer than R's least `width`.
+fn columns(width: f32) -> u32 {
+    let room = width - 2.0 * INSET - SCROLLBAR;
+    // A hair over, so a width that holds exactly n characters is not taken
+    // for n - 1 by rounding.
+    let n = (room / (TextSize::Small.px() * fonts::MONO_ADVANCE) + 1e-3).floor();
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to a small positive count"
+    )]
+    let n = n.clamp(10.0, 10_000.0) as u32;
+    n
+}
+
 fn mono<'a>(s: impl text::IntoFragment<'a>, color: iced::Color) -> El<'a> {
     label(s, TextSize::Small, color).font(fonts::MONO).into()
 }
@@ -267,4 +292,21 @@ fn variables<'a>(app: &'a App, s: &'a Session) -> El<'a> {
     .spacing(4)
     .width(VARIABLES_WIDTH)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_the_characters_a_line_holds() {
+        // 7.2 px a character at 12 px; 40 px of insets and scrollbar.
+        assert_eq!(columns(40.0 + 72.0 * 10.0), 100);
+        assert_eq!(
+            columns(40.0 + 72.0 * 10.0 - 1.0),
+            99,
+            "a part does not count"
+        );
+        assert_eq!(columns(0.0), 10, "never fewer than R's least");
+    }
 }

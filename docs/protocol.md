@@ -46,6 +46,7 @@ standard error instead.)
 | A→C | `error` | Exception name, value, traceback |
 | A→C | `execute_done` | Final status and duration |
 | C→A | `interrupt` | Interrupt the running request |
+| C→A | `set_width` | The console shows `columns` characters a line; no reply |
 | C→A | `complete` / A→C `completions` | Runtime completion candidates (columns, attributes) |
 | C→A | `diagnose` / A→C `diagnostics` | Runtime diagnostics |
 | C→A | `inspect` / A→C `inspection` | Documentation for the name at the caret (Quick Documentation) |
@@ -82,6 +83,12 @@ prompt is sent as a `text/plain` `display`. An error ends the run: the agent sen
 line, then `execute_done` with status `error`. Frames name their source the
 language's way, and the IDE links both: Python's `File "a.py", line 3` and R's
 `f() at a.R#3`. Every run ends with exactly one `execute_done`.
+
+The IDE sends `set_width` once it knows how many characters a line of its
+console holds, and again whenever that changes, so printed values fit it: the
+R agent sets the `width` option; the Python agent sets `COLUMNS` (read by
+`shutil.get_terminal_size`) and the print widths of pandas, NumPy and Polars
+when they are loaded. An agent that has no such setting ignores it.
 
 `export_frame` writes an Arrow IPC file at `path`. An agent that cannot
 write Arrow (R without the `arrow` package) writes CSV next to it instead;
@@ -148,7 +155,7 @@ and in Problems.
 The Rust definitions in `crates/dataworks-protocol` are normative. Every
 agent is driven through the same conversation by the conformance suite in
 `crates/dataworks/tests/agents.rs`: handshake, output (also while a
-statement still runs), values, errors and their line numbers, variables, long
-and non-ASCII text, unknown messages, interrupts, plots, exports, completion,
-documentation, diagnostics and shutdown; every reply must decode as those types. CI runs it
-against both agents.
+statement still runs), the console's width, values, errors and their line
+numbers, variables, long and non-ASCII text, unknown messages, interrupts,
+plots, exports, completion, documentation, diagnostics and shutdown; every
+reply must decode as those types. CI runs it against both agents.

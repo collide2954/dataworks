@@ -361,6 +361,7 @@ mod tests {
                 }),
             },
             Message::Inspection { id, doc: None },
+            Message::SetWidth { columns: 100 },
             Message::ListVariables { id },
             Message::Variables {
                 id,

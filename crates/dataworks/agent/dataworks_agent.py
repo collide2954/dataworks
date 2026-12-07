@@ -748,6 +748,27 @@ def document(namespace, code, cursor):
     }
 
 
+def fit_width(columns):
+    """Makes what prints fit `columns` characters a line: `COLUMNS`, which
+    `shutil.get_terminal_size` reads, and the print widths of the table
+    libraries loaded."""
+    if not columns:
+        return
+    os.environ["COLUMNS"] = str(columns)
+    settings = (
+        ("pandas", lambda m: m.set_option("display.width", columns)),
+        ("numpy", lambda m: m.set_printoptions(linewidth=columns)),
+        ("polars", lambda m: m.Config.set_tbl_width_chars(columns)),
+    )
+    for name, apply in settings:
+        module = sys.modules.get(name)
+        if module is not None:
+            try:
+                apply(module)
+            except Exception:  # noqa: BLE001 - an old version without the setting
+                pass
+
+
 def summary_of_value(value):
     try:
         return summary(value)
@@ -764,6 +785,8 @@ class Agent:
         self.inline = False
         self.requests = queue.Queue()
         self.namespace = {"__name__": "__main__", "__builtins__": __builtins__}
+        # Characters per line of the IDE's console, once it says.
+        self.width = None
 
     def send(self, message):
         self.channel.send(message)
@@ -830,6 +853,7 @@ class Agent:
         # Blank lines first, so line numbers match the file.
         source = "\n" * int(message.get("line") or 0) + code
         started = time.perf_counter()
+        fit_width(self.width)
         self.current = rid
         self.busy = True
         status = "ok"
@@ -956,6 +980,12 @@ class Agent:
                 "items": items,
             }
         )
+
+    def on_set_width(self, message):
+        columns = message.get("columns")
+        if isinstance(columns, int) and columns > 0:
+            self.width = columns
+            fit_width(columns)
 
     def on_inspect(self, message):
         try:

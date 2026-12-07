@@ -70,6 +70,8 @@ struct Profile {
     builtin: (&'static str, &'static str, &'static str),
     /// Defines a function `area`, and the definition line it is shown with.
     area: (&'static str, &'static str),
+    /// Prints the width the language prints to.
+    width: &'static str,
 }
 
 const PYTHON: Profile = Profile {
@@ -97,6 +99,7 @@ const PYTHON: Profile = Profile {
         "def area(w, h=2):\n    '''Area of a rectangle.'''\n    return w * h",
         "area(w, h=2)",
     ),
+    width: "import shutil\nprint(shutil.get_terminal_size().columns)",
 };
 
 const R: Profile = Profile {
@@ -121,6 +124,7 @@ const R: Profile = Profile {
     ticking: "local({\n  cat('tick\\n')\n  print('tock')\n  Sys.sleep(60)\n})",
     builtin: ("mean(x)", "mean(x", "base"),
     area: ("area <- function(w, h = 2) w * h", "area(w, h = 2)"),
+    width: "cat(getOption('width'), '\\n')",
 };
 
 /// A running agent.
@@ -1047,5 +1051,17 @@ fn documents_the_name_at_the_cursor() {
             "{}: unknown",
             p.language
         );
+    });
+}
+
+#[test]
+fn prints_to_the_console_width() {
+    each(|p, a| {
+        a.send(&Message::SetWidth { columns: 47 });
+        let out = stream(&a.execute(p.width), StreamName::Stdout);
+        assert_eq!(out.trim(), "47", "{}", p.language);
+        // Later runs keep it.
+        let out = stream(&a.execute(p.width), StreamName::Stdout);
+        assert_eq!(out.trim(), "47", "{}: kept", p.language);
     });
 }

@@ -888,6 +888,13 @@ local({
       ))
     },
 
+    # The console's width: R prints vectors and tables to fit it.
+    set_width = function(m) {
+      if (is.numeric(m$columns) && length(m$columns) == 1L) {
+        options(width = max(10L, min(10000L, as.integer(m$columns))))
+      }
+    },
+
     inspect = function(m) {
       doc <- tryCatch(
         document(if (is.character(m$code)) m$code else "",
