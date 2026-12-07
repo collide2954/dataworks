@@ -545,16 +545,34 @@ fn suggestions<'a>(
     metrics: Metrics,
     pick: impl Fn(usize) -> Message + Copy + 'a,
 ) -> El<'a> {
-    let origin = cell_origin(editor, metrics, popup.line, popup.column);
-    // Shifted left so the candidates line up with the word.
-    let x = (origin.x - (CARD_PAD + ROW_PAD + fonts::BODY + ICON_GAP)).max(0.0);
-    let below = origin.y + metrics.line_height + 2.0;
-    let above = origin.y - 2.0;
+    let (line, column) = (popup.line, popup.column);
     let shown = popup.rows.len().clamp(1, SUGGESTIONS_SHOWN);
     #[allow(clippy::cast_precision_loss, reason = "at most ten rows")]
     let height = shown as f32 * SUGGESTION_ROW + 2.0 * CARD_PAD;
+    // Shifted left so the candidates line up with the word.
+    let shift = CARD_PAD + ROW_PAD + fonts::BODY + ICON_GAP;
+    floating(editor, metrics, (line, column), shift, height, move || {
+        suggestion_card(t, popup.clone(), pick)
+    })
+}
+
+/// A card at `line` and `column` of the editor, moved `shift` left: under
+/// the line, or above it when the editor has more room there for a card
+/// `height` tall.
+fn floating<'a>(
+    editor: &Editor,
+    metrics: Metrics,
+    (line, column): (usize, usize),
+    shift: f32,
+    height: f32,
+    card: impl Fn() -> El<'a> + 'a,
+) -> El<'a> {
+    let origin = cell_origin(editor, metrics, line, column);
+    let x = (origin.x - shift).max(0.0);
+    let below = origin.y + metrics.line_height + 2.0;
+    let above = origin.y - 2.0;
     iced::widget::responsive(move |size| {
-        let card = suggestion_card(t, popup.clone(), pick);
+        let card = card();
         if below + height <= size.height || size.height - below >= above {
             container(card)
                 .padding(Padding {
@@ -920,6 +938,7 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
     let popup = doc.completion.as_ref();
     let suggesting = popup.is_some_and(|p| !p.items.is_empty());
     let hinting = popup.is_some();
+    let documenting = doc.quick_doc.is_some();
     let keymap = &app.keymap;
     let mut editor = CodeEditor::new(&doc.editor, move |a| Message::Edit(id, a))
         .motion(app.motion)
@@ -946,6 +965,10 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
             }
             Key::Named(Named::Escape) if hinting => {
                 Binding::Custom(Message::CompleteDocument(id, Completing::Close))
+            }
+            Key::Named(Named::Escape) if documenting => Binding::Custom(Message::CloseQuickDoc(id)),
+            Key::Character(c) if completes && c.as_str() == "q" && press.modifiers.control() => {
+                Binding::Custom(Message::QuickDoc(id))
             }
             Key::Named(Named::Enter)
                 if cells && press.modifiers.shift() && !press.modifiers.command() =>
@@ -979,7 +1002,20 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
             sql_code(app, id, editor)
         ]
         .into()
-    } else if let Some(p) = popup {
+    } else {
+        with_popups(app, id, doc, editor)
+    }
+}
+
+/// A Python or R file's editor under its completion popup or its Quick
+/// Documentation card.
+fn with_popups<'a>(
+    app: &'a App,
+    id: TabId,
+    doc: &'a Document,
+    editor: CodeEditor<'a, Message>,
+) -> El<'a> {
+    if let Some(p) = &doc.completion {
         iced::widget::stack![
             editor,
             suggestions(
@@ -991,10 +1027,27 @@ fn document_view<'a>(app: &'a App, id: TabId, doc: &'a Document) -> El<'a> {
             )
         ]
         .into()
+    } else if let Some(card) = &doc.quick_doc {
+        let t = app.tokens;
+        // The definition line lines up with the name.
+        let at = (card.line, card.column);
+        let height = super::preview::DOC_BODY_HEIGHT + 80.0;
+        let shown = floating(
+            &doc.editor,
+            app.zoom.metrics(),
+            at,
+            DOC_PAD,
+            height,
+            move || iced::widget::opaque(super::preview::documentation(t, card)),
+        );
+        iced::widget::stack![editor, shown].into()
     } else {
         editor.into()
     }
 }
+
+/// The padding before a Quick Documentation card's definition line.
+const DOC_PAD: f32 = 12.0;
 
 /// A SQL editor with its problems underlined, and the inspection widget
 /// of JetBrains IDEs in its top-right corner.

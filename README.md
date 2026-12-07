@@ -126,6 +126,12 @@ language's own parser: syntax errors are underlined and listed in Problems.
 
 ![Completion in a Python file listing the keys of a value in the session](docs/screenshots/runtime-completion.png)
 
+Ctrl+Q shows Quick Documentation for the name at the caret, from the same
+console: an R function's help page with its arguments, a Python function's
+signature and docstring, or a data frame's columns.
+
+![Quick Documentation for a Python function, with its parameters](docs/screenshots/quick-documentation.png)
+
 Both consoles speak one protocol, [DWP](docs/protocol.md), and each
 language's agent is checked against the same conformance tests. The R Console
 runs on Linux and macOS; Windows support is planned.

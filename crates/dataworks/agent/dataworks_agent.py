@@ -13,6 +13,7 @@ It needs nothing but the standard library: MessagePack is coded here.
 
 import ast
 import builtins
+import inspect
 import io
 import keyword
 import os
@@ -595,6 +596,165 @@ def diagnose(code):
     return []
 
 
+# ------------------------------------------------------------ documentation
+
+# The dotted name the cursor is in, split at the cursor.
+NAME_BEFORE = re.compile(r"[\w.]*$")
+NAME_AFTER = re.compile(r"^\w*")
+# numpydoc sections whose entries are listed one by one.
+LISTED = ("Parameters", "Other Parameters", "Returns", "Yields", "Raises", "Attributes")
+# numpydoc sections left out: code that prose rendering would garble.
+SKIPPED = ("Examples",)
+
+
+def name_at(code, cursor):
+    """The dotted name around byte `cursor` of `code`, and its byte range."""
+    data = code.encode("utf-8")
+    cursor = min(max(cursor, 0), len(data))
+    left = data[:cursor].decode("utf-8", "replace")
+    right = data[cursor:].decode("utf-8", "replace")
+    head = NAME_BEFORE.search(left).group().lstrip(".")
+    tail = NAME_AFTER.match(right).group()
+    name = (head + tail).rstrip(".")
+    if not name or name[0].isdigit() or ".." in name:
+        return None
+    start = cursor - len(head.encode("utf-8"))
+    return name, start, start + len(name.encode("utf-8"))
+
+
+def paragraphs(lines):
+    """Prose lines as paragraphs: wrapped lines joined, blank lines kept as
+    paragraph breaks."""
+    out, current = [], []
+    for line in lines:
+        if line.strip():
+            current.append(line.strip())
+        elif current:
+            out.append(" ".join(current))
+            current = []
+    if current:
+        out.append(" ".join(current))
+    return "\n\n".join(out)
+
+
+def listed(lines):
+    """numpydoc entries: an unindented `name : type` line, then its
+    indented description."""
+    items = []
+    for line in lines:
+        if not line.strip():
+            if items:
+                items[-1][1].append("")
+        elif line[:1].isspace() and items:
+            items[-1][1].append(line)
+        else:
+            name, _, kind = line.partition(" : ")
+            name = name.strip() + (": " + kind.strip() if kind.strip() else "")
+            items.append((name, []))
+    return [{"name": n, "text": paragraphs(t)} for n, t in items]
+
+
+def doc_parts(text):
+    """A docstring as its first paragraph and the sections after it."""
+    lines = text.expandtabs().splitlines()
+    first = 0
+    while first < len(lines) and lines[first].strip():
+        first += 1
+    summary = paragraphs(lines[:first])
+    sections, title, body = [], "", []
+
+    def close():
+        if title in SKIPPED:
+            return
+        if title in LISTED:
+            items = listed(body)
+            if items:
+                sections.append({"title": title, "text": "", "items": items})
+            return
+        text = paragraphs(body)
+        if text:
+            sections.append({"title": title, "text": text, "items": []})
+
+    rest = lines[first:]
+    i = 0
+    while i < len(rest):
+        underline = rest[i + 1].strip() if i + 1 < len(rest) else ""
+        if rest[i].strip() and len(underline) >= 3 and set(underline) == {"-"}:
+            close()
+            title, body = rest[i].strip(), []
+            i += 2
+            continue
+        body.append(rest[i])
+        i += 1
+    close()
+    return summary, sections
+
+
+def signature_of(name, value):
+    try:
+        return name + str(inspect.signature(value))
+    except (TypeError, ValueError):
+        return name + "(...)"
+
+
+def document(namespace, code, cursor):
+    """Quick Documentation for the name at `cursor`, from the session's
+    namespace; nothing is called but attribute lookups."""
+    found = name_at(code, cursor)
+    if found is None:
+        return None
+    name, start, end = found
+    value = resolve(namespace, name)
+    if value is None and name.split(".")[0] not in namespace:
+        return None
+    short = name.rsplit(".", 1)[-1]
+    source = None
+    summary, sections = "", []
+    if isinstance(value, types.ModuleType):
+        definition = "module " + value.__name__
+        source = value.__name__
+        summary, sections = doc_parts(inspect.getdoc(value) or "")
+    elif callable(value):
+        definition = signature_of(short, value)
+        if isinstance(value, type):
+            definition = "class " + definition
+        module = getattr(value, "__module__", None)
+        if isinstance(module, str) and module != "__main__":
+            root = module.split(".")[0]
+            source = root if root in ("polars", "pandas", "numpy", "pyarrow") else module
+        # Library objects inherit documentation; the user's own say what
+        # they say, or nothing.
+        own = getattr(value, "__doc__", None)
+        doc = inspect.getdoc(value) if source else (inspect.cleandoc(own) if isinstance(own, str) else "")
+        summary, sections = doc_parts(doc or "")
+    else:
+        definition = name + ": " + type_name(value)
+        summary = summary_of_value(value)
+        columns = column_names(value)
+        if columns:
+            items = [{"name": n, "text": d or ""} for n, d in columns]
+            sections = [{"title": "Columns", "text": "", "items": items}]
+        elif isinstance(value, dict):
+            items = [{"name": k, "text": type_name(v)} for k, v in value.items() if isinstance(k, str)]
+            if items:
+                sections = [{"title": "Keys", "text": "", "items": items[:MAX_COMPLETIONS]}]
+    return {
+        "name": name,
+        "range": {"start": start, "end": end},
+        "definition": definition,
+        "source": source,
+        "summary": summary,
+        "sections": sections,
+    }
+
+
+def summary_of_value(value):
+    try:
+        return summary(value)
+    except Exception:  # noqa: BLE001 - a value that cannot say what it is
+        return ""
+
+
 class Agent:
     def __init__(self, channel):
         self.channel = channel
@@ -652,7 +812,14 @@ class Agent:
                     "language_version": "%d.%d.%d" % sys.version_info[:3],
                     "agent_version": AGENT_VERSION,
                 },
-                "capabilities": ["execute", "variables", "rich_display", "complete", "diagnostics"],
+                "capabilities": [
+                    "execute",
+                    "variables",
+                    "rich_display",
+                    "complete",
+                    "diagnostics",
+                    "inspect",
+                ],
             }
         )
 
@@ -789,6 +956,13 @@ class Agent:
                 "items": items,
             }
         )
+
+    def on_inspect(self, message):
+        try:
+            doc = document(self.namespace, message.get("code", ""), int(message.get("cursor") or 0))
+        except Exception:  # noqa: BLE001 - no documentation rather than no answer
+            doc = None
+        self.send({"type": "inspection", "id": message["id"], "doc": doc})
 
     def on_diagnose(self, message):
         try:

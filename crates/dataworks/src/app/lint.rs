@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use dataworks_editor::Editor;
-use dataworks_protocol::{Diagnostic, Message as Dwp, RequestId};
+use dataworks_protocol::{Capability, Diagnostic, Message as Dwp, RequestId};
 use dataworks_sql::lex;
 use iced::Task;
 
@@ -113,7 +113,7 @@ impl App {
     fn checks(&self, lang: Lang) -> bool {
         self.consoles
             .get(lang)
-            .is_some_and(|s| s.status == SessionStatus::Ready && s.diagnostics)
+            .is_some_and(|s| s.status == SessionStatus::Ready && s.can(Capability::Diagnostics))
     }
 
     /// Checks the SQL editors whose text changed since they were last

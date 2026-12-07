@@ -48,6 +48,7 @@ standard error instead.)
 | C→A | `interrupt` | Interrupt the running request |
 | C→A | `complete` / A→C `completions` | Runtime completion candidates (columns, attributes) |
 | C→A | `diagnose` / A→C `diagnostics` | Runtime diagnostics |
+| C→A | `inspect` / A→C `inspection` | Documentation for the name at the caret (Quick Documentation) |
 | C→A | `list_variables` / A→C `variables` | Variable explorer |
 | C→A | `fetch_frame` / A→C `frame_chunk` + Arrow frame | Stream rows of a dataframe |
 | C→A | `export_frame` / A→C `frame_exported` | Write a dataframe to an Arrow IPC file the IDE opens as a table |
@@ -67,6 +68,7 @@ know decodes as `unknown`, so a newer agent still works with an older IDE.
 | `arrow_frames` | Answers `fetch_frame` with Arrow frames |
 | `complete`, `diagnostics` | Answers `complete` and `diagnose` |
 | `view_frames` | The language's own way to look at a data frame sends `show_frame`: in R, `View(x, title)` |
+| `inspect` | Answers `inspect` |
 | `interrupt_signal` | Reads no requests while code runs: the client interrupts a run with `SIGINT` to the agent's process, and still sends `interrupt`, which the agent ignores when it reads it later |
 
 ## Execution
@@ -116,6 +118,22 @@ R's own completer (the one the R console uses), so `trips$` lists columns and
 `mean(` its arguments. Neither runs code to complete it, beyond attribute
 lookups (Python) and the evaluation of a name before `$` (R).
 
+## Documentation
+
+`inspect` carries the whole file and the caret, as `complete` does; the IDE
+sends it on Ctrl+Q. `inspection.doc` is `null` when there is no name at the
+caret or the session does not know it. Otherwise it gives the name and its
+byte `range`, a `definition` line (a call signature such as `mean(x, ...)`,
+or `name: type` for a value), the package or module it comes from (`source`,
+`null` for the user's own), a one-line `summary`, and `sections`: a `title`
+(empty for the description), paragraphs of `text` separated by blank lines,
+and named `items` such as arguments or columns. The R agent reads the
+package's help page with `tools::Rd2txt` and sends its title, description,
+arguments, details and value; the Python agent sends the signature and the
+docstring, whose numpydoc sections become titled sections and whose
+parameters become items. For a data frame both list its columns. Neither
+runs code beyond lookups.
+
 ## Diagnostics
 
 `diagnose` carries a whole file; `diagnostics` lists what is wrong with it,
@@ -132,5 +150,5 @@ agent is driven through the same conversation by the conformance suite in
 `crates/dataworks/tests/agents.rs`: handshake, output (also while a
 statement still runs), values, errors and their line numbers, variables, long
 and non-ASCII text, unknown messages, interrupts, plots, exports, completion,
-diagnostics and shutdown; every reply must decode as those types. CI runs it
+documentation, diagnostics and shutdown; every reply must decode as those types. CI runs it
 against both agents.

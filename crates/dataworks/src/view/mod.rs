@@ -1209,6 +1209,69 @@ mod tests {
         );
     }
 
+    #[test]
+    fn renders_quick_documentation() {
+        use crate::app::{QuickDocCard, TabContent};
+        use dataworks_protocol::{DocItem, DocSection, Documentation, TextRange};
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("a.R");
+        std::fs::write(&file, "x <- 1\n".repeat(200)).unwrap();
+        let mut a = app(Args {
+            workspace: Some(d.path().into()),
+            ..Args::default()
+        });
+        let id = open_now(&mut a, file);
+        let _task = a.update(Message::QuickDoc(id));
+        render(&a); // the hint: no console yet
+        let doc = |definition: &str, source: Option<&str>| Documentation {
+            name: "mean".into(),
+            range: TextRange::new(0, 4),
+            definition: definition.into(),
+            source: source.map(Into::into),
+            summary: "Arithmetic Mean".into(),
+            sections: vec![
+                DocSection {
+                    title: String::new(),
+                    text: "Generic function.\n\nSecond paragraph.".into(),
+                    items: Vec::new(),
+                },
+                DocSection {
+                    title: "Arguments".into(),
+                    text: String::new(),
+                    items: vec![DocItem {
+                        name: "x".into(),
+                        text: "An R object.".into(),
+                    }],
+                },
+            ],
+        };
+        let cards = [
+            (doc("mean(x, ...)", Some("base")), 0),
+            (doc("class Counter(iterable=None)", None), 30),
+            (doc("module os", Some("os")), 120),
+            (doc("trips: data.frame", None), 199),
+            (doc("trips", None), 5),
+        ];
+        for (shown, line) in cards {
+            for tab in a.tabs.iter_mut().filter(|t| t.id == id) {
+                if let TabContent::Document(doc) = &mut tab.content {
+                    doc.quick_doc = Some(QuickDocCard {
+                        doc: Some(shown.clone()),
+                        hint: None,
+                        line,
+                        column: 0,
+                    });
+                }
+            }
+            render(&a);
+        }
+        let _task = a.update(Message::CloseQuickDoc(id));
+        assert!(
+            a.document(id).is_some_and(|d| d.quick_doc.is_none()),
+            "closed"
+        );
+    }
+
     /// SQL editors underline what the linter found and count it in the
     /// inspection widget, whose arrows step through the findings.
     #[test]

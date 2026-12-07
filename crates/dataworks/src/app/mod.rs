@@ -22,6 +22,7 @@ mod menu;
 mod navigate;
 pub(crate) mod plot;
 mod preview;
+mod quick_doc;
 mod run;
 mod settings;
 mod split;
@@ -90,6 +91,7 @@ pub(crate) use plot::{Plot, PlotEvent};
 pub(crate) use preview::{DELAY as PREVIEW_DELAY, FilePreview, PreviewEvent, Previews};
 #[cfg(test)]
 pub(crate) use preview::{read as read_preview, summarize_now};
+pub(crate) use quick_doc::Card as QuickDocCard;
 pub(crate) use run::{Run, RunEvent, RunStatus, SourceLink, source_link};
 pub(crate) use settings::{
     SETTINGS_SEARCH, SettingsDialog, SettingsEvent, SettingsPage, listed_commands,
@@ -334,6 +336,10 @@ pub(crate) enum Message {
     Edit(TabId, dataworks_editor::Action),
     /// Acts on a document's completion popup.
     CompleteDocument(TabId, Completing),
+    /// Ctrl+Q in a document: documentation for the name at the caret.
+    QuickDoc(TabId),
+    /// Hides a document's Quick Documentation card.
+    CloseQuickDoc(TabId),
     /// Project state, consoles and documents were written; the stamps of
     /// the files written.
     Saved(Result<Vec<(PathBuf, Stamp)>, String>),
@@ -492,7 +498,7 @@ pub(crate) struct App {
     pending_run: Option<FirstRun>,
     /// `--type`: text to type at the end of the first file once its run
     /// is over, and the file's tab.
-    pending_type: Option<String>,
+    pending_type: Option<crate::args::Typing>,
     /// A tab and the 1-based line to select once it opens.
     pending_line: Option<(TabId, usize)>,
     /// Documents closed with edits not yet written.
@@ -573,7 +579,7 @@ impl App {
             pending_select: args.select_column,
             closed_documents: Vec::new(),
             pending_run: FirstRun::asked(args.run, args.run_cells),
-            pending_type: args.type_text,
+            pending_type: args.typing,
             pending_line: None,
             pending_filter: args.filter,
             screenshot: args.screenshot,
@@ -1178,6 +1184,8 @@ impl App {
             Message::Env(event) => self.env_event(event),
             Message::Edit(id, action) => self.edit_document(id, action),
             Message::CompleteDocument(id, action) => self.complete_document(id, action),
+            Message::QuickDoc(id) => self.quick_doc(id),
+            Message::CloseQuickDoc(id) => self.hide_quick_doc(id),
             Message::Run(event) => self.run_event(event),
             Message::Console(lang, event) => self.console_event(lang, event),
             Message::GoTo(event) => self.go_to_event(event),

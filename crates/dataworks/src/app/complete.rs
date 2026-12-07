@@ -7,7 +7,9 @@
 use std::ops::Range;
 
 use dataworks_editor::Action;
-use dataworks_protocol::{CompletionItem, CompletionKind, Message as Dwp, RequestId, TextRange};
+use dataworks_protocol::{
+    Capability, CompletionItem, CompletionKind, Message as Dwp, RequestId, TextRange,
+};
 use iced::Task;
 
 use super::{App, Completing, Lang, Message, SessionStatus, TabContent, TabId};
@@ -111,6 +113,7 @@ impl App {
     /// completion: typing a name refines it, `$` or `.` opens it, anything
     /// else hides it.
     pub(super) fn edit_document(&mut self, id: TabId, action: Action) -> Task<Message> {
+        self.quick_doc_after(id, &action);
         let Some((lang, shown)) = self
             .document(id)
             .and_then(|doc| Lang::of(doc.language).map(|lang| (lang, doc.completion.is_some())))
@@ -219,7 +222,7 @@ impl App {
         let ready = self
             .consoles
             .get(lang)
-            .filter(|s| s.status == SessionStatus::Ready && s.complete);
+            .filter(|s| s.status == SessionStatus::Ready && s.can(Capability::Complete));
         if ready.is_none() {
             if explicit {
                 let hint = format!(
@@ -266,7 +269,7 @@ impl App {
     /// `--type`: types the text asked for at the end of the active file,
     /// whose run is over.
     pub(super) fn type_pending(&mut self) -> Task<Message> {
-        let Some(text) = self.pending_type.take() else {
+        let Some(typing) = self.pending_type.take() else {
             return Task::none();
         };
         let Some(id) = self.active_tab().map(|t| t.id) else {
@@ -276,10 +279,14 @@ impl App {
             let end = doc.editor.rope().len_chars();
             doc.editor.select(end..end);
         }
-        let tasks: Vec<_> = text
+        let mut tasks: Vec<_> = typing
+            .text
             .chars()
             .map(|c| self.edit_document(id, Action::Insert(c.to_string())))
             .collect();
+        if typing.then_document {
+            tasks.push(self.quick_doc(id));
+        }
         Task::batch(tasks)
     }
 
@@ -378,7 +385,7 @@ impl App {
             })
     }
 
-    fn document_mut(&mut self, id: TabId) -> Option<&mut super::Document> {
+    pub(super) fn document_mut(&mut self, id: TabId) -> Option<&mut super::Document> {
         self.tabs
             .iter_mut()
             .find(|t| t.id == id)
@@ -398,7 +405,7 @@ fn opens_key(doc: &super::Document) -> bool {
 }
 
 /// The line of byte `at` in `text`, and its column in characters.
-fn place(text: &str, at: usize) -> (usize, usize) {
+pub(super) fn place(text: &str, at: usize) -> (usize, usize) {
     let before = text.get(..at).unwrap_or(text);
     let line_start = before.rfind('\n').map_or(0, |i| i + 1);
     (
@@ -415,6 +422,13 @@ mod tests {
     fn type_text(a: &mut App, id: TabId, text: &str) {
         for c in text.chars() {
             let _task = a.update(Message::Edit(id, Action::Insert(c.to_string())));
+        }
+    }
+
+    fn typing(text: &str) -> crate::args::Typing {
+        crate::args::Typing {
+            text: text.into(),
+            then_document: false,
         }
     }
 
@@ -447,7 +461,7 @@ mod tests {
         assert!(popup(&a, id).is_none(), "Escape hides it");
 
         // As `--type` does: typed once the run is over.
-        a.pending_type = Some("os.p".into());
+        a.pending_type = Some(typing("os.p"));
         let _task = a.run_code(
             Lang::Python,
             "import os\ntrips = {'fare': 1}".into(),
@@ -462,7 +476,8 @@ mod tests {
                 .as_ref()
                 .is_some_and(|s| !s.is_busy() && !s.variables.is_empty())
         });
-        assert!(a.consoles.python.as_ref().unwrap().complete, "declared");
+        let s = a.consoles.python.as_ref().unwrap();
+        assert!(s.can(Capability::Complete), "declared");
 
         // A dot asks; each letter after it narrows the list and asks again.
         agent.until(&mut a, answered);

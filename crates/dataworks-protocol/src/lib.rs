@@ -28,8 +28,9 @@ pub use frame::{
     encode_message,
 };
 pub use message::{
-    AgentInfo, Capability, ClientInfo, CompletionItem, CompletionKind, Diagnostic, ExecStatus,
-    Message, RequestId, Severity, StreamName, TextRange, Variable,
+    AgentInfo, Capability, ClientInfo, CompletionItem, CompletionKind, Diagnostic, DocItem,
+    DocSection, Documentation, ExecStatus, Message, RequestId, Severity, StreamName, TextRange,
+    Variable,
 };
 
 /// The protocol version spoken by this crate. Bumped on any incompatible

@@ -8,6 +8,14 @@ use dataworks_platform::Platform;
 use crate::app::HelpPage;
 use crate::tools::Tool;
 
+/// Text to type once the first file's cells have run (`--type`), and
+/// whether Quick Documentation follows (`--quick-doc`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Typing {
+    pub text: String,
+    pub then_document: bool,
+}
+
 /// Parsed command line.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Args {
@@ -39,8 +47,8 @@ pub(crate) struct Args {
     /// Select this line (1-based) of the first file once it opens.
     pub line: Option<usize>,
     /// Type this at the end of the first file once its cells have run,
-    /// for screenshots of completion.
-    pub type_text: Option<String>,
+    /// for screenshots of completion and Quick Documentation.
+    pub typing: Option<Typing>,
     /// Run this pixi task at startup.
     pub task: Option<String>,
     /// Open this tool window at startup.
@@ -86,6 +94,7 @@ OPTIONS:
         --run                Run the first FILE (Python) once it opens
         --run-cells          Run every cell of the first FILE in its console
         --type <TEXT>        Type TEXT at the end of the first FILE once its cells ran
+        --quick-doc <TEXT>   Type TEXT as --type does, then show its Quick Documentation
         --line <N>           Select line N of the first FILE
         --task <NAME>        Run the pixi task NAME
         --tool <NAME>        Open a tool window: project | database | packages | console |
@@ -145,7 +154,12 @@ impl Args {
                 "--run" => out.run = true,
                 "--run-cells" => out.run_cells = true,
                 "--task" => out.task = Some(value(&arg)?),
-                "--type" => out.type_text = Some(value(&arg)?),
+                "--type" | "--quick-doc" => {
+                    out.typing = Some(Typing {
+                        then_document: arg == "--quick-doc",
+                        text: value(&arg)?,
+                    });
+                }
                 "--line" => {
                     let v = value(&arg)?;
                     out.line = Some(v.parse().map_err(|_| format!("bad line number {v:?}"))?);
@@ -268,7 +282,11 @@ mod tests {
         assert_eq!(a.workspace, Some("/ws".into()), "workspace");
         assert_eq!(a.select_column, Some(3), "select");
         assert!(a.run && a.run_cells, "run");
-        assert_eq!(a.type_text.as_deref(), Some("trips$"), "type");
+        let typing = a.typing.clone().expect("type");
+        assert_eq!(
+            (typing.text.as_str(), typing.then_document),
+            ("trips$", false)
+        );
         assert_eq!(a.chrome, Some(Platform::Windows), "chrome");
         assert_eq!(a.theme.as_deref(), Some("light"), "light");
         assert_eq!(a.config, Some("/cfg".into()), "config");
@@ -307,6 +325,12 @@ mod tests {
             "explicit workspace wins"
         );
         assert!(parse(&["--help"]).unwrap().help, "help");
+    }
+
+    #[test]
+    fn quick_doc_types_then_documents() {
+        let typing = parse(&["--quick-doc", "mean"]).unwrap().typing.unwrap();
+        assert_eq!((typing.text.as_str(), typing.then_document), ("mean", true));
     }
 
     #[test]

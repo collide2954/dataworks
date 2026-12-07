@@ -36,6 +36,8 @@ pub enum Capability {
     /// The language's own way to look at a data frame (R's `View`) writes
     /// it to a file and sends [`Message::ShowFrame`].
     ViewFrames,
+    /// Documentation for the name at a cursor: [`Message::Inspect`].
+    Inspect,
     /// A capability this version does not know, from a newer peer; it is
     /// ignored rather than failing the handshake.
     #[serde(other)]
@@ -119,6 +121,45 @@ pub struct CompletionItem {
     pub detail: Option<String>,
     /// Text inserted on accept, when it differs from `label`.
     pub insert_text: Option<String>,
+}
+
+/// Documentation for a name, as Quick Documentation shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Documentation {
+    /// The name as written: `mean`, `stats::lm`, `trips$fare`, `np.mean`.
+    pub name: String,
+    /// Where the name is in the code inspected.
+    pub range: TextRange,
+    /// The definition line: a call signature such as `mean(x, ...)`, or the
+    /// name of a value.
+    pub definition: String,
+    /// The package or module that defines it; `None` for the user's own.
+    pub source: Option<String>,
+    /// One line saying what it is: a help page's title, a docstring's first
+    /// paragraph, a value's size. May be empty.
+    pub summary: String,
+    /// The rest of the documentation, in order.
+    pub sections: Vec<DocSection>,
+}
+
+/// A part of [`Documentation`]: prose, a list of named entries, or both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocSection {
+    /// The heading, such as `Arguments`; empty for the description.
+    pub title: String,
+    /// Paragraphs separated by blank lines; may be empty.
+    pub text: String,
+    /// Named entries: arguments, parameters, columns.
+    pub items: Vec<DocItem>,
+}
+
+/// One named entry of a [`DocSection`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocItem {
+    /// The entry's name, such as `x` or `w: float`.
+    pub name: String,
+    /// What it is.
+    pub text: String,
 }
 
 /// A half-open byte range `[start, end)` into UTF-8 source text.
@@ -319,6 +360,24 @@ pub enum Message {
         items: Vec<Diagnostic>,
     },
 
+    /// Client → agent: document the name at `cursor`. Runs no code.
+    Inspect {
+        /// Request id.
+        id: RequestId,
+        /// Full document text.
+        code: String,
+        /// Cursor position as a UTF-8 byte offset.
+        cursor: u32,
+    },
+    /// Agent → client: what the name at the cursor is; `None` when there is
+    /// no name there or the session does not know it.
+    Inspection {
+        /// Originating request.
+        id: RequestId,
+        /// The documentation found.
+        doc: Option<Documentation>,
+    },
+
     // ---- Data ------------------------------------------------------------
     /// Client → agent: list variables in the session namespace.
     ListVariables {
@@ -409,6 +468,8 @@ impl Message {
             | Self::Completions { id, .. }
             | Self::Diagnose { id, .. }
             | Self::Diagnostics { id, .. }
+            | Self::Inspect { id, .. }
+            | Self::Inspection { id, .. }
             | Self::ListVariables { id }
             | Self::Variables { id, .. }
             | Self::FetchFrame { id, .. }

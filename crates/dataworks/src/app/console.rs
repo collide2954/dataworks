@@ -240,16 +240,14 @@ pub(crate) struct Session {
     waiting: VecDeque<Entry>,
     /// The language's version, once the agent says.
     pub version: Option<String>,
-    /// The agent reads no requests while code runs: a signal interrupts it.
-    interrupt_signal: bool,
-    /// The agent completes code.
-    pub(super) complete: bool,
+    /// What the agent said it can do.
+    capabilities: Vec<Capability>,
     /// The completion request in flight.
     pub(super) asked: Option<super::complete::Asked>,
-    /// The agent checks code.
-    pub(super) diagnostics: bool,
     /// Files sent to be checked: the tab, and the revision sent.
     pub(super) checking: HashMap<RequestId, (TabId, u64)>,
+    /// The documentation request in flight.
+    pub(super) inspecting: Option<super::quick_doc::Inspecting>,
     next_id: u64,
     /// Frame exports in flight, and the variable each is for.
     exports: HashMap<RequestId, String>,
@@ -269,15 +267,19 @@ impl Session {
             running: 0,
             waiting: VecDeque::new(),
             version: None,
-            interrupt_signal: false,
-            complete: false,
+            capabilities: Vec::new(),
             asked: None,
-            diagnostics: false,
             checking: HashMap::new(),
+            inspecting: None,
             next_id: 1,
             exports: HashMap::new(),
             handle: None,
         }
+    }
+
+    /// Whether the agent said it can do `c`.
+    pub(super) fn can(&self, c: Capability) -> bool {
+        self.capabilities.contains(&c)
     }
 
     pub(super) fn id(&mut self) -> RequestId {
@@ -330,7 +332,7 @@ impl Session {
         if !self.is_busy() {
             return;
         }
-        if self.interrupt_signal
+        if self.can(Capability::InterruptSignal)
             && let Some(pid) = self.pid
             && let Err(why) = signal_interrupt(pid)
         {
@@ -750,9 +752,7 @@ impl App {
                 ..
             } => {
                 s.version = Some(agent.language_version);
-                s.interrupt_signal = capabilities.contains(&Capability::InterruptSignal);
-                s.complete = capabilities.contains(&Capability::Complete);
-                s.diagnostics = capabilities.contains(&Capability::Diagnostics);
+                s.capabilities = capabilities;
             }
             Dwp::Stream { name, text, .. } => s.push(Entry::Output {
                 text,
@@ -824,6 +824,11 @@ impl App {
             }
             Dwp::Completions { id, replace, items } => {
                 if self.completions_received(lang, id, replace, items) {
+                    return self.maybe_capture();
+                }
+            }
+            Dwp::Inspection { id, doc } => {
+                if self.inspection_received(lang, id, doc) {
                     return self.maybe_capture();
                 }
             }
@@ -1402,7 +1407,7 @@ agent.main()
             "text outside the protocol shows: {:?}",
             s.entries
         );
-        assert!(s.interrupt_signal, "said in the welcome");
+        assert!(s.can(Capability::InterruptSignal), "said in the welcome");
 
         // A signal between runs is dropped; the session goes on.
         let pid = a.consoles.r.as_ref().and_then(|s| s.pid).unwrap();

@@ -337,6 +337,30 @@ mod tests {
                     code: Some("E999".into()),
                 }],
             },
+            Message::Inspect {
+                id,
+                code: "mean(x)".into(),
+                cursor: 2,
+            },
+            Message::Inspection {
+                id,
+                doc: Some(crate::Documentation {
+                    name: "mean".into(),
+                    range: TextRange::new(0, 4),
+                    definition: "mean(x, ...)".into(),
+                    source: Some("base".into()),
+                    summary: "Arithmetic Mean".into(),
+                    sections: vec![crate::DocSection {
+                        title: "Arguments".into(),
+                        text: String::new(),
+                        items: vec![crate::DocItem {
+                            name: "x".into(),
+                            text: "An R object.".into(),
+                        }],
+                    }],
+                }),
+            },
+            Message::Inspection { id, doc: None },
             Message::ListVariables { id },
             Message::Variables {
                 id,

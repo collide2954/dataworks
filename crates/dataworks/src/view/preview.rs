@@ -6,18 +6,19 @@
 use std::path::Path;
 
 use dataworks_data::{ColumnKind, ColumnProfile, Format, Stats, format_float};
+use dataworks_protocol::DocItem;
 use dataworks_sql::complete::{TableInfo, Target};
 use dataworks_ui::chart::Histogram;
 use dataworks_ui::code::CodeEditor;
 use dataworks_ui::grid::Hover;
 use dataworks_ui::rest::Rest;
 use dataworks_ui::{Icon, Tokens, fonts, style};
-use iced::widget::{Column, column, container, row, tooltip};
+use iced::widget::{Column, column, container, row, text, tooltip};
 use iced::{Alignment, Color, Length};
 
 use super::{El, TextSize, hline, label, thousands};
 use crate::app::{
-    App, FilePreview, Language, Message, PreviewEvent, Tab, TabContent, TabId, Table,
+    App, FilePreview, Language, Message, PreviewEvent, QuickDocCard, Tab, TabContent, TabId, Table,
 };
 
 /// A card's width.
@@ -88,6 +89,8 @@ struct Doc<'a> {
     body: Vec<El<'a>>,
     location: Option<(El<'a>, String)>,
     width: f32,
+    /// The body scrolls past this height.
+    body_height: Option<f32>,
 }
 
 impl<'a> Doc<'a> {
@@ -97,6 +100,7 @@ impl<'a> Doc<'a> {
             body: Vec::new(),
             location: None,
             width: WIDTH,
+            body_height: None,
         }
     }
 
@@ -120,6 +124,11 @@ impl<'a> Doc<'a> {
         self
     }
 
+    const fn scrolling(mut self, height: f32) -> Self {
+        self.body_height = Some(height);
+        self
+    }
+
     fn view(self, t: Tokens) -> El<'a> {
         let runs = self.definition.into_iter().map(|(s, color)| {
             iced::widget::span(s)
@@ -127,7 +136,7 @@ impl<'a> Doc<'a> {
                 .font(fonts::MONO)
                 .size(fonts::BODY)
         });
-        let definition: iced::widget::text::Rich<'a, (), Message> =
+        let definition: text::Rich<'a, (), Message> =
             iced::widget::rich_text(runs.collect::<Vec<_>>());
         let mut card = column![
             container(definition)
@@ -135,11 +144,19 @@ impl<'a> Doc<'a> {
                 .width(Length::Fill)
         ];
         if !self.body.is_empty() {
-            card = card.push(hline(t)).push(
-                container(Column::with_children(self.body).spacing(8))
-                    .padding([10.0, PAD])
-                    .width(Length::Fill),
-            );
+            let body = container(Column::with_children(self.body).spacing(8))
+                .padding([10.0, PAD])
+                .width(Length::Fill);
+            card = card.push(hline(t));
+            card = match self.body_height {
+                Some(height) => card.push(
+                    container(dataworks_ui::smooth::wheel(
+                        iced::widget::scrollable(body).height(Length::Shrink),
+                    ))
+                    .max_height(height),
+                ),
+                None => card.push(body),
+            };
         }
         if let Some((icon, place)) = self.location {
             card = card.push(
@@ -190,6 +207,88 @@ fn details<'a>(t: Tokens, pairs: Vec<(&'static str, String)>) -> El<'a> {
         .into()
     });
     Column::with_children(rows).spacing(4).into()
+}
+
+/// The Quick Documentation card's width, and the most its body shows
+/// before it scrolls.
+const DOC_WIDTH: f32 = 480.0;
+pub(super) const DOC_BODY_HEIGHT: f32 = 300.0;
+/// The width of the names of arguments and columns.
+const ENTRY_WIDTH: f32 = 96.0;
+
+/// A definition line in syntax colors: `name(args)`, `class C(...)`,
+/// `module m`, `name: type`.
+fn definition_runs(t: Tokens, definition: &str) -> Vec<Run> {
+    let syntax = t.syntax();
+    let mut runs = Vec::new();
+    let mut rest = definition;
+    for word in ["class ", "module "] {
+        if let Some(after) = rest.strip_prefix(word) {
+            runs.push((word.to_owned(), syntax.keyword));
+            rest = after;
+        }
+    }
+    if let Some(open) = rest.find('(').filter(|_| rest.ends_with(')')) {
+        runs.push((rest[..open].to_owned(), syntax.function));
+        runs.push(plain(t, &rest[open..]));
+    } else if let Some((name, kind)) = rest.split_once(": ") {
+        runs.push(plain(t, name));
+        runs.push(plain(t, ": "));
+        runs.push((kind.to_owned(), syntax.kind));
+    } else {
+        runs.push(plain(t, rest));
+    }
+    runs
+}
+
+/// Named entries, as Quick Documentation lists arguments: the name in code
+/// font, what it is beside it.
+fn entries(t: Tokens, items: &[DocItem]) -> El<'_> {
+    let rows = items.iter().map(|item| {
+        row![
+            text(&item.name)
+                .font(fonts::MONO)
+                .size(TextSize::Body.px())
+                .color(t.syntax().constant)
+                .width(ENTRY_WIDTH),
+            label(&item.text, TextSize::Body, t.text).width(Length::Fill),
+        ]
+        .spacing(8)
+        .into()
+    });
+    Column::with_children(rows).spacing(6).into()
+}
+
+/// Quick Documentation for a name in code (Ctrl+Q), as the language's
+/// console found it, or why there is none.
+pub(super) fn documentation(t: Tokens, card: &QuickDocCard) -> El<'_> {
+    let Some(doc) = &card.doc else {
+        let hint = card.hint.as_deref().unwrap_or_default();
+        return container(label(hint, TextSize::Small, t.text_dim))
+            .padding([8.0, PAD])
+            .style(style::card(t))
+            .into();
+    };
+    let mut d = Doc::new(definition_runs(t, &doc.definition))
+        .width(DOC_WIDTH)
+        .scrolling(DOC_BODY_HEIGHT);
+    if !doc.summary.is_empty() {
+        d = d.push(label(&doc.summary, TextSize::Body, t.text));
+    }
+    for section in &doc.sections {
+        if !section.title.is_empty() {
+            d = d.push(label(&section.title, TextSize::Small, t.text_faint));
+        }
+        let paragraphs = section.text.split("\n\n").filter(|p| !p.is_empty());
+        d = d.extend(paragraphs.map(|p| label(p, TextSize::Body, t.text_dim).into()));
+        if !section.items.is_empty() {
+            d = d.push(entries(t, &section.items));
+        }
+    }
+    if let Some(source) = &doc.source {
+        d = d.at(glyph(Icon::Package, t.text_faint), source.clone());
+    }
+    d.view(t)
 }
 
 /// Where `path` is, from the workspace's folder when inside it.

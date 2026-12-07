@@ -39,6 +39,8 @@ pub(crate) struct Document {
     cells_at: Option<u64>,
     /// Completions from the language's console, under the caret.
     pub completion: Option<super::complete::Popup>,
+    /// The Quick Documentation card, from the console (Ctrl+Q).
+    pub quick_doc: Option<super::quick_doc::Card>,
 }
 
 /// The widget id of the editor showing tab `id`, for focusing it.
@@ -141,6 +143,7 @@ impl Document {
             cells: Vec::new(),
             cells_at: None,
             completion: None,
+            quick_doc: None,
         }
     }
 

@@ -675,6 +675,166 @@ local({
     invisible(x)
   }
 
+  # ------------------------------------------------------------ documentation
+
+  # The name around byte `cursor` of `code` (`x`, `pkg::f`, `df$col`) and
+  # its byte range.
+  name_at <- function(code, cursor) {
+    bytes <- charToRaw(enc2utf8(code))
+    cursor <- max(0, min(cursor, length(bytes)))
+    left <- if (cursor > 0) rawToChar(bytes[seq_len(cursor)]) else ""
+    right <- if (cursor < length(bytes)) rawToChar(bytes[(cursor + 1):length(bytes)]) else ""
+    head <- regmatches(left, regexpr("[A-Za-z0-9._:$@]*$", left))
+    head <- sub("^[:$@]+", "", head)
+    tail <- regmatches(right, regexpr("^[A-Za-z0-9._]*", right))
+    name <- sub("[:$@]+$", "", paste0(head, tail))
+    if (!nzchar(name) || grepl("^[0-9_]", name)) return(NULL)
+    start <- cursor - nchar(head, type = "bytes")
+    list(name = name, start = start, end = start + nchar(name, type = "bytes"))
+  }
+
+  # `f(x, y = 1)`, as R's help shows calls.
+  signature_of <- function(what, fn) {
+    # Language constructs such as `if` have no argument list.
+    a <- tryCatch(args(fn), error = function(e) NULL)
+    if (is.null(a)) return(what)
+    f <- formals(a)
+    shown <- vapply(names(f), function(n) {
+      default <- paste(deparse(f[[n]], width.cutoff = 500L), collapse = " ")
+      if (nzchar(default)) paste(n, "=", default) else n
+    }, "")
+    paste0(what, "(", paste(shown, collapse = ", "), ")")
+  }
+
+  # Paragraphs of rendered help: wrapped lines joined, blank lines kept as
+  # paragraph breaks.
+  paragraphs <- function(lines) {
+    text <- paste(trimws(lines), collapse = "\n")
+    parts <- trimws(gsub("\n", " ", strsplit(text, "\n{2,}")[[1L]], fixed = TRUE))
+    paste(parts[nzchar(parts)], collapse = "\n\n")
+  }
+
+  # The entries of an Arguments section: `name: text`, with names aligned
+  # and more paragraphs indented below.
+  entries <- function(lines) {
+    items <- list()
+    for (line in lines) {
+      m <- regmatches(line, regexec("^ *([A-Za-z0-9._]+(, *[A-Za-z0-9._]+)*):( (.*))?$", line))[[1L]]
+      if (length(m)) {
+        items[[length(items) + 1L]] <- list(name = m[2L], text = trimws(m[5L]))
+      } else if (length(items) && nzchar(trimws(line))) {
+        last <- items[[length(items)]]
+        sep <- if (nzchar(last$text)) "\n\n" else ""
+        items[[length(items)]]$text <- paste0(last$text, sep, trimws(line))
+      }
+    }
+    items
+  }
+
+  # Help sections shown, in order; the description has no heading.
+  HELP_SECTIONS <- c(Description = "", Arguments = "Arguments", Details = "Details",
+                     Value = "Value")
+
+  # The help page of `topic` in `package` as a title and sections.
+  help_page <- function(topic, package) {
+    paths <- tryCatch(
+      as.character(utils::help(topic, package = (package), help_type = "text")),
+      error = function(e) character()
+    )
+    if (!length(paths)) return(NULL)
+    rd <- utils:::.getHelpFile(paths[[1L]])
+    lines <- utils::capture.output(tools::Rd2txt(
+      rd, out = "", outputEncoding = "UTF-8",
+      options = list(width = 10000L, underline_titles = FALSE)
+    ))
+    lines <- sub("\\s+$", "", lines)
+    heads <- grep("^[A-Z][A-Za-z ]*:$", lines)
+    top <- lines[seq_len(if (length(heads)) heads[1L] - 1L else length(lines))]
+    # The header that R's help viewer shows above the title.
+    top <- top[!grepl("R Documentation$", top)]
+    sections <- list()
+    for (k in seq_along(heads)) {
+      title <- sub(":$", "", lines[heads[k]])
+      if (!title %in% names(HELP_SECTIONS)) next
+      from <- heads[k] + 1L
+      to <- if (k < length(heads)) heads[k + 1L] - 1L else length(lines)
+      body <- if (from <= to) lines[from:to] else character()
+      shown <- HELP_SECTIONS[[title]]
+      section <- if (identical(title, "Arguments")) {
+        list(title = shown, text = "", items = entries(body))
+      } else {
+        list(title = shown, text = paragraphs(body), items = list())
+      }
+      if (nzchar(section$text) || length(section$items)) {
+        sections[[length(sections) + 1L]] <- section
+      }
+    }
+    list(title = paragraphs(top[nzchar(top)]), sections = sections)
+  }
+
+  # What a value is: its class and size, and a frame's columns.
+  document_value <- function(name, value) {
+    sections <- list()
+    if (is.data.frame(value)) {
+      items <- lapply(names(value), function(col) {
+        list(name = col, text = class(value[[col]])[1L])
+      })
+      sections <- list(list(title = "Columns", text = "", items = items))
+    }
+    list(
+      definition = paste0(name, ": ", class(value)[1L]),
+      source = NULL,
+      summary = enc2utf8(summary_of(value)),
+      sections = sections
+    )
+  }
+
+  # A function's signature and, for a package's, its help page.
+  document_function <- function(what, fn) {
+    home <- if (is.primitive(fn)) "base" else environmentName(environment(fn))
+    source <- if (home %in% c("", "R_GlobalEnv")) NULL else home
+    doc <- list(definition = signature_of(what, fn), source = source, summary = "",
+                sections = list())
+    page <- if (is.null(source)) NULL else help_page(what, source)
+    if (!is.null(page)) {
+      doc$summary <- page$title
+      doc$sections <- page$sections
+    }
+    doc
+  }
+
+  # Quick Documentation for the name at `cursor`; nothing is evaluated but
+  # lookups.
+  document <- function(code, cursor) {
+    found <- name_at(code, cursor)
+    if (is.null(found)) return(NULL)
+    name <- found$name
+    doc <- NULL
+    if (grepl("$", name, fixed = TRUE)) {
+      parts <- strsplit(name, "$", fixed = TRUE)[[1L]]
+      value <- get0(parts[1L], envir = globalenv())
+      for (part in parts[-1L]) {
+        value <- if (is.list(value)) value[[part]] else NULL
+      }
+      if (!is.null(value)) doc <- document_value(name, value)
+    } else {
+      bits <- strsplit(name, ":::?")[[1L]]
+      what <- bits[length(bits)]
+      value <- if (length(bits) == 2L) {
+        tryCatch(get(what, envir = asNamespace(bits[1L])), error = function(e) NULL)
+      } else {
+        get0(name, envir = globalenv())
+      }
+      if (is.function(value)) {
+        doc <- document_function(what, value)
+      } else if (!is.null(value)) {
+        doc <- document_value(name, value)
+      }
+    }
+    if (is.null(doc)) return(NULL)
+    c(list(name = name, range = list(start = found$start, end = found$end)), doc)
+  }
+
   # --------------------------------------------------------------- requests
 
   handlers <- list(
@@ -689,7 +849,7 @@ local({
         ),
         capabilities = list(
           "execute", "variables", "rich_display", "interrupt_signal", "complete",
-          "diagnostics", "view_frames"
+          "diagnostics", "view_frames", "inspect"
         )
       ))
     },
@@ -726,6 +886,15 @@ local({
         replace = list(start = found$start, end = found$end),
         items = found$items
       ))
+    },
+
+    inspect = function(m) {
+      doc <- tryCatch(
+        document(if (is.character(m$code)) m$code else "",
+                 if (is.numeric(m$cursor)) m$cursor else 0),
+        error = function(e) NULL
+      )
+      send(list(type = "inspection", id = m$id, doc = doc))
     },
 
     diagnose = function(m) {

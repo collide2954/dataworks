@@ -196,6 +196,13 @@ per_borough.most_common(3)
 
 # %% Most people per square kilometre
 def density(zone):
+    """People per square kilometre of a zone.
+
+    Parameters
+    ----------
+    zone : dict
+        A row of zones.csv, with its population and area.
+    """
     return int(zone["population"]) / float(zone["area_km2"])
 
 densest = max(zones, key=density)

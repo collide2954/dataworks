@@ -157,9 +157,10 @@ Built in this order: cleaning first, then the lexers, then the rest.
 - [x] Completion from the running console in Python and R files (DWP `complete`): names, attributes, data frame columns, keys and R arguments
 - [x] Syntax errors in Python and R files from the console's parser (DWP `diagnose`), underlined and in Problems
 - [x] R's `View()` opens the data frame as a table tab (DWP `show_frame`)
+- [x] Quick Documentation (Ctrl+Q) from the running console (DWP `inspect`): R help pages, Python docstrings, data frame columns
 - [x] Agent conformance suite (`crates/dataworks/tests/agents.rs`) run against every agent in CI
 - [ ] R agent on Windows (a socket transport: Windows opens standard output in text mode)
-- [ ] R output streamed while a statement runs (today it arrives per top-level statement)
+- [x] R output streamed while a statement runs
 - [ ] Remote data through DuckDB: S3, GCS, HTTP(S), Postgres; credentials in the OS keychain
 - [ ] Plugin system, with every IDE action exposed as a typed, replayable command
 - [ ] AI assistant plugin (opt-in, not installed by default, with your own API key): Ask your data turns a question into SQL shown and editable before it runs; it drives the whole IDE through the same commands a person uses, live and visible (cursor, typing, opened tabs, queries run), with a step log and stop button; nothing is sent unless you ask

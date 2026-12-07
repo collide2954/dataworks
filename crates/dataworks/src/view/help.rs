@@ -238,7 +238,11 @@ fn shortcuts(app: &App) -> El<'_> {
             "Run the SQL statement at the caret",
             if mac { "⌘⏎" } else { "Ctrl+Enter" },
         ),
-        ("Complete a table or column name", "Ctrl+Space"),
+        ("Complete a name or column", "Ctrl+Space"),
+        (
+            "Show documentation for the name at the caret",
+            if mac { "⌃Q" } else { "Ctrl+Q" },
+        ),
         ("Add a caret", if mac { "⌥Click" } else { "Alt+Click" }),
     ];
     let line = |name: &'static str, shortcut: String| -> El<'_> {

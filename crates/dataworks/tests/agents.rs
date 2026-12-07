@@ -21,8 +21,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dataworks_protocol::{
-    Capability, ClientInfo, CompletionItem, CompletionKind, Diagnostic, ExecStatus, Frame,
-    FrameDecoder, Message, PROTOCOL_VERSION, RequestId, Severity, StreamName, encode_message,
+    Capability, ClientInfo, CompletionItem, CompletionKind, Diagnostic, Documentation, ExecStatus,
+    Frame, FrameDecoder, Message, PROTOCOL_VERSION, RequestId, Severity, StreamName,
+    encode_message,
 };
 
 /// How long one reply may take: R starts in about a second, CI is slow.
@@ -64,6 +65,11 @@ struct Profile {
     child: &'static str,
     /// One statement that prints `tick` and `tock`, then runs for a minute.
     ticking: &'static str,
+    /// A call to a function of the language's own library, with what its
+    /// documentation starts with and where it comes from.
+    builtin: (&'static str, &'static str, &'static str),
+    /// Defines a function `area`, and the definition line it is shown with.
+    area: (&'static str, &'static str),
 }
 
 const PYTHON: Profile = Profile {
@@ -86,6 +92,11 @@ const PYTHON: Profile = Profile {
     binds_never: "never = 1",
     child: "import os\nos.system('echo from-child')",
     ticking: "import time\nif True:\n    print('tick')\n    print('tock')\n    time.sleep(60)",
+    builtin: ("len(x)", "len(obj", "builtins"),
+    area: (
+        "def area(w, h=2):\n    '''Area of a rectangle.'''\n    return w * h",
+        "area(w, h=2)",
+    ),
 };
 
 const R: Profile = Profile {
@@ -108,6 +119,8 @@ const R: Profile = Profile {
     binds_never: "never <- 1",
     child: "system('echo from-child')",
     ticking: "local({\n  cat('tick\\n')\n  print('tock')\n  Sys.sleep(60)\n})",
+    builtin: ("mean(x)", "mean(x", "base"),
+    area: ("area <- function(w, h = 2) w * h", "area(w, h = 2)"),
 };
 
 /// A running agent.
@@ -963,5 +976,76 @@ fn child_processes_do_not_break_the_protocol() {
             let stray = String::from_utf8(a.stray.lock().unwrap().clone()).unwrap();
             assert_eq!(stray, "from-child\n", "shown as it came");
         }
+    });
+}
+
+fn inspect(a: &mut Agent, code: &str, cursor: usize) -> Option<Documentation> {
+    let id = a.id();
+    a.send(&Message::Inspect {
+        id,
+        code: code.to_owned(),
+        cursor: u32::try_from(cursor).unwrap(),
+    });
+    match a.recv() {
+        Message::Inspection { id: got, doc } => {
+            assert_eq!(got, id, "the reply carries the request's id");
+            doc
+        }
+        other => panic!("expected inspection, got {other:?}"),
+    }
+}
+
+#[test]
+fn documents_the_name_at_the_cursor() {
+    each(|p, a| {
+        if !a.capabilities.contains(&Capability::Inspect) {
+            return;
+        }
+        let (call, starts, home) = p.builtin;
+        let doc = inspect(a, call, 1).expect("the library's function");
+        assert!(
+            doc.definition.starts_with(starts),
+            "{}: {doc:?}",
+            p.language
+        );
+        assert_eq!(doc.source.as_deref(), Some(home), "{}", p.language);
+        assert!(!doc.summary.is_empty(), "{}: {doc:?}", p.language);
+        let name = u32::try_from(call.find('(').unwrap()).unwrap();
+        assert_eq!(
+            (doc.range.start, doc.range.end),
+            (0, name),
+            "{}",
+            p.language
+        );
+        if p.language == "r" {
+            let arguments = doc.sections.iter().find(|s| s.title == "Arguments");
+            assert!(
+                arguments.is_some_and(|s| s.items.iter().any(|i| i.name == "x")),
+                "r: help's arguments: {doc:?}"
+            );
+        }
+
+        assert_eq!(status(&a.execute(p.area.0)), ExecStatus::Ok);
+        let doc = inspect(a, "y = area(2)", 6).expect("the user's function");
+        assert_eq!(doc.definition, p.area.1, "{}", p.language);
+        assert_eq!(doc.source, None, "{}: the user's own", p.language);
+
+        assert_eq!(status(&a.execute(p.bind)), ExecStatus::Ok);
+        let doc = inspect(a, "trips", 5).expect("a value");
+        let named: Vec<&str> = doc
+            .sections
+            .iter()
+            .flat_map(|s| &s.items)
+            .map(|i| i.name.as_str())
+            .collect();
+        assert_eq!(named, ["city", "fare"], "{}: {doc:?}", p.language);
+
+        assert_eq!(inspect(a, "   ", 1), None, "{}: no name", p.language);
+        assert_eq!(
+            inspect(a, "never_defined_anywhere", 3),
+            None,
+            "{}: unknown",
+            p.language
+        );
     });
 }
