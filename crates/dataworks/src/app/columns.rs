@@ -328,7 +328,11 @@ mod tests {
         assert_eq!((t.order.clone(), t.frozen), (vec![2, 1, 3], 1), "d | x, e");
         t.reset_columns();
         t.carry_columns(&old, |n| Some(n.to_owned()));
-        assert_eq!((t.order.clone(), t.frozen), (vec![0, 1, 2, 3], 0), "all, as is");
+        assert_eq!(
+            (t.order.clone(), t.frozen),
+            (vec![0, 1, 2, 3], 0),
+            "all, as is"
+        );
     }
 
     #[test]

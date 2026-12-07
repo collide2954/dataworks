@@ -17,6 +17,7 @@ All notable changes to DataWorks are documented here.
 
 - Interrupt R on Windows with Ctrl+Break to its process group
 - Start Rterm itself for the R agent on Windows
+- **deps:** Update serde_json to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650
 
 ## 0.1.0-alpha.2 - 2026-12-07
 
