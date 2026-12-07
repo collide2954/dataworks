@@ -84,6 +84,15 @@ After an intentional visual change, delete the affected files in
 `crates/dataworks-ui/tests/snapshots/` and run the tests on Linux to regenerate them.
 Commit the new hashes along with a screenshot in the PR description.
 
+## Releasing
+
+1. Set `version` under `[workspace.package]` in `Cargo.toml` and run
+   `cargo update --workspace`.
+2. Add the version's section to `CHANGELOG.md` (`git cliff --tag vX.Y.Z` writes it
+   from the commits). The release's notes are taken from it.
+3. Push a tag `vX.Y.Z` on that commit. The release workflow builds the installers
+   and publishes them; it fails when the tag and the version differ.
+
 ## License
 
 By contributing you agree your contributions are licensed under the

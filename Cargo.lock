@@ -1780,7 +1780,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "dataworks"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "dataworks-data",
  "dataworks-editor",
@@ -1805,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "dataworks-bench"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "dataworks-data",
  "dataworks-editor",
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "dataworks-data"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "calamine",
  "criterion",
@@ -1827,7 +1827,7 @@ dependencies = [
 
 [[package]]
 name = "dataworks-editor"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "dataworks-lang",
  "proptest",
@@ -1838,7 +1838,7 @@ dependencies = [
 
 [[package]]
 name = "dataworks-env"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "rattler",
  "rattler_cache",
@@ -1855,14 +1855,14 @@ dependencies = [
 
 [[package]]
 name = "dataworks-lang"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "dataworks-platform"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "rfd",
  "tempfile",
@@ -1871,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "dataworks-protocol"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
  "criterion",
@@ -1883,7 +1883,7 @@ dependencies = [
 
 [[package]]
 name = "dataworks-sql"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "dataworks-data",
  "dataworks-lang",
@@ -1895,7 +1895,7 @@ dependencies = [
 
 [[package]]
 name = "dataworks-ui"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "dataworks-data",
  "dataworks-editor",
@@ -9862,7 +9862,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "anyhow",
  "png 0.18.1",
