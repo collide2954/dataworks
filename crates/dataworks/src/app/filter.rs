@@ -239,28 +239,37 @@ impl App {
             .iter()
             .map(|c| &c.name)
             .eq(dataset.columns().iter().map(|c| &c.name));
+        let old: Vec<String> = t.dataset.columns().iter().map(|c| c.name.clone()).collect();
+        // Each old column's name after the steps added since; by its name
+        // when the steps were not only added to.
+        let added = t
+            .filter
+            .applied
+            .steps
+            .strip_prefix(before.steps.as_slice())
+            .map(<[_]>::to_vec);
+        let rename = |name: &str| match &added {
+            Some(added) => added
+                .iter()
+                .try_fold(name.to_owned(), |name, step| step.renames(&name)),
+            None => Some(name.to_owned()),
+        };
         if !same_columns {
             t.widths = grid::auto_widths(dataset.columns(), &page, Metrics::default());
             // Keep the selected column: by the name a step gave it, by its
             // name after the new steps, or by its place when only names
             // changed.
-            let name = select_after.or_else(|| {
-                let old = &t.dataset.columns().get(t.selected?)?.name;
-                let added = t.filter.applied.steps.strip_prefix(before.steps.as_slice());
-                match added {
-                    Some(added) => added
-                        .iter()
-                        .try_fold(old.clone(), |name, step| step.renames(&name)),
-                    None => Some(old.clone()),
-                }
-            });
-            let same_count = t.dataset.columns().len() == dataset.columns().len();
+            let name = select_after.or_else(|| rename(old.get(t.selected?)?));
+            let same_count = old.len() == dataset.columns().len();
             t.selected = name
                 .and_then(|n| dataset.columns().iter().position(|c| c.name == n))
                 .or_else(|| t.selected.filter(|_| same_count));
             t.filter.sort = None;
         }
         t.dataset = Arc::clone(&dataset);
+        if !same_columns {
+            t.carry_columns(&old, rename);
+        }
         t.summaries = super::preview::Summaries::default();
         t.hover = None;
         t.page = page;

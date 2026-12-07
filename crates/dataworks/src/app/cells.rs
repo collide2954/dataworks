@@ -39,7 +39,9 @@ impl App {
         let t = self.table(id)?;
         let (row, col) = t.cell?;
         let last_row = t.dataset.row_count().saturating_sub(1);
-        let last_col = t.dataset.columns().len().saturating_sub(1);
+        // Left and right go through the columns shown, in their order.
+        let first_col = t.order.first().copied().unwrap_or(0);
+        let last_col = t.order.last().copied().unwrap_or(0);
         let primary = if self.platform().default_button_last() {
             chord.logo && !chord.ctrl
         } else {
@@ -64,9 +66,9 @@ impl App {
             _ if primary => return None,
             KeyCode::Up => (row.saturating_sub(1), col),
             KeyCode::Down => (row.saturating_add(1).min(last_row), col),
-            KeyCode::Left => (row, col.saturating_sub(1)),
-            KeyCode::Right => (row, (col + 1).min(last_col)),
-            KeyCode::Home => (row, 0),
+            KeyCode::Left => (row, t.column_beside(col, -1)),
+            KeyCode::Right => (row, t.column_beside(col, 1)),
+            KeyCode::Home => (row, first_col),
             KeyCode::End => (row, last_col),
             _ => return None,
         };

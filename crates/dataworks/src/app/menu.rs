@@ -17,6 +17,7 @@ use dataworks_ui::grid::SortOrder;
 use dataworks_ui::menu::{self, Entry, Item};
 use iced::{Point, Task};
 
+use super::ColumnsEvent;
 use super::{App, FilterEvent, Level, Message, SqlEvent, TabContent, TabId};
 use crate::keymap::{Command, TreeKey};
 
@@ -592,6 +593,28 @@ impl App {
             Self::menu_item("Copy Column Name", MenuEvent::CopyText(name))
                 .icon(Icon::Copy)
                 .into(),
+            Entry::Separator,
+            Item::new("Hide Column", Message::Columns(id, ColumnsEvent::Hide(col)))
+                .enabled(table.order.len() > 1)
+                .into(),
+            Item::new(
+                "Show All Columns",
+                Message::Columns(id, ColumnsEvent::ShowAll),
+            )
+            .enabled(super::columns::hidden(table) > 0)
+            .into(),
+            if super::columns::place(table, col).is_some_and(|at| at < table.frozen) {
+                Item::new(
+                    "Unfreeze Columns",
+                    Message::Columns(id, ColumnsEvent::Unfreeze),
+                )
+            } else {
+                Item::new(
+                    "Freeze Up to This Column",
+                    Message::Columns(id, ColumnsEvent::Freeze(col)),
+                )
+            }
+            .into(),
         ]
     }
 

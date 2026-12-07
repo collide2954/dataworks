@@ -65,12 +65,17 @@ pub enum Hit {
 }
 
 /// Grid geometry for one frame: metrics, column widths and table size.
+///
+/// Columns are counted as shown, left to right. The first `frozen` of them
+/// stay put beside the row numbers while the rest scroll sideways.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     /// Fixed metrics.
     pub metrics: Metrics,
-    /// Width of each column.
+    /// Width of each column shown, left to right.
     pub widths: Vec<f32>,
+    /// How many of the first columns are frozen.
+    pub frozen: usize,
     /// Number of rows in the table.
     pub rows: u64,
     /// Viewport width.
@@ -89,10 +94,23 @@ impl Layout {
         digits * self.metrics.cell_text * MONO_ADVANCE + 2.0 * self.metrics.cell_padding
     }
 
-    /// Total width of all columns.
+    /// Width of the frozen columns.
+    #[must_use]
+    pub fn frozen_width(&self) -> f32 {
+        self.widths.iter().take(self.frozen).sum()
+    }
+
+    /// The viewport x where the scrolling columns start: after the row
+    /// numbers and the frozen columns.
+    #[must_use]
+    pub fn scroll_left(&self) -> f32 {
+        self.gutter_width() + self.frozen_width()
+    }
+
+    /// Total width of the columns that scroll.
     #[must_use]
     pub fn content_width(&self) -> f32 {
-        self.widths.iter().sum()
+        self.widths.iter().skip(self.frozen).sum()
     }
 
     /// Total height of all rows.
@@ -108,10 +126,10 @@ impl Layout {
         f64::from((self.height - self.metrics.header_height).max(0.0))
     }
 
-    /// Width available to body columns.
+    /// Width the scrolling columns show in.
     #[must_use]
     pub fn body_width(&self) -> f32 {
-        (self.width - self.gutter_width()).max(0.0)
+        (self.width - self.scroll_left()).max(0.0)
     }
 
     /// Clamps a view so the content never scrolls past its edges.
@@ -139,9 +157,15 @@ impl Layout {
         } else {
             view.y.max(top + rh - self.body_height())
         };
-        let left: f32 = self.widths.iter().take(column).sum();
+        let left: f32 = self
+            .widths
+            .get(self.frozen..column)
+            .map_or(0.0, |w| w.iter().sum());
         let width = self.widths.get(column).copied().unwrap_or(0.0);
-        let x = if left < view.x {
+        let x = if column < self.frozen {
+            // Frozen columns always show.
+            view.x
+        } else if left < view.x {
             left
         } else {
             view.x.max((left + width - self.body_width()).min(left))
@@ -163,15 +187,15 @@ impl Layout {
         first.min(self.rows)..last.min(self.rows)
     }
 
-    /// Columns intersecting the viewport, with the x position (relative to the
-    /// body's left edge) where the first one starts.
+    /// Scrolling columns intersecting the viewport, with the x position
+    /// (relative to [`Self::scroll_left`]) where the first one starts.
     #[must_use]
     pub fn visible_columns(&self, view: View) -> (Range<usize>, f32) {
         let mut x = -view.x;
         let mut first = None;
         let mut end = self.widths.len();
         let mut start_x = 0.0;
-        for (i, w) in self.widths.iter().enumerate() {
+        for (i, w) in self.widths.iter().enumerate().skip(self.frozen) {
             if first.is_none() && x + w > 0.0 {
                 first = Some(i);
                 start_x = x;
@@ -229,11 +253,57 @@ impl Layout {
         })
     }
 
+    /// The x coordinate (viewport space) where `column` starts, if it
+    /// exists.
+    #[must_use]
+    pub fn column_x(&self, column: usize, view: View) -> Option<f32> {
+        let before: f32 = self.widths.get(..column)?.iter().sum();
+        Some(if column < self.frozen {
+            self.gutter_width() + before
+        } else {
+            self.gutter_width() + before - view.x
+        })
+    }
+
     /// The x coordinate (viewport space) where `column` ends, if it exists.
     #[must_use]
     pub fn column_end(&self, column: usize, view: View) -> Option<f32> {
-        let through: f32 = self.widths.get(..=column)?.iter().sum();
-        Some(self.gutter_width() + through - view.x)
+        Some(self.column_x(column, view)? + self.widths.get(column)?)
+    }
+
+    /// The column at viewport x `px`, if any.
+    #[must_use]
+    pub fn column_at(&self, px: f32, view: View) -> Option<usize> {
+        let mut x = self.gutter_width();
+        if px < x {
+            return None;
+        }
+        for (i, w) in self.widths.iter().enumerate() {
+            if i == self.frozen {
+                // The scrolling columns start under the frozen ones.
+                x -= view.x;
+            }
+            x += w;
+            if px < x && (i < self.frozen || px >= self.scroll_left()) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    /// Where a column dropped at viewport x `px` goes: the index of the
+    /// column it lands before, or the column count to land last.
+    #[must_use]
+    pub fn drop_slot(&self, px: f32, view: View) -> usize {
+        match self.column_at(px, view) {
+            Some(i) => {
+                let left = self.column_x(i, view).unwrap_or(px);
+                let w = self.widths.get(i).copied().unwrap_or(0.0);
+                if px < left + w / 2.0 { i } else { i + 1 }
+            }
+            None if px < self.gutter_width() => 0,
+            None => self.widths.len(),
+        }
     }
 
     /// What lies at viewport point `(px, py)`.
@@ -254,13 +324,7 @@ impl Layout {
             return Hit::VerticalScrollbar;
         }
         let gutter = self.gutter_width();
-        let column = || {
-            let mut x = gutter - view.x;
-            self.widths.iter().position(|w| {
-                x += w;
-                px < x
-            })
-        };
+        let column = || self.column_at(px, view);
         if py < self.metrics.header_height {
             return if px < gutter {
                 Hit::Corner
@@ -350,6 +414,7 @@ mod tests {
         Layout {
             metrics: Metrics::default(),
             widths: vec![100.0, 150.0, 200.0, 120.0],
+            frozen: 0,
             rows,
             width: 400.0,
             height: 46.0 + 260.0,
@@ -526,6 +591,57 @@ mod tests {
             Hit::Nothing,
             "past last column"
         );
+    }
+
+    #[test]
+    fn frozen_columns_stay_while_the_rest_scroll() {
+        let l = Layout {
+            frozen: 1,
+            ..layout(1_000)
+        };
+        let g = l.gutter_width();
+        assert!(
+            (l.scroll_left() - (g + 100.0)).abs() < 1e-3,
+            "after the first"
+        );
+        assert!((l.content_width() - 470.0).abs() < 1e-3, "the rest scroll");
+        let v = View { y: 0.0, x: 120.0 };
+        assert_eq!(l.column_x(0, v), Some(g), "frozen: not scrolled");
+        assert_eq!(l.column_x(1, v), Some(g + 100.0 - 120.0), "scrolled");
+        assert_eq!(l.column_x(9, v), None, "no such column");
+        // The second column is scrolled under the first: the first is hit.
+        assert_eq!(l.column_at(g + 50.0, v), Some(0), "frozen on top");
+        assert_eq!(l.column_at(g + 110.0, v), Some(1), "its visible end");
+        assert_eq!(l.column_at(g + 140.0, v), Some(2), "the next");
+        assert_eq!(l.column_at(1.0, v), None, "the row numbers");
+        assert_eq!(l.hit(g + 50.0, 60.0, v), Hit::Cell(0, 0), "a frozen cell");
+        let (cols, x0) = l.visible_columns(v);
+        assert_eq!(cols.start, 1, "only scrolling columns");
+        assert!((x0 + 120.0).abs() < 1e-3, "from the scroll edge: {x0}");
+        assert_eq!(l.reveal(0, 0, v).x, v.x, "a frozen column shows already");
+        assert_eq!(l.reveal(0, 1, v).x, 0.0, "the first scrolling column");
+        let all = Layout {
+            frozen: 4,
+            ..layout(1)
+        };
+        assert_eq!(all.visible_columns(View::default()).0, 4..4, "none scroll");
+        assert!(all.content_width().abs() < 1e-3, "nothing to scroll");
+    }
+
+    #[test]
+    fn drops_land_before_the_nearer_edge() {
+        let l = layout(10);
+        let g = l.gutter_width();
+        let v = View::default();
+        assert_eq!(l.drop_slot(g + 10.0, v), 0, "left half of the first");
+        assert_eq!(l.drop_slot(g + 90.0, v), 1, "its right half");
+        assert_eq!(l.drop_slot(g + 260.0, v), 2, "left half of the third");
+        assert_eq!(l.drop_slot(5.0, v), 0, "over the row numbers: first");
+        let narrow = Layout {
+            widths: vec![50.0],
+            ..layout(10)
+        };
+        assert_eq!(narrow.drop_slot(g + 300.0, v), 1, "past the end: last");
     }
 
     #[test]

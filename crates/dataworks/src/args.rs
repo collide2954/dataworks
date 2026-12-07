@@ -25,6 +25,10 @@ pub(crate) struct Args {
     pub open: Vec<PathBuf>,
     /// Column to select in the first opened table.
     pub select_column: Option<usize>,
+    /// Columns to hide in the first opened table, by name.
+    pub hide: Vec<String>,
+    /// Freeze the first opened table's columns up to this one, by name.
+    pub freeze: Option<String>,
     /// Render another platform's window chrome (design review, screenshots).
     pub chrome: Option<Platform>,
     /// Color theme for this run, overriding settings (not saved).
@@ -91,6 +95,8 @@ OPTIONS:
         --search <QUERY>     Open Search Everywhere with QUERY
         --sql <QUERY>        Open a SQL console with QUERY and run it
         --where <CONDITION>  Filter the first table with CONDITION
+        --hide <COLUMNS>     Hide these columns (comma-separated) of the first table
+        --freeze <COLUMN>    Freeze the first table's columns up to COLUMN
         --run                Run the first FILE (Python) once it opens
         --run-cells          Run every cell of the first FILE in its console
         --type <TEXT>        Type TEXT at the end of the first FILE once its cells ran
@@ -119,6 +125,12 @@ fn parse_size(v: &str) -> Result<(f32, f32), String> {
 }
 
 impl Args {
+    /// The columns to hide and the one to freeze up to, if asked.
+    pub(crate) fn column_layout(&self) -> Option<(Vec<String>, Option<String>)> {
+        (!self.hide.is_empty() || self.freeze.is_some())
+            .then(|| (self.hide.clone(), self.freeze.clone()))
+    }
+
     /// Parses arguments (excluding the program name).
     pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut out = Self::default();
@@ -131,6 +143,10 @@ impl Args {
                 "--search" => out.search = Some(value(&arg)?),
                 "--sql" => out.sql = Some(value(&arg)?),
                 "--where" => out.filter = Some(value(&arg)?),
+                "--hide" => out
+                    .hide
+                    .extend(value(&arg)?.split(',').map(|s| s.trim().to_owned())),
+                "--freeze" => out.freeze = Some(value(&arg)?),
                 "--select" => {
                     let v = value(&arg)?;
                     out.select_column = Some(
@@ -242,6 +258,13 @@ mod tests {
                 .contains("no help page"),
             "unknown help page"
         );
+    }
+
+    #[test]
+    fn parses_column_layout() {
+        let a = parse(&["--hide", "a, b", "--hide", "c", "--freeze", "d"]).unwrap();
+        assert_eq!(a.hide, ["a", "b", "c"], "hidden, in order");
+        assert_eq!(a.freeze.as_deref(), Some("d"), "frozen");
     }
 
     #[test]

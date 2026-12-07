@@ -89,7 +89,7 @@ Built in this order: cleaning first, then the lexers, then the rest.
 
 ### Grid and import
 - [ ] CSV import wizard with a live preview (separator, encoding, header row, types)
-- [ ] Freeze, hide and reorder columns
+- [x] Freeze, hide and reorder columns: from the header's context menu, by dragging headers, and with `--hide` and `--freeze`; kept by name when cleaning steps change the columns
 - [ ] Saved views: a grid's filter, sort, hidden columns and column order saved by name per file in `.dataworks/`, switched from a dropdown
 - [ ] Data bars, color scales and rules (red when negative) in cells
 - [ ] Column formats: currency, percent, thousands, bytes, date formats; display only, remembered per file

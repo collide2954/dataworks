@@ -6,6 +6,7 @@ mod balloon;
 mod cells;
 mod chart;
 mod clean;
+mod columns;
 mod complete;
 mod console;
 mod document;
@@ -69,6 +70,7 @@ use dataworks_sql::names::is_database;
 pub(crate) use balloon::{BalloonEvent, TICK as BALLOON_TICK};
 pub(crate) use chart::{Bars, bars};
 pub(crate) use clean::{Action, CleanEvent, CleanForm};
+pub(crate) use columns::ColumnsEvent;
 pub(crate) use complete::{Popup as CompletionPopup, kind_name as completion_kind_name};
 pub(crate) use console::{
     ConsoleEvent, Consoles, Entry as ConsoleEntry, Lang, Session, SessionStatus,
@@ -135,6 +137,10 @@ pub(crate) type TabId = u64;
 pub(crate) struct Table {
     pub dataset: Arc<Dataset>,
     pub widths: Vec<f32>,
+    /// The columns shown, left to right.
+    pub order: Vec<usize>,
+    /// How many of the first columns shown are frozen.
+    pub frozen: usize,
     pub page: Page,
     pub view: View,
     pub selected: Option<usize>,
@@ -166,6 +172,8 @@ impl Table {
     fn new(dataset: Arc<Dataset>, page: Page, now: Instant) -> Self {
         let widths = grid::auto_widths(dataset.columns(), &page, Metrics::default());
         Self {
+            order: (0..dataset.columns().len()).collect(),
+            frozen: 0,
             filter: filter::Filter::over(&dataset),
             chart: false,
             dataset,
@@ -314,6 +322,8 @@ pub(crate) enum Message {
     CloseResult(TabId),
     Sql(SqlEvent),
     Filter(FilterEvent),
+    /// Hiding, moving or freezing a grid's columns.
+    Columns(TabId, ColumnsEvent),
     Clean(CleanEvent),
     Settings(SettingsEvent),
     Help(HelpEvent),
@@ -495,6 +505,9 @@ pub(crate) struct App {
     indexing: bool,
     next_id: TabId,
     pending_select: Option<usize>,
+    /// Columns to hide and the one to freeze up to, by name, for the first
+    /// table opened.
+    pending_columns: Option<(Vec<String>, Option<String>)>,
     /// `--run` or `--run-cells`: what to run once the first file opens.
     pending_run: Option<FirstRun>,
     /// `--type`: text to type at the end of the first file once its run
@@ -514,7 +527,7 @@ impl App {
     pub(crate) fn boot(args: Args) -> (Self, Task<Message>) {
         let platform = args.chrome.unwrap_or_else(Platform::current);
         let chrome = Chrome::detect_for(platform);
-        let root = args.workspace_root();
+        let (root, pending_columns) = (args.workspace_root(), args.column_layout());
         let explorer = root.as_deref().map_or_default(Explorer::scan);
         let now = Instant::now();
         let mut app = Self {
@@ -578,6 +591,7 @@ impl App {
             indexing: false,
             next_id: 0,
             pending_select: args.select_column,
+            pending_columns,
             closed_documents: Vec::new(),
             pending_run: FirstRun::asked(args.run, args.run_cells),
             pending_type: args.typing,
@@ -1144,10 +1158,7 @@ impl App {
                 window::latest().and_then(move |id| window::drag_resize(id, direction))
             }
             Message::ToggleTable(path) => self.table_click(path),
-            Message::ToggleFolder(_) | Message::TreeScrolled(..) => {
-                self.tree_message(message);
-                Task::none()
-            }
+            Message::ToggleFolder(_) | Message::TreeScrolled(..) => self.tree_message(message),
             Message::Open(path) => self.open(path),
             Message::Opened(id, result) => {
                 let task = self.opened(id, result);
@@ -1175,6 +1186,7 @@ impl App {
             }
             Message::Sql(event) => self.sql_event(event),
             Message::Filter(event) => self.filter_event(event),
+            Message::Columns(id, event) => self.columns_event(id, event),
             Message::Clean(event) => self.clean_event(event),
             Message::Settings(event) => self.settings_event(event),
             Message::Help(event) => self.help_event(event),
@@ -1221,12 +1233,13 @@ impl App {
     }
 
     /// Opens or closes a folder in Project or a table in Database.
-    fn tree_message(&mut self, message: Message) {
+    fn tree_message(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ToggleFolder(dir) => self.explorer.toggle(&dir),
             Message::TreeScrolled(offset, height) => self.tree_scrolled(offset, height),
             _ => {}
         }
+        Task::none()
     }
 
     /// Search Everywhere: typing, scopes, picking and closing.
@@ -1609,6 +1622,10 @@ impl App {
         } else {
             None
         };
+        let columns = self
+            .pending_columns
+            .clone()
+            .filter(|_| self.active == Some(id));
         let now = self.now;
         let steps = self
             .tabs
@@ -1634,6 +1651,9 @@ impl App {
                 let mut table = Table::new(dataset, page, now);
                 table.took = Some(elapsed);
                 table.filter.restore(steps);
+                if let Some((hide, freeze)) = &columns {
+                    table.apply_named(hide, freeze.as_deref());
+                }
                 (TabContent::Table(Box::new(table)), (Level::Info, line))
             }
             Ok(Opened::Text(text)) => {
@@ -1649,6 +1669,9 @@ impl App {
         };
         tab.content = content;
         let is_table = matches!(tab.content, TabContent::Table(_));
+        if is_table && columns.is_some() {
+            self.pending_columns = None;
+        }
         self.log(line.0, line.1);
         match select {
             Some(col) if is_table => self.select_column(id, col),
@@ -1807,6 +1830,7 @@ impl App {
         let layout = Layout {
             metrics: Metrics::default(),
             widths: Vec::new(),
+            frozen: 0,
             rows: t.dataset.row_count(),
             width: t.viewport.width,
             height: t.viewport.height,

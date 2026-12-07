@@ -30,6 +30,7 @@ enum Msg {
     Wheel(View),
     Selected(usize),
     Sorted(usize),
+    Moved(usize, usize),
     Hovered(Option<grid::Hover>),
     Bar(Action),
     At(Point),
@@ -233,6 +234,7 @@ fn grid_reports_what_the_pointer_rests_on() {
     let layout = Layout {
         metrics: Metrics::default(),
         widths: widths.clone(),
+        frozen: 0,
         rows: fx.ds.row_count(),
         width: size.width,
         height: size.height,
@@ -282,6 +284,7 @@ fn grid_sorts_from_header_buttons() {
     let layout = Layout {
         metrics: Metrics::default(),
         widths: fx.widths.clone(),
+        frozen: 0,
         rows: fx.ds.row_count(),
         width: size.width,
         height: size.height,
@@ -322,6 +325,108 @@ fn grid_sorts_from_header_buttons() {
         [Msg::Sorted(1), Msg::Selected(1)],
         "the arrow sorts, the title selects"
     );
+}
+
+#[test]
+fn grid_moves_columns_dragged_by_their_headers() {
+    let fx = GridFixture::new(100, 20);
+    let size = Size::new(640.0, 200.0);
+    let layout = Layout {
+        metrics: Metrics::default(),
+        widths: fx.widths.clone(),
+        frozen: 0,
+        rows: fx.ds.row_count(),
+        width: size.width,
+        height: size.height,
+    };
+    let v = View::default();
+    let id = Point::new(layout.column_x(0, v).unwrap() + 20.0, 20.0);
+    let past_value = Point::new(layout.column_end(2, v).unwrap() - 5.0, 20.0);
+    let grid = DataGrid::new(
+        fx.ds.columns(),
+        &fx.widths,
+        fx.ds.row_count(),
+        &fx.page,
+        Tokens::DARK,
+    )
+    .on_select(Msg::Selected)
+    .on_move(Msg::Moved)
+    .into_element();
+    let mut ui = sim(size, grid);
+    ui.point_at(id);
+    ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    ))]);
+    // A wobble is still a click.
+    let wobble = Point::new(id.x + 2.0, id.y);
+    ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: wobble })]);
+    ui.point_at(past_value);
+    ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
+        position: past_value,
+    })]);
+    let snap = ui.snapshot(&Tokens::DARK.iced_theme()).unwrap();
+    if cfg!(target_os = "linux") {
+        assert!(
+            snap.matches_hash(golden("grid-move")).unwrap(),
+            "dragged header pixels changed; see tests/snapshots"
+        );
+    }
+    ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(
+        mouse::Button::Left,
+    ))]);
+    // A plain click moves nothing.
+    ui.point_at(id);
+    ui.simulate(iced_test::simulator::click());
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert_eq!(
+        msgs,
+        [Msg::Selected(0), Msg::Moved(0, 3), Msg::Selected(0)],
+        "dropped past the last column"
+    );
+}
+
+#[test]
+fn grid_shows_columns_in_order_with_frozen_ones_still() {
+    let fx = GridFixture::new(1_000, 20);
+    let size = Size::new(360.0, 240.0);
+    // `value` first and frozen, then `id`; `name` hidden.
+    let order = [2, 0];
+    let grid = DataGrid::new(
+        fx.ds.columns(),
+        &fx.widths,
+        fx.ds.row_count(),
+        &fx.page,
+        Tokens::DARK,
+    )
+    .order(&order)
+    .frozen(1)
+    .view(View { y: 0.0, x: 30.0 })
+    .selected(Some(0))
+    .cell(Some((1, 0)))
+    .on_select(Msg::Selected)
+    .into_element();
+    let mut ui = sim(size, grid);
+    let snap = ui.snapshot(&Tokens::DARK.iced_theme()).unwrap();
+    if cfg!(target_os = "linux") {
+        assert!(
+            snap.matches_hash(golden("grid-frozen")).unwrap(),
+            "frozen grid pixels changed; see tests/snapshots"
+        );
+    }
+    // The frozen column is where it was, though the view scrolled.
+    let layout = Layout {
+        metrics: Metrics::default(),
+        widths: vec![fx.widths[2], fx.widths[0]],
+        frozen: 1,
+        rows: fx.ds.row_count(),
+        width: size.width,
+        height: size.height,
+    };
+    let x = layout.gutter_width() + 10.0;
+    ui.point_at(Point::new(x, 20.0));
+    ui.simulate(iced_test::simulator::click());
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert_eq!(msgs, [Msg::Selected(2)], "the frozen header is `value`");
 }
 
 #[test]

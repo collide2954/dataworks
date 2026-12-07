@@ -17,10 +17,10 @@ use iced::{Alignment, Color, Length, Padding, Theme};
 use super::{El, INSET, TextSize, count, empty_state, hline, label, thousands, tip};
 use crate::app::CompletionPopup;
 use crate::app::{
-    App, Completing, Console, ConsoleEvent, Document, FIND_INPUT, FilterEvent, FilterField, Find,
-    FindEvent, Group, Language, MenuEvent, MenuTarget, Message, PreviewEvent, REPLACE_INPUT,
-    SqlEvent, Suggestions, Tab, TabContent, TabEvent, TabId, Table, completion_kind_name,
-    console_editor_id,
+    App, ColumnsEvent, Completing, Console, ConsoleEvent, Document, FIND_INPUT, FilterEvent,
+    FilterField, Find, FindEvent, Group, Language, MenuEvent, MenuTarget, Message, PreviewEvent,
+    REPLACE_INPUT, SqlEvent, Suggestions, Tab, TabContent, TabEvent, TabId, Table,
+    completion_kind_name, console_editor_id,
 };
 use crate::keymap::{Chord, Command, Keymap};
 use crate::tools::Tool;
@@ -325,6 +325,9 @@ pub(super) fn grid<'a>(app: &'a App, id: TabId, table: &'a Table) -> El<'a> {
         &table.page,
         t,
     )
+    .order(&table.order)
+    .frozen(table.frozen)
+    .on_move(move |c, to| Message::Columns(id, ColumnsEvent::Move(c, to)))
     .view(table.view)
     .selected(table.selected)
     .cell(table.cell)
