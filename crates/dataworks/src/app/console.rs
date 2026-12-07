@@ -6,12 +6,12 @@
 //!
 //! The agents (`agent/dataworks_agent.py`, `agent/dataworks_agent.R`) are
 //! written into the project's state folder when a session starts and speak
-//! the DataWorks Engine Protocol on their standard input and output. All the
-//! app knows of a language is here, in [`Lang`]; the rest goes by protocol.
+//! the DataWorks Engine Protocol on their standard input and output, or over
+//! a local TCP connection (see [`super::link`]). All the app knows of a
+//! language is here, in [`Lang`]; the rest goes by protocol.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use dataworks_protocol::{
     Capability, ClientInfo, ExecStatus, Frame, FrameDecoder, Message as Dwp, PROTOCOL_VERSION,
@@ -20,9 +20,10 @@ use dataworks_protocol::{
 use iced::Task;
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
-use super::run::{RunSpec, command, next_line};
+use super::link;
+use super::run::{RunSpec, next_line};
 use super::{App, Language, Message, Tab, TabContent, TabId, blocking, load};
 use crate::tools::Tool;
 
@@ -70,6 +71,12 @@ impl Lang {
             Self::Python => "View as DataFrame",
             Self::R => "View Table",
         }
+    }
+
+    /// Whether the agent speaks over TCP rather than its standard input and
+    /// output: R's, as Windows opens R's standard output in text mode.
+    pub(crate) const fn over_tcp(self) -> bool {
+        matches!(self, Self::R)
     }
 
     /// The agent's source and where it is written in the state folder.
@@ -397,39 +404,35 @@ fn hello() -> Dwp {
 }
 
 /// Writes `m` to the agent.
-async fn write(stdin: &mut tokio::process::ChildStdin, m: &Dwp) -> Result<(), String> {
+async fn write(to: &mut (dyn AsyncWrite + Unpin + Send), m: &Dwp) -> Result<(), String> {
     let frame = encode_message(m).map_err(|e| e.to_string())?;
-    stdin.write_all(&frame).await.map_err(|e| e.to_string())?;
-    stdin.flush().await.map_err(|e| e.to_string())
+    to.write_all(&frame).await.map_err(|e| e.to_string())?;
+    to.flush().await.map_err(|e| e.to_string())
 }
 
-/// Runs the agent of `spec`, passing requests in and messages out until it
-/// ends; then says how it ended.
-async fn serve(spec: RunSpec, mut out: mpsc::Sender<ConsoleEvent>) {
-    let result = talk(&spec, &mut out).await;
+/// Runs the agent of `spec`, over TCP when `tcp`, passing requests in and
+/// messages out until it ends; then says how it ended.
+async fn serve(spec: RunSpec, tcp: bool, mut out: mpsc::Sender<ConsoleEvent>) {
+    let result = talk(&spec, tcp, &mut out).await;
     let _closed = out.send(ConsoleEvent::Exited(result)).await;
 }
 
-async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<ConsoleEvent>) -> Result<Option<i32>, String> {
-    let mut child = command(spec)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("{}: {e}", spec.program.display()))?;
-    let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        return Err("the agent's pipes are not open".to_owned());
-    };
+async fn talk(
+    spec: &RunSpec,
+    tcp: bool,
+    out: &mut mpsc::Sender<ConsoleEvent>,
+) -> Result<Option<i32>, String> {
+    let (mut child, mut conn) = link::open(spec, tcp).await?;
     let mut stderr = child.stderr.take().map(|s| BufReader::new(s).lines());
     let (tx, mut rx) = mpsc::unbounded();
     let _closed = out
         .send(ConsoleEvent::Started(Requests(tx), child.id()))
         .await;
-    write(&mut stdin, &hello()).await?;
+    write(&mut conn.writer, &hello()).await?;
     let mut decoder = FrameDecoder::new();
     let mut stray = Vec::new();
     let mut buf = vec![0_u8; 64 * 1024];
+    let mut text_buf = vec![0_u8; 8 * 1024];
     let mut asking = true;
     loop {
         tokio::select! {
@@ -439,37 +442,30 @@ async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<ConsoleEvent>) -> Result<Op
                     asking = false;
                     Dwp::Shutdown
                 });
-                if write(&mut stdin, &m).await.is_err() {
+                if write(&mut conn.writer, &m).await.is_err() {
                     break;
                 }
             }
-            read = stdout.read(&mut buf) => {
+            read = conn.reader.read(&mut buf) => {
                 let n = read.map_err(|e| e.to_string())?;
                 if n == 0 {
                     break;
                 }
                 decoder.extend(&buf[..n]);
                 while let Some(frame) = decoder.next_frame().map_err(|e| e.to_string())? {
-                    let m = match frame {
-                        Frame::Message(m) => m,
-                        // A child process of the agent printed: its text
-                        // shows as output, where it came in the stream.
-                        Frame::Stray(bytes) => {
-                            stray.extend_from_slice(&bytes);
-                            let Some(text) = whole_text(&mut stray) else {
-                                continue;
-                            };
-                            Dwp::Stream {
-                                id: RequestId(0),
-                                name: StreamName::Stdout,
-                                text,
-                            }
+                    match frame {
+                        Frame::Message(m) => {
+                            let _closed = out.send(ConsoleEvent::Received(m)).await;
                         }
-                        Frame::Arrow { .. } => continue,
-                    };
-                    let _closed = out.send(ConsoleEvent::Received(m)).await;
+                        Frame::Stray(bytes) => printed(&mut stray, &bytes, out).await,
+                        Frame::Arrow { .. } => {}
+                    }
                 }
             }
+            read = link::read_text(&mut conn.text, &mut text_buf) => match read {
+                Some(n) => printed(&mut stray, &text_buf[..n], out).await,
+                None => conn.text = None,
+            },
             line = next_line(&mut stderr) => match line {
                 Some(text) => {
                     let _closed = out.send(ConsoleEvent::Stderr(text)).await;
@@ -480,6 +476,20 @@ async fn talk(spec: &RunSpec, out: &mut mpsc::Sender<ConsoleEvent>) -> Result<Op
     }
     let status = child.wait().await.map_err(|e| e.to_string())?;
     Ok(status.code())
+}
+
+/// A child process of the agent printed `bytes`: its text shows as output,
+/// where it came in the stream, once its characters are whole.
+async fn printed(stray: &mut Vec<u8>, bytes: &[u8], out: &mut mpsc::Sender<ConsoleEvent>) {
+    stray.extend_from_slice(bytes);
+    if let Some(text) = whole_text(stray) {
+        let m = Dwp::Stream {
+            id: RequestId(0),
+            name: StreamName::Stdout,
+            text,
+        };
+        let _closed = out.send(ConsoleEvent::Received(m)).await;
+    }
 }
 
 /// Writes the agent of `lang` under `state` if it is missing or out of
@@ -540,7 +550,9 @@ impl App {
                 return Task::none();
             }
         };
-        let stream = iced::stream::channel(256, async move |out| serve(spec, out).await);
+        let stream = iced::stream::channel(256, async move |out| {
+            serve(spec, lang.over_tcp(), out).await;
+        });
         let (task, handle) = Task::run(stream, move |e| Message::Console(lang, e)).abortable();
         session.handle = Some(handle.abort_on_drop());
         *self.consoles.slot(lang) = Some(session);
@@ -951,7 +963,7 @@ pub(crate) mod tests {
                 .unwrap();
             let spec = a.console_spec(lang).unwrap();
             let (tx, events) = mpsc::channel(256);
-            rt.spawn(serve(spec, tx));
+            rt.spawn(serve(spec, lang.over_tcp(), tx));
             Self { rt, events, lang }
         }
 
@@ -1326,7 +1338,7 @@ pub(crate) mod tests {
         Some((d, a))
     }
 
-    const FAKE_R: &str = r#"import sys
+    const FAKE_R: &str = r#"import os, sys
 sys.path.insert(0, AGENTS)
 import dataworks_agent as agent
 
@@ -1334,11 +1346,11 @@ def hello(self, message):
     self.send({"type": "welcome", "protocol_version": 1,
                "agent": {"language": "r", "language_version": "4.5.2", "agent_version": "0"},
                "capabilities": ["execute", "variables", "rich_display", "interrupt_signal"]})
-    # As a child process of R would: text outside the protocol, a
+    # As a child process of R would: plain text on the standard output, a
     # character cut in two.
+    assert os.environ["DATAWORKS_DWP_ADDRESS"].startswith("127.0.0.1:")
     for part in (b"from-child \xc3", b"\xbc\n"):
-        self.channel.writer.write(part)
-        self.channel.writer.flush()
+        os.write(1, part)
 
 agent.Agent.on_hello = hello
 # Like R, it reads no interrupt while code runs: only the signal stops it.
@@ -1449,15 +1461,22 @@ agent.main()
         assert!(a.tools.is_open(Tool::R), "the R Console shows");
         assert!(a.consoles.python.is_none(), "not Python's");
         let mut agent = Agent::spawn_for(&a, Lang::R);
+        // Plain text comes apart from the frames: it may come last.
+        let child_printed = |s: &Session| {
+            s.entries
+                .iter()
+                .any(|e| matches!(e, Entry::Output { text, error: false } if text.contains("from-child ü\n")))
+        };
         agent.until(&mut a, |a| {
-            a.consoles.r.as_ref().is_some_and(|s| !s.is_busy())
+            a.consoles
+                .r
+                .as_ref()
+                .is_some_and(|s| !s.is_busy() && child_printed(s))
         });
         let s = a.consoles.r.as_ref().unwrap();
         assert_eq!(s.version.as_deref(), Some("4.5.2"), "from the welcome");
         assert!(
-            s.entries
-                .iter()
-                .any(|e| matches!(e, Entry::Output { text, error: false } if text.contains("from-child ü\n"))),
+            child_printed(s),
             "text outside the protocol shows: {:?}",
             s.entries
         );

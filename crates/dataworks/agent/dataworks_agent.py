@@ -1036,15 +1036,46 @@ class Agent:
         )
 
 
+class SocketWriter:
+    """Writes to a socket as to a binary file."""
+
+    def __init__(self, sock):
+        self.sock = sock
+
+    def write(self, data):
+        self.sock.sendall(data)
+
+    def flush(self):
+        pass
+
+
+def connect(address, token):
+    """Opens the protocol's TCP connection to the IDE at "host:port"."""
+    import socket
+
+    host, _, port = address.rpartition(":")
+    sock = socket.create_connection((host, int(port)))
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    sock.sendall(token.encode() + b"\n")
+    return sock.makefile("rb", buffering=0), SocketWriter(sock)
+
+
 def main():
-    # The protocol keeps the process's own stdin and stdout; the code run
-    # gets an empty stdin, and output written below Python goes to stderr.
-    reader = os.fdopen(os.dup(0), "rb", buffering=0)
-    writer = os.fdopen(os.dup(1), "wb", buffering=0)
+    address = os.environ.get("DATAWORKS_DWP_ADDRESS")
+    if address:
+        # The protocol goes over TCP; what child processes print to the
+        # standard output is plain text the IDE shows as output.
+        reader, writer = connect(address, os.environ.get("DATAWORKS_DWP_TOKEN", ""))
+    else:
+        # The protocol keeps the process's own stdin and stdout; output
+        # written below Python goes to stderr.
+        reader = os.fdopen(os.dup(0), "rb", buffering=0)
+        writer = os.fdopen(os.dup(1), "wb", buffering=0)
+        os.dup2(2, 1)
+    # The code run gets an empty stdin.
     null = os.open(os.devnull, os.O_RDONLY)
     os.dup2(null, 0)
     os.close(null)
-    os.dup2(2, 1)
     agent = Agent(Channel(reader, writer))
     # matplotlib draws into the console, not windows.
     os.environ["MPLBACKEND"] = INLINE_BACKEND

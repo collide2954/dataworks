@@ -17,6 +17,7 @@ pub(crate) mod focus;
 mod goto;
 mod help;
 mod lines;
+mod link;
 mod lint;
 mod menu;
 mod navigate;

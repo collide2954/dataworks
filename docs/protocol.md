@@ -5,10 +5,25 @@ Two agents speak it: Python (`crates/dataworks/agent/dataworks_agent.py`) and
 R (`crates/dataworks/agent/dataworks_agent.R`). Both need nothing beyond the
 language's standard library.
 
-Transport: the agent's standard input and output. The agent keeps them for the
-protocol: the code it runs does not read them, its printed output is sent as
-`stream` messages, and output written below the language (from C code) goes to
-the agent's standard error, which the IDE shows as such.
+## Transport
+
+Frames travel over one of two channels:
+
+- **Standard input and output** (the Python agent). The agent keeps them for
+  the protocol: the code it runs does not read them, its printed output is
+  sent as `stream` messages, and output written below the language (from C
+  code) goes to the agent's standard error, which the IDE shows as such.
+- **A local TCP connection** (the R agent). The IDE listens on `127.0.0.1`
+  and starts the agent with `DATAWORKS_DWP_ADDRESS=127.0.0.1:PORT` and
+  `DATAWORKS_DWP_TOKEN` set. The agent connects, sends the token and a line
+  feed (`\n`), then speaks DWP over the connection; the IDE drops any
+  connection that does not start with the token. The agent's standard input
+  is empty, and its standard output carries plain text only, which the IDE
+  shows as standard output. R needs this: it cannot point its own standard
+  output elsewhere, and on Windows it writes it in text mode, which would
+  turn `\n` bytes in frames into `\r\n`.
+
+Any agent that finds `DATAWORKS_DWP_ADDRESS` set should use TCP.
 
 ## Framing
 
@@ -29,10 +44,10 @@ does not speak DWP, or speaks another version of it. After that, bytes that
 cannot start a frame are text written to the channel outside the protocol,
 which the client shows as standard output where it came, picking up at the
 next frame header. They come from child processes, which inherit the
-agent's standard output: R cannot point its own elsewhere, so what
-`system("ls")`, the help pager or a compiler run by `install.packages`
-prints arrives this way. (The Python agent sends its process's output to
-standard error instead.)
+agent's standard output: an R agent on standard input and output cannot
+point its own elsewhere, so what `system("ls")`, the help pager or a
+compiler run by `install.packages` prints arrives this way. (The Python
+agent sends its process's output to standard error instead.)
 
 ## Messages
 

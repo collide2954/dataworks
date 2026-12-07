@@ -105,7 +105,7 @@ bytes = "1"
 # Utilities
 thiserror = "2"
 anyhow = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "io-util", "net"] }
 # Signals to language agents (SIGINT interrupts a run).
 nix = { version = "0.32", default-features = false, features = ["signal"] }
 tracing = "0.1"

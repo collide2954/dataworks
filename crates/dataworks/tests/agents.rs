@@ -14,8 +14,9 @@
 )]
 
 use std::io::{Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -72,6 +73,8 @@ struct Profile {
     area: (&'static str, &'static str),
     /// Prints the width the language prints to.
     width: &'static str,
+    /// Whether the agent speaks over TCP, as the IDE starts it.
+    tcp: bool,
 }
 
 const PYTHON: Profile = Profile {
@@ -100,6 +103,7 @@ const PYTHON: Profile = Profile {
         "area(w, h=2)",
     ),
     width: "import shutil\nprint(shutil.get_terminal_size().columns)",
+    tcp: false,
 };
 
 const R: Profile = Profile {
@@ -125,12 +129,13 @@ const R: Profile = Profile {
     builtin: ("mean(x)", "mean(x", "base"),
     area: ("area <- function(w, h = 2) w * h", "area(w, h = 2)"),
     width: "cat(getOption('width'), '\\n')",
+    tcp: true,
 };
 
 /// A running agent.
 struct Agent {
     child: Child,
-    stdin: ChildStdin,
+    stdin: Box<dyn Write + Send>,
     replies: Receiver<Message>,
     next: u64,
     capabilities: Vec<Capability>,
@@ -149,6 +154,105 @@ fn which(program: &str) -> Option<PathBuf> {
     })
 }
 
+/// Starts the agent `command` runs and connects to it: over TCP when
+/// `tcp`, else over its standard input and output. Over TCP, what the
+/// process prints is plain text, kept in `stray`.
+#[allow(clippy::type_complexity, reason = "the three ends of a connection")]
+fn connect(
+    mut command: Command,
+    tcp: bool,
+    stray: &Arc<Mutex<Vec<u8>>>,
+) -> (Child, Box<dyn Write + Send>, Box<dyn Read + Send>) {
+    if !tcp {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("the interpreter starts");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        return (child, Box::new(stdin), Box::new(stdout));
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    command
+        .stdin(Stdio::null())
+        .env(
+            "DATAWORKS_DWP_ADDRESS",
+            listener.local_addr().unwrap().to_string(),
+        )
+        .env("DATAWORKS_DWP_TOKEN", "conformance");
+    let mut child = command.spawn().expect("the interpreter starts");
+    let mut text = child.stdout.take().unwrap();
+    let strays = Arc::clone(stray);
+    std::thread::spawn(move || {
+        let mut buf = [0_u8; 4096];
+        while let Ok(n @ 1..) = text.read(&mut buf) {
+            strays.lock().unwrap().extend_from_slice(&buf[..n]);
+        }
+    });
+    let stream = accept(&listener, &mut child);
+    (
+        child,
+        Box::new(stream.try_clone().unwrap()),
+        Box::new(stream),
+    )
+}
+
+/// The messages read from `from`; bytes outside frames go to `stray`.
+fn frames(mut from: Box<dyn Read + Send>, stray: Arc<Mutex<Vec<u8>>>) -> Receiver<Message> {
+    let (tx, replies) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut decoder = FrameDecoder::new();
+        let mut buf = vec![0_u8; 64 * 1024];
+        while let Ok(n) = from.read(&mut buf) {
+            if n == 0 {
+                return;
+            }
+            decoder.extend(&buf[..n]);
+            loop {
+                match decoder.next_frame() {
+                    Ok(Some(Frame::Message(m))) => {
+                        if tx.send(m).is_err() {
+                            return;
+                        }
+                    }
+                    Ok(Some(Frame::Arrow { .. })) => {}
+                    Ok(Some(Frame::Stray(bytes))) => stray.lock().unwrap().extend(bytes),
+                    Ok(None) => break,
+                    Err(e) => panic!("the agent broke the framing: {e}"),
+                }
+            }
+        }
+    });
+    replies
+}
+
+/// The agent's connection to `listener`, after it says its token.
+fn accept(listener: &TcpListener, child: &mut Child) -> TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_nonblocking(false).unwrap();
+                stream.set_nodelay(true).unwrap();
+                let mut token = [0_u8; 12];
+                stream.read_exact(&mut token).unwrap();
+                assert_eq!(&token, b"conformance\n", "the agent says its token");
+                return stream;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(
+                    child.try_wait().unwrap().is_none(),
+                    "the agent ended before it connected"
+                );
+                assert!(Instant::now() < deadline, "the agent did not connect");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => panic!("accept: {e}"),
+        }
+    }
+}
+
 fn agent_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("agent")
@@ -163,43 +267,16 @@ impl Agent {
             eprintln!("skipped: no {} on PATH", p.interpreter);
             return None;
         };
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(p.args)
             .arg(agent_path(p.agent))
             .current_dir(dir)
-            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .expect("the interpreter starts");
-        let stdin = child.stdin.take().unwrap();
-        let mut stdout = child.stdout.take().unwrap();
-        let (tx, replies) = mpsc::channel();
+            .stderr(Stdio::inherit());
         let stray = Arc::new(Mutex::new(Vec::new()));
-        let strays = Arc::clone(&stray);
-        std::thread::spawn(move || {
-            let mut decoder = FrameDecoder::new();
-            let mut buf = vec![0_u8; 64 * 1024];
-            while let Ok(n) = stdout.read(&mut buf) {
-                if n == 0 {
-                    return;
-                }
-                decoder.extend(&buf[..n]);
-                loop {
-                    match decoder.next_frame() {
-                        Ok(Some(Frame::Message(m))) => {
-                            if tx.send(m).is_err() {
-                                return;
-                            }
-                        }
-                        Ok(Some(Frame::Arrow { .. })) => {}
-                        Ok(Some(Frame::Stray(bytes))) => strays.lock().unwrap().extend(bytes),
-                        Ok(None) => break,
-                        Err(e) => panic!("the agent broke the framing: {e}"),
-                    }
-                }
-            }
-        });
+        let (child, stdin, stdout) = connect(command, p.tcp, &stray);
+        let replies = frames(stdout, Arc::clone(&stray));
         let mut agent = Self {
             child,
             stdin,
@@ -975,9 +1052,17 @@ fn child_processes_do_not_break_the_protocol() {
             p.language
         );
         // Python points the process's own output at standard error; R
-        // cannot, so what the child prints comes between the frames.
+        // cannot, so what the child prints comes as plain text, apart from
+        // the frames over TCP and between them over standard output.
         if p.language == "r" {
-            let stray = String::from_utf8(a.stray.lock().unwrap().clone()).unwrap();
+            let deadline = Instant::now() + PATIENCE;
+            let stray = loop {
+                let stray = String::from_utf8(a.stray.lock().unwrap().clone()).unwrap();
+                if !stray.is_empty() || Instant::now() > deadline {
+                    break stray;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
             assert_eq!(stray, "from-child\n", "shown as it came");
         }
     });

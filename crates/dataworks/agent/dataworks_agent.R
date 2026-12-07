@@ -3,8 +3,9 @@
 # The DataWorks R agent.
 #
 # DataWorks starts this script with the Rscript of the project's environment
-# and talks to it over the DataWorks Engine Protocol (docs/protocol.md) on its
-# standard input and output. It runs code in the global environment, which
+# and talks to it over the DataWorks Engine Protocol (docs/protocol.md) on the
+# local TCP connection DATAWORKS_DWP_ADDRESS names, or else on its standard
+# input and output. It runs code in the global environment, which
 # lasts as long as the session, reports printed output, values, messages,
 # warnings and errors, lists the variables, writes data frames to files the
 # IDE opens as tables, and sends plots as PNG images the console shows inline.
@@ -157,15 +158,29 @@ local({
 
   # ---------------------------------------------------------------- framing
 
-  if (.Platform$OS.type == "windows") {
-    # Windows opens standard output in text mode, which would corrupt
-    # frames; a socket transport is planned.
-    cat("The DataWorks R agent does not run on Windows yet.\n", file = stderr())
+  address <- Sys.getenv("DATAWORKS_DWP_ADDRESS")
+  if (nzchar(address)) {
+    # The IDE listens on the loopback interface; the connection carries the
+    # frames, and what child processes print to the standard output is
+    # plain text the IDE shows as output.
+    at <- regmatches(address, regexec("^(.*):([0-9]+)$", address))[[1L]]
+    link <- socketConnection(host = at[2L], port = as.integer(at[3L]),
+                             blocking = TRUE, open = "r+b",
+                             timeout = 365L * 24L * 3600L)
+    writeBin(charToRaw(paste0(Sys.getenv("DATAWORKS_DWP_TOKEN"), "\n")), link)
+    flush(link)
+    input <- link
+    output <- link
+  } else if (.Platform$OS.type == "windows") {
+    # Windows opens standard output in text mode, which would corrupt frames.
+    cat("On Windows the DataWorks R agent needs DATAWORKS_DWP_ADDRESS.\n",
+        file = stderr())
     quit(save = "no", status = 3L)
+  } else {
+    # file("stdin") is the process's standard input, not R's console.
+    input <- file("stdin", open = "rb")
+    output <- file("/dev/stdout", open = "wb")
   }
-  # file("stdin") is the process's standard input, not R's console.
-  input <- file("stdin", open = "rb")
-  output <- file("/dev/stdout", open = "wb")
 
   send <- function(message) {
     payload <- pack(message)
