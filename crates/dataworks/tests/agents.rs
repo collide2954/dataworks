@@ -62,6 +62,8 @@ struct Profile {
     binds_never: &'static str,
     /// Starts a child process that prints `from-child`.
     child: &'static str,
+    /// One statement that prints `tick` and `tock`, then runs for a minute.
+    ticking: &'static str,
 }
 
 const PYTHON: Profile = Profile {
@@ -83,6 +85,7 @@ const PYTHON: Profile = Profile {
     broken: "x = 1\ny = )\n",
     binds_never: "never = 1",
     child: "import os\nos.system('echo from-child')",
+    ticking: "import time\nif True:\n    print('tick')\n    print('tock')\n    time.sleep(60)",
 };
 
 const R: Profile = Profile {
@@ -104,6 +107,7 @@ const R: Profile = Profile {
     broken: "x <- 1\ny <- )\n",
     binds_never: "never <- 1",
     child: "system('echo from-child')",
+    ticking: "local({\n  cat('tick\\n')\n  print('tock')\n  Sys.sleep(60)\n})",
 };
 
 /// A running agent.
@@ -598,21 +602,56 @@ fn interrupts_a_run() {
             line: 0,
         });
         std::thread::sleep(Duration::from_millis(500));
-        if a.capabilities.contains(&Capability::InterruptSignal) {
-            signal_interrupt(&a.child);
+        stop(p, a, id);
+    });
+}
+
+/// Interrupts run `id`, which must end soon after, and checks that the
+/// agent goes on.
+fn stop(p: &Profile, a: &mut Agent, id: RequestId) {
+    if a.capabilities.contains(&Capability::InterruptSignal) {
+        signal_interrupt(&a.child);
+    }
+    // Sent either way: an agent that reads it later must ignore it.
+    a.send(&Message::Interrupt);
+    let started = Instant::now();
+    let replies = a.until_done(id);
+    assert!(started.elapsed() < Duration::from_secs(30), "stopped early");
+    assert_eq!(status(&replies), ExecStatus::Interrupted, "{}", p.language);
+    assert_eq!(
+        status(&a.execute(p.value)),
+        ExecStatus::Ok,
+        "{}: goes on",
+        p.language
+    );
+}
+
+#[test]
+fn streams_output_while_a_statement_runs() {
+    each(|p, a| {
+        let id = a.id();
+        a.send(&Message::Execute {
+            id,
+            code: p.ticking.to_owned(),
+            silent: false,
+            file: None,
+            line: 0,
+        });
+        let mut got = Vec::new();
+        loop {
+            let out = stream(&got, StreamName::Stdout);
+            if out.contains("tick") && out.contains("tock") {
+                break;
+            }
+            let m = a.recv();
+            assert!(
+                !matches!(m, Message::ExecuteDone { .. }),
+                "{}: output came only at the end: {got:?}",
+                p.language
+            );
+            got.push(m);
         }
-        // Sent either way: an agent that reads it later must ignore it.
-        a.send(&Message::Interrupt);
-        let started = Instant::now();
-        let replies = a.until_done(id);
-        assert!(started.elapsed() < Duration::from_secs(30), "stopped early");
-        assert_eq!(status(&replies), ExecStatus::Interrupted, "{}", p.language);
-        assert_eq!(
-            status(&a.execute(p.value)),
-            ExecStatus::Ok,
-            "{}: goes on",
-            p.language
-        );
+        stop(p, a, id);
     });
 }
 

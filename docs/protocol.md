@@ -72,9 +72,10 @@ know decodes as `unknown`, so a newer agent still works with an older IDE.
 ## Execution
 
 Code runs one top-level statement or expression at a time. Printed output
-is sent as `stream` messages in the order it was written; the value of an
-expression statement that the language would echo at its prompt is sent as a
-`text/plain` `display`. An error ends the run: the agent sends `error`, whose
+is sent as `stream` messages in the order it was written, while the code
+still runs: a loop that prints and then waits shows each line as it comes.
+The value of an expression statement that the language would echo at its
+prompt is sent as a `text/plain` `display`. An error ends the run: the agent sends `error`, whose
 `traceback` reads outermost frame first and ends with the language's own error
 line, then `execute_done` with status `error`. Frames name their source the
 language's way, and the IDE links both: Python's `File "a.py", line 3` and R's
@@ -128,7 +129,8 @@ and in Problems.
 
 The Rust definitions in `crates/dataworks-protocol` are normative. Every
 agent is driven through the same conversation by the conformance suite in
-`crates/dataworks/tests/agents.rs`: handshake, output, values, errors and
-their line numbers, variables, long and non-ASCII text, unknown messages,
-interrupts, plots, exports, completion, diagnostics and shutdown; every reply must decode as those
-types. CI runs it against both agents.
+`crates/dataworks/tests/agents.rs`: handshake, output (also while a
+statement still runs), values, errors and their line numbers, variables, long
+and non-ASCII text, unknown messages, interrupts, plots, exports, completion,
+diagnostics and shutdown; every reply must decode as those types. CI runs it
+against both agents.

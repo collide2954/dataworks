@@ -253,6 +253,21 @@ local({
     }
   }
 
+  # R's printing functions send what was printed when they return, so a
+  # statement that prints and then works shows its output as it comes.
+  # Packages' code prints through the same functions.
+  printed <- function() {
+    tryCatch({
+      rid <- current$id
+      con <- out$con
+      if (!is.null(rid) && !is.null(con) &&
+          (length(textConnectionValue(con)) || isIncomplete(con))) {
+        capture_flush(rid)
+      }
+    }, error = function(e) NULL)
+    invisible()
+  }
+
   # ----------------------------------------------------------------- plots
 
   # Plots go to PNG files, one device per run, opened when something is
@@ -787,6 +802,10 @@ local({
   tools <- new.env()
   assign("View", view, envir = tools)
   attach(tools, name = "tools:dataworks", warn.conflicts = FALSE)
+  for (name in c("cat", "writeLines", "print.default")) {
+    suppressMessages(trace(name, exit = as.call(list(printed)), print = FALSE,
+                           where = baseenv()))
+  }
   serve()
   unlink(c(plot_dir, view_dir), recursive = TRUE)
 })
